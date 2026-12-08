@@ -12,7 +12,8 @@ export function registerTicketGraph(ticket: Command, ctx: Ctx): void {
 		.description("Set a metadata key-value pair on a ticket")
 		.argument("<id>", "ticket ID")
 		.argument("<key>", "metadata key")
-		.argument("<value>", "metadata value")
+		// May be empty, so it opts out of the non-empty check on positionals.
+		.argument("<value>", "metadata value", (v: string) => v)
 		.action(async (id: string, key: string, value: string) => {
 			const reply = await ctx.client.call(routes.setMeta, {
 				params: { ref: id, key },

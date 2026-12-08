@@ -6,7 +6,7 @@ import {
 } from "@uruk/contract";
 import { type Command, Option } from "commander";
 import type { Ctx } from "../context.js";
-import { UsageError } from "../errors.js";
+import { exclusive, nonEmpty, requireChange } from "../options.js";
 import { emit, fields } from "../output.js";
 import {
 	counts,
@@ -65,7 +65,7 @@ export function registerRoadmap(program: Command, ctx: Ctx): void {
 		.command("list")
 		.description("List roadmaps")
 		.option("--parent <id>", "only children of this roadmap")
-		.option("--status <list>", `comma-separated: ${STATUS_HELP}`)
+		.option("--status <list>", `comma-separated: ${STATUS_HELP}`, nonEmpty)
 		.action(async (opts: { parent?: string; status?: string }) => {
 			const reply = await ctx.client.call(routes.listRoadmaps, {
 				query: opts,
@@ -73,33 +73,34 @@ export function registerRoadmap(program: Command, ctx: Ctx): void {
 			emit(ctx.format(), reply, roadmapTable);
 		});
 
-	roadmap
-		.command("update")
-		.description("Update a roadmap's fields")
-		.argument("<id>", "roadmap ID")
-		.option("--title <title>", "new title")
-		.option("--body <text>", "new body")
-		.addOption(status())
-		.option("--parent <id>", "new parent roadmap")
-		.option("--unparent", "make it a top-level roadmap")
-		.action(
-			async (
-				id: string,
-				opts: PlanUpdateOpts & { parent?: string; unparent?: boolean },
-			) => {
-				const { unparent, ...rest } = opts;
-				if (rest.parent !== undefined && unparent) {
-					throw new UsageError(
-						"--parent and --unparent are mutually exclusive",
-					);
-				}
-				const reply = await ctx.client.call(routes.updateRoadmap, {
-					params: { ref: id },
-					body: { ...rest, parent: unparent ? null : rest.parent },
-				});
-				emit(ctx.format(), reply, (r) => `Updated ${r.id}`);
-			},
-		);
+	exclusive(
+		roadmap
+			.command("update")
+			.description("Update a roadmap's fields")
+			.argument("<id>", "roadmap ID")
+			.option("--title <title>", "new title")
+			.option("--body <text>", "new body")
+			.addOption(status())
+			.option("--parent <id>", "new parent roadmap")
+			.option("--unparent", "make it a top-level roadmap"),
+		"parent",
+		"unparent",
+	).action(
+		async (
+			id: string,
+			opts: PlanUpdateOpts & { parent?: string; unparent?: boolean },
+		) => {
+			const { unparent, ...rest } = opts;
+			const reply = await ctx.client.call(routes.updateRoadmap, {
+				params: { ref: id },
+				body: requireChange({
+					...rest,
+					parent: unparent ? null : rest.parent,
+				}),
+			});
+			emit(ctx.format(), reply, (r) => `Updated ${r.id}`);
+		},
+	);
 
 	rankCommand(roadmap, ctx, "roadmap", routes.rankRoadmap);
 }

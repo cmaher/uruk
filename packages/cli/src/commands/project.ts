@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { type Project, routes } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
-import { clearable } from "../options.js";
+import { clearable, exclusive, requireChange } from "../options.js";
 import { emit, fields, table } from "../output.js";
 import { projectKey } from "../resolve.js";
 
@@ -53,25 +53,28 @@ export function registerProject(program: Command, ctx: Ctx): void {
 			emit(ctx.format(), reply, formatProject);
 		});
 
-	project
-		.command("update")
-		.description("Update a project's name or root")
-		.argument("<key>", "project key")
-		.option("--root <dir>", "new root directory")
-		.option("--no-root", "clear the root directory")
-		.option("--name <name>", "new display name")
-		.action(
-			async (key: string, opts: { root?: string | false; name?: string }) => {
-				const reply = await ctx.client.call(routes.updateProject, {
-					params: { key },
-					body: {
-						name: opts.name,
-						root_dir: clearable(opts.root && absolute(ctx, opts.root)),
-					},
-				});
-				emit(ctx.format(), reply, (p) => `Updated project ${p.key}`);
-			},
-		);
+	exclusive(
+		project
+			.command("update")
+			.description("Update a project's name or root")
+			.argument("<key>", "project key")
+			.option("--root <dir>", "new root directory")
+			.option("--no-root", "clear the root directory")
+			.option("--name <name>", "new display name"),
+		"root",
+		"no-root",
+	).action(
+		async (key: string, opts: { root?: string | false; name?: string }) => {
+			const reply = await ctx.client.call(routes.updateProject, {
+				params: { key },
+				body: requireChange({
+					name: opts.name,
+					root_dir: clearable(opts.root && absolute(ctx, opts.root)),
+				}),
+			});
+			emit(ctx.format(), reply, (p) => `Updated project ${p.key}`);
+		},
+	);
 
 	project
 		.command("rename")

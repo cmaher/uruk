@@ -1,14 +1,34 @@
 import type { Reply } from "./client.js";
+import { UsageError } from "./errors.js";
 
 export const OUTPUT_FORMATS = ["text", "json"] as const;
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
-/** `--output` wins, then `OUTPUT_FORMAT`; anything but `json` is text. */
+/** `--output` wins, then `OUTPUT_FORMAT` (empty means unset); default text. */
 export function outputFormat(
 	flag: string | undefined,
 	env: NodeJS.ProcessEnv = process.env,
 ): OutputFormat {
-	return (flag ?? env.OUTPUT_FORMAT) === "json" ? "json" : "text";
+	const value = flag ?? (env.OUTPUT_FORMAT || "text");
+	if (!(OUTPUT_FORMATS as readonly string[]).includes(value)) {
+		throw new UsageError(
+			`invalid OUTPUT_FORMAT '${value}' (expected ${OUTPUT_FORMATS.join(" or ")})`,
+		);
+	}
+	return value as OutputFormat;
+}
+
+/**
+ * A reader that closed the pipe early (`uruk ticket list | head`) is not an
+ * error: exit 0 quietly instead of crashing with EPIPE.
+ */
+export function exitQuietlyOnEpipe(): void {
+	for (const stream of [process.stdout, process.stderr]) {
+		stream.on("error", (err: NodeJS.ErrnoException) => {
+			if (err.code === "EPIPE") process.exit(0);
+			throw err;
+		});
+	}
 }
 
 /** Prints the server envelope unchanged (json) or `text(data)` (text). */

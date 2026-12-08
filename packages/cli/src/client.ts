@@ -10,6 +10,8 @@ type BodyOf<R extends Route> = R extends { body: infer B extends z.ZodType }
 	? z.input<B>
 	: never;
 
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
 export interface CallInput<R extends Route> {
 	params?: Record<string, string>;
 	query?: QueryOf<R>;
@@ -24,7 +26,10 @@ export interface Reply<T> {
 
 /** HTTP/JSON client for the contract routes over the server's Unix socket. */
 export class Client {
-	constructor(readonly socketPath: string) {}
+	constructor(
+		readonly socketPath: string,
+		readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
+	) {}
 
 	async call<R extends Route>(
 		route: R,
@@ -52,12 +57,18 @@ export class Client {
 					parsed.data.error.message,
 				);
 			}
-			throw new ServerError("internal", `HTTP ${status}: ${text.trim()}`);
+			throw this.malformed(`HTTP ${status}: ${text}`);
 		}
 		if (typeof json !== "object" || json === null || !("data" in json)) {
-			throw new ServerError("internal", `malformed response: ${text.trim()}`);
+			throw this.malformed(text);
 		}
-		return { data: json.data as z.output<R["response"]>, raw: text.trim() };
+		return { data: json.data as z.output<R["response"]>, raw: text };
+	}
+
+	private malformed(text: string): UnreachableError {
+		return new UnreachableError(
+			`malformed response from ${this.socketPath}: ${text.trim().slice(0, 200)}`,
+		);
 	}
 
 	private send(
@@ -81,18 +92,32 @@ export class Client {
 						text += chunk;
 					});
 					res.on("end", () => resolve({ status: res.statusCode ?? 0, text }));
-					res.on("error", reject);
+					res.on("error", (err) => reject(this.unreachable(err)));
 				},
 			);
-			req.on("error", (err: NodeJS.ErrnoException) => {
-				reject(
-					err.code === "ENOENT" || err.code === "ECONNREFUSED"
-						? new UnreachableError(this.socketPath)
-						: err,
+			req.setTimeout(this.timeoutMs, () => {
+				req.destroy(
+					new UnreachableError(
+						`uruk-server did not respond within ${this.timeoutMs / 1000}s at ${this.socketPath}`,
+					),
 				);
 			});
+			req.on("error", (err) => reject(this.unreachable(err)));
 			req.end(payload);
 		});
+	}
+
+	/** Every transport failure is exit 3; the reason stays in the message. */
+	private unreachable(err: NodeJS.ErrnoException): UnreachableError {
+		if (err instanceof UnreachableError) return err;
+		if (err.code === "ENOENT" || err.code === "ECONNREFUSED") {
+			return new UnreachableError(
+				`uruk-server not running at ${this.socketPath}; start it with \`uruk server\``,
+			);
+		}
+		return new UnreachableError(
+			`uruk-server not reachable at ${this.socketPath}: ${err.message}`,
+		);
 	}
 }
 

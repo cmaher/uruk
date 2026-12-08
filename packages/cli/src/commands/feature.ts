@@ -6,7 +6,7 @@ import {
 } from "@uruk/contract";
 import { type Command, Option } from "commander";
 import type { Ctx } from "../context.js";
-import { clearable } from "../options.js";
+import { clearable, exclusive, nonEmpty, requireChange } from "../options.js";
 import { emit, fields, table } from "../output.js";
 import {
 	counts,
@@ -60,7 +60,7 @@ export function registerFeature(program: Command, ctx: Ctx): void {
 		.command("list")
 		.description("List features")
 		.option("--roadmap <id>", "only features in this roadmap")
-		.option("--status <list>", `comma-separated: ${STATUS_HELP}`)
+		.option("--status <list>", `comma-separated: ${STATUS_HELP}`, nonEmpty)
 		.action(async (opts: { roadmap?: string; status?: string }) => {
 			const reply = await ctx.client.call(routes.listFeatures, {
 				query: opts,
@@ -68,27 +68,27 @@ export function registerFeature(program: Command, ctx: Ctx): void {
 			emit(ctx.format(), reply, featureTable);
 		});
 
-	feature
-		.command("update")
-		.description("Update a feature's fields")
-		.argument("<id>", "feature ID")
-		.option("--title <title>", "new title")
-		.option("--body <text>", "new body")
-		.addOption(status())
-		.option("--roadmap <id>", "move into this roadmap")
-		.option("--no-roadmap", "remove from its roadmap")
-		.action(
-			async (
-				id: string,
-				opts: PlanUpdateOpts & { roadmap?: string | false },
-			) => {
-				const reply = await ctx.client.call(routes.updateFeature, {
-					params: { ref: id },
-					body: { ...opts, roadmap: clearable(opts.roadmap) },
-				});
-				emit(ctx.format(), reply, (f) => `Updated ${f.id}`);
-			},
-		);
+	exclusive(
+		feature
+			.command("update")
+			.description("Update a feature's fields")
+			.argument("<id>", "feature ID")
+			.option("--title <title>", "new title")
+			.option("--body <text>", "new body")
+			.addOption(status())
+			.option("--roadmap <id>", "move into this roadmap")
+			.option("--no-roadmap", "remove from its roadmap"),
+		"roadmap",
+		"no-roadmap",
+	).action(
+		async (id: string, opts: PlanUpdateOpts & { roadmap?: string | false }) => {
+			const reply = await ctx.client.call(routes.updateFeature, {
+				params: { ref: id },
+				body: requireChange({ ...opts, roadmap: clearable(opts.roadmap) }),
+			});
+			emit(ctx.format(), reply, (f) => `Updated ${f.id}`);
+		},
+	);
 
 	rankCommand(feature, ctx, "feature", routes.rankFeature);
 }

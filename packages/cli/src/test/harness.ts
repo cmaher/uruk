@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -20,14 +20,20 @@ export interface Run {
 	stderr: string;
 }
 
+export interface RunOpts {
+	cwd?: string;
+	env?: NodeJS.ProcessEnv;
+	/** Close the read end of the child's stdout right away (a reader like `head` exiting). */
+	closeStdout?: boolean;
+}
+
 export interface E2e {
 	/** Temp dir for project roots; lives as long as the test. */
 	dir: string;
+	/** This test's server socket, for raw requests. */
+	socketPath: string;
 	/** Runs the built `uruk` bin against this test's server (cwd defaults to `dir`). */
-	run(
-		args: string[],
-		opts?: { cwd?: string; env?: NodeJS.ProcessEnv },
-	): Promise<Run>;
+	run(args: string[], opts?: RunOpts): Promise<Run>;
 	/** Runs with `--output json`, expects exit 0 and returns the envelope's `data`. */
 	json<T = unknown>(args: string[], opts?: { cwd?: string }): Promise<T>;
 	/** Stops the server (for "server down" tests). */
@@ -54,9 +60,14 @@ export function useE2e(): () => E2e {
 			handleSignals: false,
 		});
 		const run: E2e["run"] = (args, opts = {}) =>
-			spawnBin(args, opts.cwd ?? dir, { URUK_HOME: home, ...opts.env });
+			spawnBin(args, {
+				...opts,
+				cwd: opts.cwd ?? dir,
+				env: { URUK_HOME: home, ...opts.env },
+			});
 		current = {
 			dir,
+			socketPath: server.socketPath,
 			run,
 			async json(args, opts) {
 				const res = await run(["--output", "json", ...args], opts);
@@ -82,20 +93,25 @@ export function useE2e(): () => E2e {
 
 function spawnBin(
 	args: string[],
-	cwd: string,
-	env: NodeJS.ProcessEnv,
+	opts: RunOpts & { cwd: string; env: NodeJS.ProcessEnv },
 ): Promise<Run> {
-	const { OUTPUT_FORMAT: _, ...inherited } = process.env;
-	return new Promise((resolve) => {
-		execFile(
-			process.execPath,
-			[BIN, ...args],
-			{ cwd, env: { ...inherited, ...env } },
-			(err, stdout, stderr) => {
-				const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
-				resolve({ code, stdout, stderr });
-			},
-		);
+	const {
+		OUTPUT_FORMAT: _format,
+		URUK_TIMEOUT_MS: _timeout,
+		...inherited
+	} = process.env;
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, [BIN, ...args], {
+			cwd: opts.cwd,
+			env: { ...inherited, ...opts.env },
+		});
+		let stdout = "";
+		let stderr = "";
+		if (opts.closeStdout) child.stdout.destroy();
+		else child.stdout.on("data", (chunk: Buffer) => (stdout += chunk));
+		child.stderr.on("data", (chunk: Buffer) => (stderr += chunk));
+		child.on("error", reject);
+		child.on("close", (code) => resolve({ code: code ?? -1, stdout, stderr }));
 	});
 }
 

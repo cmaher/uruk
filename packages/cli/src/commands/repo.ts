@@ -1,12 +1,14 @@
 import { routes } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
+import { nonEmpty } from "../options.js";
 import { emit, table } from "../output.js";
 import { projectKey } from "../resolve.js";
 
 const PROJECT_FLAG = [
 	"-p, --project <key>",
 	"project key (default: the cwd's project)",
+	nonEmpty,
 ] as const;
 
 export function registerRepo(program: Command, ctx: Ctx): void {

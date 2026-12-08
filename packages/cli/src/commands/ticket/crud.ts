@@ -1,20 +1,30 @@
 import { routes, type UpdateTicketRequest } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../../context.js";
-import { UsageError } from "../../errors.js";
-import { clearable, integer, rankBody } from "../../options.js";
+import {
+	clearable,
+	exclusive,
+	integer,
+	nonEmpty,
+	rankBody,
+	requireChange,
+} from "../../options.js";
 import { emit } from "../../output.js";
 import { noProject, projectKey, resolveCwd } from "../../resolve.js";
 import { formatTicketDetail, formatTicketList } from "./format.js";
 
-const TYPE_HELP = "task, design or reminder (aliases: code, epic, t, d, r)";
+const TYPE_HELP = "task, design or reminder (aliases: code, epic, t, c, d, r)";
 
 export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 	ticket
 		.command("create")
 		.description("Create a ticket; prints its ID")
 		.argument("<title>", "ticket title")
-		.option("-p, --project <key>", "project key (default: the cwd's project)")
+		.option(
+			"-p, --project <key>",
+			"project key (default: the cwd's project, else the parent's)",
+			nonEmpty,
+		)
 		.option("--type <type>", TYPE_HELP)
 		.option("--priority <n>", "0 = critical … 4 = backlog (default 2)", integer)
 		.option("--body <text>", "ticket body")
@@ -56,13 +66,17 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.description(
 			"List tickets (default: the cwd's project, top-level, status open)",
 		)
-		.option("-p, --project <keys>", "comma-separated project keys")
+		.option("-p, --project <keys>", "comma-separated project keys", nonEmpty)
 		.option("--all", "tickets from every project")
 		.option("-t, --tree <id>", "a ticket and all its descendants, as a tree")
 		.option("--parent <id>", "direct children of this ticket")
 		.option("--feature <id>", "tickets in this feature (F-n)")
 		.option("--type <type>", TYPE_HELP)
-		.option("--status <list>", "comma-separated: open, in_progress, closed")
+		.option(
+			"--status <list>",
+			"comma-separated: open, in_progress, closed (default open; every status with --tree)",
+			nonEmpty,
+		)
 		.option("--children", "include child tickets, not only top-level ones")
 		.action(async (opts: ListOpts) => {
 			const reply = await ctx.client.call(routes.listTickets, {
@@ -72,21 +86,20 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 					parent: opts.parent,
 					feature: opts.feature,
 					type: opts.type,
-					status: opts.status ?? (opts.children ? "open" : undefined),
-					all: opts.children ? "true" : undefined,
+					...listScope(opts),
 				},
 			});
 			emit(ctx.format(), reply, formatTicketList);
 		});
 
-	ticket
+	const updateCmd = ticket
 		.command("update")
 		.alias("edit")
 		.description("Update a ticket's fields")
 		.argument("<id>", "ticket ID")
 		.option("--title <title>", "new title")
 		.option("--body <text>", "new body")
-		.option("--status <status>", "open, in_progress or closed")
+		.option("--status <status>", "open, in_progress or closed", nonEmpty)
 		.option("--priority <n>", "new priority (0-4)", integer)
 		.option("--type <type>", TYPE_HELP)
 		.option("--parent <id>", "new parent ticket ID")
@@ -97,24 +110,32 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.option("--no-feature", "clear the feature")
 		.option("--branch <name>", "branch name")
 		.option("--no-branch", "clear the branch")
-		.option("--force", "allow closing a ticket with open children")
-		.action(async (id: string, opts: UpdateOpts) => {
-			if (opts.parent !== undefined && opts.unparent) {
-				throw new UsageError("--parent and --unparent are mutually exclusive");
-			}
-			await update(ctx, id, {
-				title: opts.title,
-				body: opts.body,
-				status: opts.status as UpdateTicketRequest["status"],
-				priority: opts.priority,
-				type: opts.type,
-				parent: opts.unparent ? null : opts.parent,
-				repo: clearable(opts.repo),
-				feature: clearable(opts.feature),
-				branch: clearable(opts.branch),
-				force: opts.force,
-			});
-		});
+		.option("--force", "allow closing a ticket with open children");
+	exclusive(updateCmd, "parent", "unparent");
+	for (const field of ["repo", "feature", "branch"]) {
+		exclusive(updateCmd, field, `no-${field}`);
+	}
+	updateCmd.action(async (id: string, opts: UpdateOpts) => {
+		await update(
+			ctx,
+			id,
+			requireChange(
+				{
+					title: opts.title,
+					body: opts.body,
+					status: opts.status as UpdateTicketRequest["status"],
+					priority: opts.priority,
+					type: opts.type,
+					parent: opts.unparent ? null : opts.parent,
+					repo: clearable(opts.repo),
+					feature: clearable(opts.feature),
+					branch: clearable(opts.branch),
+					force: opts.force,
+				},
+				["force"],
+			),
+		);
+	});
 
 	ticket
 		.command("close")
@@ -204,17 +225,38 @@ interface UpdateOpts {
 	force?: boolean;
 }
 
-/** `-p` (no repo default), else the cwd's project and repo. */
+/** `-p` (no repo default), else the cwd's project and repo, else the parent's project. */
 async function createTarget(
 	ctx: Ctx,
 	opts: CreateOpts,
 ): Promise<{ project: string; repo: string | undefined }> {
 	if (opts.project) return { project: opts.project, repo: opts.repo };
 	const resolved = await resolveCwd(ctx);
-	if (!resolved) throw noProject(ctx);
+	if (resolved) {
+		return {
+			project: resolved.project.key,
+			repo: opts.repo ?? resolved.repo?.name,
+		};
+	}
+	if (opts.parent === undefined) throw noProject(ctx);
+	const { data: parent } = await ctx.client.call(routes.getTicket, {
+		params: { ref: opts.parent },
+	});
+	return { project: parent.project, repo: opts.repo };
+}
+
+/**
+ * `all` (children and every status) for --tree, --feature and --children;
+ * --feature and --children keep the default status open, --tree shows every
+ * status, and --status always wins.
+ */
+function listScope(opts: ListOpts): { all?: "true"; status?: string } {
+	if (!(opts.tree || opts.feature || opts.children)) {
+		return { status: opts.status };
+	}
 	return {
-		project: resolved.project.key,
-		repo: opts.repo ?? resolved.repo?.name,
+		all: "true",
+		status: opts.status ?? (opts.tree ? undefined : "open"),
 	};
 }
 

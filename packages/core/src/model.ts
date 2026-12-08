@@ -8,6 +8,7 @@ const TICKET_TYPE_ALIASES: Readonly<Record<string, TicketType>> = {
 	code: "task",
 	epic: "task",
 	t: "task",
+	c: "task",
 	design: "design",
 	d: "design",
 	reminder: "reminder",

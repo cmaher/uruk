@@ -1,4 +1,4 @@
-import { InvalidArgumentError } from "commander";
+import { type Command, InvalidArgumentError } from "commander";
 import { UsageError } from "./errors.js";
 
 /** Commander parser for an integer option (range is checked by the server). */
@@ -40,4 +40,35 @@ export function clearable(
 	value: string | false | undefined,
 ): string | null | undefined {
 	return value === false ? null : value;
+}
+
+/** Commander parser rejecting empty strings (`""` IDs, keys, statuses). */
+export function nonEmpty(value: string): string {
+	if (value === "") throw new InvalidArgumentError("must not be empty");
+	return value;
+}
+
+/** Rejects giving both flags of a set/clear pair, e.g. `--repo x --no-repo`. */
+export function exclusive(cmd: Command, a: string, b: string): Command {
+	const seen = new Set<string>();
+	cmd.on(`option:${a}`, () => seen.add(a));
+	cmd.on(`option:${b}`, () => seen.add(b));
+	return cmd.hook("preAction", () => {
+		if (seen.size === 2) {
+			throw new UsageError(`--${a} and --${b} are mutually exclusive`);
+		}
+	});
+}
+
+/** An update body must change something. */
+export function requireChange<T extends object>(
+	body: T,
+	ignore: string[] = [],
+): T {
+	const changed = Object.entries(body).some(
+		([key, value]) => value !== undefined && !ignore.includes(key),
+	);
+	if (!changed)
+		throw new UsageError("nothing to update; pass at least one field flag");
+	return body;
 }
