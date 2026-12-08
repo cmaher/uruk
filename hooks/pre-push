@@ -1,0 +1,4 @@
+#!/bin/sh
+# CI runs here, not in GitHub Actions. Installed by `pnpm install` (prepare sets core.hooksPath).
+set -e
+pnpm check
