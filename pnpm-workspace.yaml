@@ -4,6 +4,6 @@ packages:
 # Never install a version published less than 7 days ago.
 minimumReleaseAge: 10080
 
-onlyBuiltDependencies:
-  - better-sqlite3
-  - esbuild
+# better-sqlite3 ships prebuilt binaries for every platform we run on, so no
+# dependency needs to run an install script.
+onlyBuiltDependencies: []

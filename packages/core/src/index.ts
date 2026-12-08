@@ -1,1 +1,18 @@
-export {};
+export { type Db, openDatabase } from "./db.js";
+export { ERROR_CODES, type ErrorCode, UrukError } from "./errors.js";
+export { MIGRATIONS_DIR, migrate } from "./migrate.js";
+export {
+	DEFAULT_PRIORITY,
+	EDGE_KINDS,
+	type EdgeKind,
+	normalizeTicketType,
+	PLAN_STATUSES,
+	type PlanStatus,
+	PRIORITIES,
+	type Priority,
+	TICKET_STATUSES,
+	TICKET_TYPES,
+	type TicketStatus,
+	type TicketType,
+} from "./model.js";
+export { testDb } from "./testing.js";
