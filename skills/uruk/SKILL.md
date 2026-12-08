@@ -1,0 +1,99 @@
+---
+name: uruk
+description: Use when creating, listing, updating, closing, or searching tickets/tasks/bugs/TODOs, managing dependencies, planning features/roadmaps, tracking work items, or running/troubleshooting the uruk server — uses uruk
+---
+
+# uruk: Tickets, Features, Roadmaps
+
+Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` (launchd agent `dev.uruk.server`) over `~/.uruk/server.sock`. If a command exits 3 ("uruk-server not running"), the server is down — see [Server](#server).
+
+- **Project from cwd:** commands default to the project whose registered root contains the current directory (and its repo). Outside a registered root, pass `-p <key>`. Register a root with `uruk project update <key> --root <dir>` (new project: `uruk project add <key> --root <dir>`).
+- **IDs:** `<project>-<n>` (e.g. `ur-250`). IDs from old ur (`ur-f49c`) and IDs retired by moves/renames still resolve as aliases — always use whatever ID you were given; output shows the current one.
+- **JSON:** `--output json` prints `{"data": …}` (e.g. `create` → `data.id`); errors go to stderr as `error[<code>]: msg`. Exit codes: 0 ok, 1 server error, 2 usage, 3 server unreachable.
+
+## Creating Tickets
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket create "title"` | Create a task (type `task`, priority 2) |
+| `uruk ticket create "title" --type design --priority 1` | Types: task, design, reminder. Priority 0=critical … 4=backlog |
+| `uruk ticket create "title" --body "description"` | With description |
+| `uruk ticket create "title" --parent <id>` | As child of a parent (epic) |
+| `uruk ticket create "title" --repo <name> --feature F-3 --branch <b>` | Repo in the project, feature, branch |
+
+## Querying Tickets
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket list` | Open top-level tickets in the cwd's project |
+| `uruk ticket list --status open,in_progress` | Status filter (comma list): open, in_progress, closed |
+| `uruk ticket list --type design` | Type filter |
+| `uruk ticket list -p <key>[,<key>]` | Specific project(s) |
+| `uruk ticket list --all` | Every project |
+| `uruk ticket list --children` | Include child tickets, not just top-level |
+| `uruk ticket list --parent <id>` | Direct children of a ticket |
+| `uruk ticket list --tree <id>` | A ticket and all its descendants (every status unless `--status`) |
+| `uruk ticket list --feature F-3` | Tickets in a feature |
+| `uruk ticket show <id>` | Full detail: body, meta, edges, activities, child counts, blocked |
+| `uruk ticket ready <parent-id>` | Open, unblocked descendants by priority then rank — "what's next" |
+
+## Updating Tickets
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket update <id> --status in_progress` | Start work |
+| `uruk ticket close <id>` / `open <id>` | Close / reopen (`close --force` with open children) |
+| `uruk ticket update <id> --title … --body … --priority … --type …` | Edit fields |
+| `uruk ticket update <id> --parent <id>` / `--unparent` | Re-parent / detach |
+| `uruk ticket update <id> --branch <b>` / `--no-branch` | Branch |
+| `uruk ticket update <id> --repo <name>` / `--feature F-n` | Repo / feature (`--no-repo`, `--no-feature` clear) |
+| `uruk ticket move <id> <project> [--no-children]` | Move to another project (re-keys; old ID stays an alias) |
+| `uruk ticket rank <id> --before <id>` / `--after <id>` | Order among siblings |
+| `uruk ticket add-activity <id> "text" [--author <name>]` | Timestamped note |
+| `uruk ticket list-activities <id> [--author <name>]` | Notes, oldest first |
+
+## Dependencies, Links, Metadata
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket add-block <id> <blocker>` | `<blocker>` blocks `<id>` |
+| `uruk ticket remove-block <id> <blocker>` | Remove blocking dependency |
+| `uruk ticket add-link <id> <other>` / `remove-link` | Symmetric "relates to" link |
+| `uruk ticket set-meta <id> <key> <value>` / `delete-meta <id> <key>` | Metadata |
+
+## Planning: Features and Roadmaps
+
+Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features and nest. Statuses: backlog, planned, in_progress, completed, canceled.
+
+| Command | Purpose |
+|---|---|
+| `uruk feature create "title" [--roadmap R-1] [--status planned]` | New feature |
+| `uruk feature list [--roadmap R-1]` / `show F-3` | Features with ticket progress |
+| `uruk feature update F-3 --status in_progress` / `--roadmap R-2` / `--no-roadmap` | Edit a feature |
+| `uruk roadmap create "title" [--parent R-1]` / `list` / `show R-1` | Roadmaps |
+| `uruk feature rank F-3 --before F-2` | Order features within a roadmap (`roadmap rank` likewise) |
+
+## Server
+
+`uruk-server` runs as a per-user launchd agent (`dev.uruk.server`) owning `~/.uruk/uruk.db`.
+
+| Command | Purpose |
+|---|---|
+| `make -C ~/projects/uruk install` | Build and put `uruk` on PATH (`~/.local/bin/uruk`) |
+| `make -C ~/projects/uruk service` | Install and load the launchd agent |
+| `make -C ~/projects/uruk service-status` | State, pid, last exit |
+| `make -C ~/projects/uruk service-restart` | Restart (after a rebuild, so it runs the new code) |
+| `make -C ~/projects/uruk service-uninstall` | Unload and remove the agent |
+| `uruk server` | Run the server in the foreground instead (Ctrl-C stops it) |
+
+- **Log:** `~/.uruk/server.log`.
+- **"no project for <dir>"** (exit 2): the cwd is outside every registered root — pass `-p <key>` or register it (`uruk project add <key> --root <dir>` / `uruk project update <key> --root <dir>`). `uruk project list` shows keys and roots.
+
+## Guidelines
+
+1. **"What should I work on next"** → `uruk ticket ready <epic>`. Skip entries that still have open children (`children_closed < children_total` in JSON) — those are sub-epics; their own children appear in the list.
+2. **Add dependencies proactively** — if a ticket clearly depends on another, `add-block`.
+3. **Use full IDs** (`ur-250`, not `250`).
+4. **Check flags with `--help` or `--describe`** before guessing — uruk has no `--wip`, `approve`, `dispatchable` or `status` commands (those were ur's).
+
+$ARGUMENTS

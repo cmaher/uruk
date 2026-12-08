@@ -13,6 +13,8 @@ pnpm workspace (`packages/*`):
 
 Each package has its own `CLAUDE.md`.
 
+`skills/` holds hand-written agent skills for using uruk, linked into agent skill directories via dotfiles (see `skills/CLAUDE.md`).
+
 ## Code Style
 
 - Domain logic lives in `*Manager` classes. Managers take their dependencies (db handle, other managers, config) through the constructor and hold no data; data is passed through method parameters. Never construct sub-managers internally — inject them from above.
