@@ -1,4 +1,11 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import {
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -105,6 +112,29 @@ describe("BrainManager", () => {
 				errorCode(() => brainSection(bad)),
 				bad,
 			).toBe("invalid_argument");
+		}
+	});
+});
+
+describe("resolveForRoot with symlinks", () => {
+	test("matches a default_for stored before its dir existed under a symlinked parent", () => {
+		const base = realpathSync(mkdtempSync(join(tmpdir(), "uruk-core-")));
+		try {
+			mkdirSync(join(base, "real"));
+			symlinkSync(join(base, "real"), join(base, "link"));
+			const { brains } = setup();
+			brains.add({ name: "main", path: "/b/main" });
+			brains.add({
+				name: "ydn",
+				path: "/b/ydn",
+				default_for: join(base, "link", "ydn"),
+			});
+			mkdirSync(join(base, "real", "ydn", "gs"), { recursive: true });
+			expect(brains.resolveForRoot(join(base, "link", "ydn", "gs"))?.name).toBe(
+				"ydn",
+			);
+		} finally {
+			rmSync(base, { recursive: true, force: true });
 		}
 	});
 });

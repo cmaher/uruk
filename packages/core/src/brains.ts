@@ -130,15 +130,15 @@ export class BrainManager {
 	resolveForRoot(root: string): Brain | null {
 		const path = canonicalPath(root, "root");
 		const rows = this.db.prepare("SELECT * FROM brain").all() as BrainRow[];
-		let best: BrainRow | undefined;
+		let best: { row: BrainRow; prefix: string } | undefined;
 		for (const row of rows) {
-			const prefix = row.default_for;
-			if (prefix === null || !isWithin(path, prefix)) continue;
-			if (!best || prefix.length > (best.default_for as string).length) {
-				best = row;
-			}
+			if (row.default_for === null) continue;
+			// Canonicalise again: the dir may have appeared since it was stored.
+			const prefix = canonicalPath(row.default_for, "default_for");
+			if (!isWithin(path, prefix)) continue;
+			if (!best || prefix.length > best.prefix.length) best = { row, prefix };
 		}
-		if (best) return toBrain(best);
+		if (best) return toBrain(best.row);
 		const fallbacks = rows.filter((row) => row.default_for === null);
 		return fallbacks.length === 1 && fallbacks[0]
 			? toBrain(fallbacks[0])
