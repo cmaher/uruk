@@ -3,6 +3,7 @@ import { loadConfig } from "@uruk/server/config";
 import { Command, CommanderError, Option } from "commander";
 import { Client, DEFAULT_TIMEOUT_MS } from "./client.js";
 import { registerFeature } from "./commands/feature.js";
+import { registerImport } from "./commands/import.js";
 import { registerProject } from "./commands/project.js";
 import { registerRepo } from "./commands/repo.js";
 import { registerRoadmap } from "./commands/roadmap.js";
@@ -39,6 +40,7 @@ function buildProgram(ctx: Ctx): Command {
 	registerTicket(program, ctx);
 	registerFeature(program, ctx);
 	registerRoadmap(program, ctx);
+	registerImport(program, ctx);
 	requireNonEmptyArgs(program);
 	return program;
 }

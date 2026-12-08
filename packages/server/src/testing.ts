@@ -36,8 +36,13 @@ export function testApp(): TestApp {
 			...(init.body === undefined
 				? {}
 				: {
-						body: JSON.stringify(init.body),
-						headers: { "content-type": "application/json" },
+						body:
+							route.contentType === "text/plain"
+								? String(init.body)
+								: JSON.stringify(init.body),
+						headers: {
+							"content-type": route.contentType ?? "application/json",
+						},
 					}),
 		});
 	};

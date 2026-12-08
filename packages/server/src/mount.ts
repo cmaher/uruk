@@ -41,8 +41,9 @@ export interface MountOptions {
 
 /**
  * A `Mount` that registers each handler at the contract route's method and
- * path. Query and body are parsed with the route's schemas (failures are
- * `invalid_argument`) and the result is wrapped in the `{data}` envelope.
+ * path. Query and body (JSON, or raw text for `text/plain` routes) are parsed
+ * with the route's schemas (failures are `invalid_argument`) and the result is
+ * wrapped in the `{data}` envelope.
  */
 export function mounter(app: Hono, options: MountOptions = {}): Mount {
 	return (route, handler) => {
@@ -51,7 +52,13 @@ export function mounter(app: Hono, options: MountOptions = {}): Mount {
 				? parse(route.query, singleQuery(c), "query")
 				: undefined;
 			const body = route.body
-				? parse(route.body, await readJson(c), "body")
+				? parse(
+						route.body,
+						route.contentType === "text/plain"
+							? await c.req.text()
+							: await readJson(c),
+						"body",
+					)
 				: undefined;
 			const input = { params: c.req.param(), query, body };
 			const data = handler(input as Parameters<typeof handler>[0]);

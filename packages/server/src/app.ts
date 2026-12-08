@@ -4,6 +4,7 @@ import {
 	type Db,
 	FeatureManager,
 	GraphManager,
+	ImportManager,
 	MetaManager,
 	ProjectManager,
 	ReadyManager,
@@ -14,6 +15,7 @@ import {
 import { Hono } from "hono";
 import { handleError, handleNotFound } from "./errors.js";
 import { type MountOptions, mounter } from "./mount.js";
+import { importRoutes } from "./routes/import.js";
 import { planningRoutes } from "./routes/planning.js";
 import { projectRoutes } from "./routes/projects.js";
 import { ticketGraphRoutes } from "./routes/ticket-graph.js";
@@ -29,6 +31,7 @@ export interface Managers {
 	ready: ReadyManager;
 	features: FeatureManager;
 	roadmaps: RoadmapManager;
+	importer: ImportManager;
 }
 
 /** Wires every core manager over one DB handle. */
@@ -47,6 +50,7 @@ export function createManagers(db: Db): Managers {
 		ready: new ReadyManager(db, tickets),
 		features: new FeatureManager(db, roadmaps),
 		roadmaps,
+		importer: new ImportManager(db, projects, tickets),
 	};
 }
 
@@ -63,5 +67,6 @@ export function createApp(
 	ticketRoutes(mount, managers);
 	ticketGraphRoutes(mount, managers);
 	planningRoutes(mount, managers);
+	importRoutes(app, mount, managers);
 	return app;
 }

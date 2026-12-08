@@ -16,17 +16,17 @@ const RELATES_TO: EdgeKind = "relates_to";
 const TICKET_ENTITY = "ticket";
 const ACTIVITY_ENTITY = "activity";
 
-/** Records written per kind. */
-export interface ImportedCounts {
+/** Records written per kind (a type, so it fits the contract's count records). */
+export type ImportedCounts = {
 	projects: number;
 	tickets: number;
 	edges: number;
 	meta: number;
 	activities: number;
-}
+};
 
 /** Records (or ticket fields) left behind per reason. */
-export interface SkippedCounts {
+export type SkippedCounts = {
 	/** Tickets whose non-default ur lifecycle state was dropped. */
 	lifecycle: number;
 	ticket_comments: number;
@@ -44,7 +44,7 @@ export interface SkippedCounts {
 	parents_missing: number;
 	/** Records of unknown `_kind`. */
 	kinds_other: number;
-}
+};
 
 export interface ImportResult {
 	imported: ImportedCounts;
