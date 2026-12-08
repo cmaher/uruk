@@ -12,6 +12,7 @@ import {
 } from "@uruk/core";
 import { Hono } from "hono";
 import { handleError, handleNotFound } from "./errors.js";
+import { planningRoutes } from "./routes/planning.js";
 import { projectRoutes } from "./routes/projects.js";
 import { ticketGraphRoutes } from "./routes/ticket-graph.js";
 import { ticketRoutes } from "./routes/tickets.js";
@@ -55,5 +56,6 @@ export function createApp(managers: Managers): Hono {
 	projectRoutes(app, managers);
 	ticketRoutes(app, managers);
 	ticketGraphRoutes(app, managers);
+	planningRoutes(app, managers);
 	return app;
 }
