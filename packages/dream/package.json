@@ -1,0 +1,16 @@
+{
+	"name": "@uruk/dream",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		}
+	},
+	"dependencies": {
+		"smol-toml": "1.9.1",
+		"zod": "4.6.7"
+	}
+}

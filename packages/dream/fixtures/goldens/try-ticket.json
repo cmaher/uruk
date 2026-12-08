@@ -1,0 +1,18 @@
+{
+	"argv": [
+		"sh",
+		"-c",
+		"case \"$1\" in EX-1) echo 'status: closed';; EX-2) echo 'status: open';; EX-4) echo 'status: weird';; *) exit 3;; esac",
+		"_",
+		"EX-2"
+	],
+	"done": false,
+	"ref": {
+		"groups": {
+			"key": "EX-2"
+		},
+		"id": "EX-2",
+		"kind": "ticket"
+	},
+	"state": "open"
+}

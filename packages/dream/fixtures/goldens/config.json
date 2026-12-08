@@ -1,0 +1,119 @@
+{
+	"discovery": {
+		"allowed": true,
+		"max_calls": 20
+	},
+	"folders": [
+		{
+			"path": "reference",
+			"promote_to": null,
+			"role": "durable"
+		},
+		{
+			"path": "working",
+			"promote_to": "reference",
+			"role": "scratch"
+		},
+		{
+			"path": "notes",
+			"promote_to": null,
+			"role": "procedure"
+		}
+	],
+	"harvest": {
+		"idle_minutes": 60,
+		"max_message_chars": 2000,
+		"max_sessions": 10,
+		"memory": [],
+		"since": null,
+		"transcripts": []
+	},
+	"off_limits": [
+		"reference/generated/**"
+	],
+	"ref_kinds": [
+		{
+			"check": [
+				"sh",
+				"-c",
+				"case \"$1\" in EX-1) echo 'status: closed';; EX-2) echo 'status: open';; EX-4) echo 'status: weird';; *) exit 3;; esac",
+				"_",
+				"{key}"
+			],
+			"done": [
+				"closed"
+			],
+			"id": "{key}",
+			"kind": "ticket",
+			"not_done": [
+				"open",
+				"in_progress"
+			],
+			"patterns": [
+				"\\b(?P<key>EX-\\d+)\\b"
+			],
+			"state": "^status: (\\w+)$"
+		},
+		{
+			"check": [
+				"sh",
+				"-c",
+				"echo MERGED"
+			],
+			"done": [
+				"MERGED"
+			],
+			"id": "{repo}#{n}",
+			"kind": "pr",
+			"not_done": [
+				"OPEN"
+			],
+			"patterns": [
+				{
+					"regex": "\\bexample-org/(?P<repo>[\\w-]+)#(?P<n>\\d+)",
+					"set": {}
+				},
+				{
+					"regex": "\\bPR #(?P<n>\\d+)",
+					"set": {
+						"repo": "example-repo"
+					}
+				}
+			],
+			"state": null
+		},
+		{
+			"check": null,
+			"done": [],
+			"id": null,
+			"kind": "branch",
+			"not_done": [],
+			"patterns": [
+				"\\bexample-repo:feature/[\\w-]+"
+			],
+			"state": null
+		}
+	],
+	"repos": [
+		{
+			"branch": "origin/master",
+			"name": "example-repo",
+			"path": "../example-repo"
+		}
+	],
+	"review": {
+		"initial_days": 30,
+		"max_days": 180,
+		"min_days": 7,
+		"per_run": 1
+	},
+	"thresholds": {
+		"quiet_days": 14
+	},
+	"unclassified": {
+		"ignore": [
+			"ISO"
+		],
+		"pattern": "\\b[A-Z][A-Z0-9]{1,9}-\\d+\\b"
+	}
+}

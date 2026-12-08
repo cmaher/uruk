@@ -1,0 +1,191 @@
+{
+	"refs": {
+		"branch:example-repo:feature/new-thing": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": null,
+			"state": "uncheckable",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		"pr:api#12": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": true,
+			"state": "MERGED",
+			"streams": [
+				{
+					"source": "recorded",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		"pr:example-repo#3": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": true,
+			"state": "MERGED",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		"pr:web#45": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": true,
+			"state": "MERGED",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		"ticket:EX-1": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": true,
+			"state": "closed",
+			"streams": [
+				{
+					"source": "recorded",
+					"stream": "working/alpha"
+				},
+				{
+					"source": "discovered",
+					"stream": "working/gamma.md"
+				}
+			]
+		},
+		"ticket:EX-2": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": false,
+			"state": "open",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/alpha"
+				},
+				{
+					"source": "discovered",
+					"stream": "working/delta"
+				}
+			]
+		},
+		"ticket:EX-3": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": null,
+			"state": "exit-3",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		"ticket:EX-4": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": null,
+			"state": "weird",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/gamma.md"
+				}
+			]
+		},
+		"ticket:NOPE-1": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": null,
+			"state": "unparsed",
+			"streams": [
+				{
+					"source": "recorded",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		"wiki:page": {
+			"cached": false,
+			"checked_at": "2026-12-08",
+			"done": null,
+			"state": "unknown-kind",
+			"streams": [
+				{
+					"source": "recorded",
+					"stream": "working/alpha"
+				}
+			]
+		}
+	},
+	"summary": {
+		"cached": 0,
+		"done": 4,
+		"not_done": 1,
+		"total": 10,
+		"unknown": 5
+	},
+	"unknown": [
+		{
+			"ref": "branch:example-repo:feature/new-thing",
+			"state": "uncheckable",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		{
+			"ref": "ticket:EX-3",
+			"state": "exit-3",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		{
+			"ref": "ticket:EX-4",
+			"state": "weird",
+			"streams": [
+				{
+					"source": "discovered",
+					"stream": "working/gamma.md"
+				}
+			]
+		},
+		{
+			"ref": "ticket:NOPE-1",
+			"state": "unparsed",
+			"streams": [
+				{
+					"source": "recorded",
+					"stream": "working/alpha"
+				}
+			]
+		},
+		{
+			"ref": "wiki:page",
+			"state": "unknown-kind",
+			"streams": [
+				{
+					"source": "recorded",
+					"stream": "working/alpha"
+				}
+			]
+		}
+	]
+}

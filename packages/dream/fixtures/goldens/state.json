@@ -1,0 +1,56 @@
+{
+  "refs": {
+    "branch:example-repo:feature/new-thing": {
+      "state": "uncheckable",
+      "done": null,
+      "checked_at": "2026-12-08"
+    },
+    "pr:api#12": {
+      "state": "MERGED",
+      "done": true,
+      "checked_at": "2026-12-08"
+    },
+    "pr:example-repo#3": {
+      "state": "MERGED",
+      "done": true,
+      "checked_at": "2026-12-08"
+    },
+    "pr:web#45": {
+      "state": "MERGED",
+      "done": true,
+      "checked_at": "2026-12-08"
+    },
+    "ticket:EX-1": {
+      "state": "closed",
+      "done": true,
+      "checked_at": "2026-12-08"
+    },
+    "ticket:EX-2": {
+      "state": "open",
+      "done": false,
+      "checked_at": "2026-12-08"
+    },
+    "ticket:EX-3": {
+      "state": "exit-3",
+      "done": null,
+      "checked_at": "2026-12-08"
+    },
+    "ticket:EX-4": {
+      "state": "weird",
+      "done": null,
+      "checked_at": "2026-12-08"
+    },
+    "ticket:NOPE-1": {
+      "state": "unparsed",
+      "done": null,
+      "checked_at": "2026-12-08"
+    },
+    "wiki:page": {
+      "state": "unknown-kind",
+      "done": null,
+      "checked_at": "2026-12-08"
+    }
+  },
+  "reviews": {},
+  "last_run": "2026-12-08"
+}
