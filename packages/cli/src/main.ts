@@ -2,6 +2,7 @@
 import { loadConfig } from "@uruk/server/config";
 import { Command, CommanderError, Option } from "commander";
 import { Client, DEFAULT_TIMEOUT_MS } from "./client.js";
+import { registerBrain } from "./commands/brain/index.js";
 import { registerFeature } from "./commands/feature.js";
 import { registerImport } from "./commands/import.js";
 import { registerProject } from "./commands/project.js";
@@ -37,6 +38,7 @@ function buildProgram(ctx: Ctx): Command {
 	registerServer(program);
 	registerProject(program, ctx);
 	registerRepo(program, ctx);
+	registerBrain(program, ctx);
 	registerTicket(program, ctx);
 	registerFeature(program, ctx);
 	registerRoadmap(program, ctx);

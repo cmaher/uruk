@@ -1,4 +1,5 @@
 import { ActivityManager } from "./activities.js";
+import { BrainManager } from "./brains.js";
 import type { Db } from "./db.js";
 import { GraphManager } from "./graph.js";
 import { ImportManager } from "./import/ur.js";
@@ -11,6 +12,7 @@ import { RepoManager } from "./repos.js";
 import { TicketManager } from "./tickets/manager.js";
 
 export interface Managers {
+	brains: BrainManager;
 	projects: ProjectManager;
 	repos: RepoManager;
 	tickets: TicketManager;
@@ -25,11 +27,13 @@ export interface Managers {
 
 /** The composition root: wires every manager over one DB handle. */
 export function createManagers(db: Db): Managers {
-	const projects = new ProjectManager(db);
+	const brains = new BrainManager(db);
+	const projects = new ProjectManager(db, brains);
 	const repos = new RepoManager(db, projects);
 	const tickets = new TicketManager(db, projects, repos);
 	const roadmaps = new RoadmapManager(db);
 	return {
+		brains,
 		projects,
 		repos,
 		tickets,

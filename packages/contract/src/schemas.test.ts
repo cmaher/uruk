@@ -20,6 +20,9 @@ const project = {
 	key: "gs",
 	name: "gstation",
 	root_dir: "/src/gs",
+	brain: "main",
+	brain_section: "projects/gs",
+	brain_dir: "/b/main/projects/gs",
 	created_at: now,
 	updated_at: now,
 };
@@ -265,10 +268,13 @@ describe("routes", () => {
 			.map((route) => `${route.method} ${route.path}`)
 			.sort();
 		expect(pairs).toEqual([
+			"DELETE /brains/:name",
 			"DELETE /projects/:key/repos/:name",
 			"DELETE /tickets/:ref/blocks/:blockerRef",
 			"DELETE /tickets/:ref/links/:otherRef",
 			"DELETE /tickets/:ref/meta/:key",
+			"GET /brains",
+			"GET /brains/:name",
 			"GET /features",
 			"GET /features/:ref",
 			"GET /health",
@@ -282,10 +288,12 @@ describe("routes", () => {
 			"GET /tickets/:ref",
 			"GET /tickets/:ref/activities",
 			"GET /tickets/:ref/ready",
+			"PATCH /brains/:name",
 			"PATCH /features/:ref",
 			"PATCH /projects/:key",
 			"PATCH /roadmaps/:ref",
 			"PATCH /tickets/:ref",
+			"POST /brains",
 			"POST /features",
 			"POST /features/:ref/rank",
 			"POST /import/ur",

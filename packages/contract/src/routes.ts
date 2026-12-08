@@ -1,4 +1,10 @@
 import type { z } from "zod";
+import {
+	brainListResponse,
+	brainSchema,
+	createBrainRequest,
+	updateBrainRequest,
+} from "./brains.js";
 import { healthResponse } from "./envelope.js";
 import { importUrRequest, importUrResponse } from "./import.js";
 import {
@@ -113,6 +119,34 @@ export const routes = {
 		method: "DELETE",
 		path: "/projects/:key/repos/:name",
 		response: repoSchema,
+	},
+
+	listBrains: {
+		method: "GET",
+		path: "/brains",
+		response: brainListResponse,
+	},
+	createBrain: {
+		method: "POST",
+		path: "/brains",
+		body: createBrainRequest,
+		response: brainSchema,
+	},
+	getBrain: {
+		method: "GET",
+		path: "/brains/:name",
+		response: brainSchema,
+	},
+	updateBrain: {
+		method: "PATCH",
+		path: "/brains/:name",
+		body: updateBrainRequest,
+		response: brainSchema,
+	},
+	deleteBrain: {
+		method: "DELETE",
+		path: "/brains/:name",
+		response: brainSchema,
 	},
 
 	createTicket: {

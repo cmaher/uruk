@@ -3,6 +3,7 @@ import type { Managers } from "@uruk/core";
 import { Hono } from "hono";
 import { handleError, handleNotFound } from "./errors.js";
 import { type MountOptions, mounter } from "./mount.js";
+import { brainRoutes } from "./routes/brains.js";
 import { importRoutes } from "./routes/import.js";
 import { planningRoutes } from "./routes/planning.js";
 import { projectRoutes } from "./routes/projects.js";
@@ -19,6 +20,7 @@ export function createApp(
 	const mount = mounter(app, options);
 	mount(routes.health, () => ({ status: "ok" as const }));
 	projectRoutes(mount, managers);
+	brainRoutes(mount, managers);
 	ticketRoutes(mount, managers);
 	ticketGraphRoutes(mount, managers);
 	planningRoutes(mount, managers);

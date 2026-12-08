@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { brainName } from "./brains.js";
 import { timestamp } from "./envelope.js";
 
 /** Lowercase letters, digits and inner dashes; tickets are `<key>-<seq>`. */
@@ -10,6 +11,11 @@ export const projectSchema = z.object({
 	key: projectKey,
 	name: z.string(),
 	root_dir: z.string().nullable(),
+	brain: brainName.nullable(),
+	/** Relative to the brain; `projects/<key>` unless set. */
+	brain_section: z.string().nullable(),
+	/** Absolute `<brain path>/<brain_section>`. */
+	brain_dir: z.string().nullable(),
 	created_at: timestamp.nullable(),
 	updated_at: timestamp.nullable(),
 });
@@ -24,6 +30,10 @@ export const createProjectRequest = z.strictObject({
 export const updateProjectRequest = z.strictObject({
 	name: z.string().min(1).optional(),
 	root_dir: z.string().min(1).nullable().optional(),
+	/** `null` clears the brain and its section. */
+	brain: brainName.nullable().optional(),
+	/** `null` resets it to `projects/<key>`. */
+	brain_section: z.string().min(1).nullable().optional(),
 });
 
 export const renameProjectRequest = z.strictObject({ new_key: projectKey });

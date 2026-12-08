@@ -53,23 +53,37 @@ export function registerProject(program: Command, ctx: Ctx): void {
 			emit(ctx.format(), reply, formatProject);
 		});
 
-	exclusive(
-		project
-			.command("update")
-			.description("Update a project's name or root")
-			.argument("<key>", "project key")
-			.option("--root <dir>", "new root directory")
-			.option("--no-root", "clear the root directory")
-			.option("--name <name>", "new display name"),
-		"root",
-		"no-root",
-	).action(
-		async (key: string, opts: { root?: string | false; name?: string }) => {
+	const update = project
+		.command("update")
+		.description("Update a project's name, root or brain")
+		.argument("<key>", "project key")
+		.option("--root <dir>", "new root directory")
+		.option("--no-root", "clear the root directory")
+		.option("--name <name>", "new display name")
+		.option("--brain <name>", "brain holding the project's knowledge")
+		.option("--no-brain", "clear the brain (and its section)")
+		.option(
+			"--section <rel>",
+			"section path inside the brain (default: projects/<key>)",
+		);
+	exclusive(update, "root", "no-root");
+	exclusive(update, "brain", "no-brain").action(
+		async (
+			key: string,
+			opts: {
+				root?: string | false;
+				name?: string;
+				brain?: string | false;
+				section?: string;
+			},
+		) => {
 			const reply = await ctx.client.call(routes.updateProject, {
 				params: { key },
 				body: requireChange({
 					name: opts.name,
 					root_dir: clearable(opts.root && absolute(ctx, opts.root)),
+					brain: clearable(opts.brain),
+					brain_section: opts.section,
 				}),
 			});
 			emit(ctx.format(), reply, (p) => `Updated project ${p.key}`);
@@ -99,6 +113,9 @@ function formatProject(p: Project): string {
 		["Key", p.key],
 		["Name", p.name],
 		["Root", p.root_dir],
+		["Brain", p.brain],
+		["Section", p.brain_section],
+		["Brain dir", p.brain_dir],
 		["Created", p.created_at],
 		["Updated", p.updated_at],
 	]);

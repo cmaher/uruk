@@ -179,3 +179,65 @@ describe("ProjectManager", () => {
 		);
 	});
 });
+
+describe("ProjectManager brain fields", () => {
+	test("set a brain, default and custom section, clear", () => {
+		const { brains, projects } = setup();
+		brains.add({ name: "main", path: "/b/main" });
+		expect(projects.add({ key: "gs" })).toMatchObject({
+			brain: null,
+			brain_section: null,
+			brain_dir: null,
+		});
+		expect(projects.update("gs", { brain: "main" })).toMatchObject({
+			brain: "main",
+			brain_section: "projects/gs",
+			brain_dir: "/b/main/projects/gs",
+		});
+		expect(
+			projects.update("gs", { brain_section: "./work/gs/" }),
+		).toMatchObject({ brain_section: "work/gs", brain_dir: "/b/main/work/gs" });
+		expect(projects.list()[0]?.brain_dir).toBe("/b/main/work/gs");
+		expect(projects.update("gs", { brain_section: null }).brain_section).toBe(
+			"projects/gs",
+		);
+		expect(projects.update("gs", { brain: null })).toMatchObject({
+			brain: null,
+			brain_section: null,
+			brain_dir: null,
+		});
+	});
+
+	test("brain field errors", () => {
+		const { brains, projects } = setup();
+		brains.add({ name: "main", path: "/b/main" });
+		projects.add({ key: "gs" });
+		expect(errorCode(() => projects.update("gs", { brain: "nope" }))).toBe(
+			"not_found",
+		);
+		expect(errorCode(() => projects.update("gs", { brain_section: "x" }))).toBe(
+			"invalid_argument",
+		);
+		expect(
+			errorCode(() =>
+				projects.update("gs", { brain: "main", brain_section: "../x" }),
+			),
+		).toBe("invalid_argument");
+		expect(
+			errorCode(() =>
+				projects.update("gs", { brain: null, brain_section: "x" }),
+			),
+		).toBe("invalid_argument");
+	});
+
+	test("rename pins a default section to the old key", () => {
+		const { brains, projects } = setup();
+		brains.add({ name: "main", path: "/b/main" });
+		projects.add({ key: "gs" });
+		projects.update("gs", { brain: "main" });
+		expect(projects.rename("gs", "gx")).toMatchObject({
+			brain_section: "projects/gs",
+			brain_dir: "/b/main/projects/gs",
+		});
+	});
+});

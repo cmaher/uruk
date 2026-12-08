@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { type BrainManager, brainSection } from "./brains.js";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import { canonicalPath, isWithin, now } from "./paths.js";
@@ -12,14 +13,34 @@ export interface Project {
 	key: string;
 	name: string;
 	root_dir: string | null;
+	/** Brain name, or null when the project has no brain. */
+	brain: string | null;
+	/** Relative to the brain; `projects/<key>` unless set. Null without a brain. */
+	brain_section: string | null;
+	/** Absolute `<brain.path>/<brain_section>`, or null without a brain. */
+	brain_dir: string | null;
 	created_at: string | null;
 	updated_at: string | null;
 }
 
-export interface ProjectRow extends Project {
+/** A project row joined with its brain's name and path. Internal ids — never serialize. */
+export interface ProjectRow {
 	id: number;
+	key: string;
+	name: string;
+	root_dir: string | null;
 	next_seq: number;
+	brain_id: number | null;
+	/** The stored section; null means the default. */
+	brain_section: string | null;
+	brain_name: string | null;
+	brain_path: string | null;
+	created_at: string | null;
+	updated_at: string | null;
 }
+
+const SELECT_PROJECT = `SELECT p.*, b.name AS brain_name, b.path AS brain_path
+	FROM project p LEFT JOIN brain b ON b.id = p.brain_id`;
 
 export interface CreateProject {
 	key: string;
@@ -32,6 +53,10 @@ export interface UpdateProject {
 	name?: string | undefined;
 	/** `null` clears it. */
 	root_dir?: string | null | undefined;
+	/** Brain name; `null` clears the brain and its section. */
+	brain?: string | null | undefined;
+	/** Relative to the brain; `null` resets it to `projects/<key>`. */
+	brain_section?: string | null | undefined;
 }
 
 export interface ResolvedCwd {
@@ -40,7 +65,10 @@ export interface ResolvedCwd {
 }
 
 export class ProjectManager {
-	constructor(private readonly db: Db) {}
+	constructor(
+		private readonly db: Db,
+		private readonly brains: BrainManager,
+	) {}
 
 	add(input: CreateProject): Project {
 		const key = validKey(input.key);
@@ -63,7 +91,7 @@ export class ProjectManager {
 
 	list(): Project[] {
 		const rows = this.db
-			.prepare("SELECT * FROM project ORDER BY key")
+			.prepare(`${SELECT_PROJECT} ORDER BY p.key`)
 			.all() as ProjectRow[];
 		return rows.map(toProject);
 	}
@@ -81,7 +109,7 @@ export class ProjectManager {
 
 	/** Like `row` but undefined when missing. Internal ids — never serialize. */
 	find(key: string): ProjectRow | undefined {
-		return this.db.prepare("SELECT * FROM project WHERE key = ?").get(key) as
+		return this.db.prepare(`${SELECT_PROJECT} WHERE p.key = ?`).get(key) as
 			| ProjectRow
 			| undefined;
 	}
@@ -99,12 +127,53 @@ export class ProjectManager {
 					: canonicalPath(input.root_dir, "root_dir");
 			this.assertRootFree(rootDir, project.id);
 		}
+		const brain = this.brainFields(project, input);
 		this.db
 			.prepare(
-				"UPDATE project SET name = ?, root_dir = ?, updated_at = ? WHERE id = ?",
+				"UPDATE project SET name = ?, root_dir = ?, brain_id = ?, brain_section = ?, updated_at = ? WHERE id = ?",
 			)
-			.run(input.name ?? project.name, rootDir, now(), project.id);
+			.run(
+				input.name ?? project.name,
+				rootDir,
+				brain.id,
+				brain.section,
+				now(),
+				project.id,
+			);
 		return this.get(key);
+	}
+
+	/** The brain id and stored section after applying `input`'s brain fields. */
+	private brainFields(
+		project: ProjectRow,
+		input: UpdateProject,
+	): { id: number | null; section: string | null } {
+		if (input.brain === null) {
+			if (input.brain_section) {
+				throw new UrukError(
+					"invalid_argument",
+					"cannot set a brain section while clearing the brain",
+				);
+			}
+			return { id: null, section: null };
+		}
+		const id =
+			input.brain === undefined
+				? project.brain_id
+				: this.brains.row(input.brain).id;
+		if (id === null && input.brain_section !== undefined) {
+			throw new UrukError(
+				"invalid_argument",
+				`project ${project.key} has no brain; set one to choose a section`,
+			);
+		}
+		const section =
+			input.brain_section === undefined
+				? project.brain_section
+				: input.brain_section === null
+					? null
+					: brainSection(input.brain_section);
+		return { id, section };
 	}
 
 	/**
@@ -126,9 +195,16 @@ export class ProjectManager {
 			for (const ticket of tickets) {
 				insertAlias(this.db, `${project.key}-${ticket.seq}`, ticket.id);
 			}
+			// A default section names the old key; pin it so brain_dir stays put.
+			const section =
+				project.brain_id !== null && project.brain_section === null
+					? `projects/${project.key}`
+					: project.brain_section;
 			this.db
-				.prepare("UPDATE project SET key = ?, updated_at = ? WHERE id = ?")
-				.run(key, now(), project.id);
+				.prepare(
+					"UPDATE project SET key = ?, brain_section = ?, updated_at = ? WHERE id = ?",
+				)
+				.run(key, section, now(), project.id);
 		})();
 		return this.get(key);
 	}
@@ -140,7 +216,7 @@ export class ProjectManager {
 	resolveCwd(cwd: string): ResolvedCwd | null {
 		const path = canonicalPath(cwd, "cwd");
 		const roots = this.db
-			.prepare("SELECT * FROM project WHERE root_dir IS NOT NULL")
+			.prepare(`${SELECT_PROJECT} WHERE p.root_dir IS NOT NULL`)
 			.all() as ProjectRow[];
 		const project = longest(
 			roots.filter((p) => isWithin(path, p.root_dir as string)),
@@ -221,12 +297,24 @@ function validKey(key: string): string {
 	return key;
 }
 
-function toProject({
-	id: _id,
-	next_seq: _seq,
-	...project
-}: ProjectRow): Project {
-	return project;
+function toProject(row: ProjectRow): Project {
+	const section =
+		row.brain_name === null
+			? null
+			: (row.brain_section ?? `projects/${row.key}`);
+	return {
+		key: row.key,
+		name: row.name,
+		root_dir: row.root_dir,
+		brain: row.brain_name,
+		brain_section: section,
+		brain_dir:
+			row.brain_path === null || section === null
+				? null
+				: join(row.brain_path, section),
+		created_at: row.created_at,
+		updated_at: row.updated_at,
+	};
 }
 
 function longest<T>(items: T[], path: (item: T) => string): T | undefined {
