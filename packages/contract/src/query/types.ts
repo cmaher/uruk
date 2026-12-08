@@ -1,0 +1,116 @@
+import type { TICKET_STATUSES, TICKET_TYPES } from "../tickets.js";
+
+type TicketType = (typeof TICKET_TYPES)[number];
+type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+/** Canonical filter keys. `priority` is accepted as an alias of `prio`. */
+export const QUERY_KEYS = [
+	"project",
+	"status",
+	"type",
+	"prio",
+	"feature",
+	"parent",
+	"under",
+	"repo",
+	"meta",
+	"is",
+	"created",
+	"updated",
+	"sort",
+] as const;
+export type QueryKey = (typeof QUERY_KEYS)[number];
+export const QUERY_KEY_ALIASES: Readonly<Record<string, QueryKey>> = {
+	priority: "prio",
+};
+
+/** Mirrors core's ticket type aliases; parsing normalises them. */
+export const QUERY_TYPE_ALIASES: Readonly<Record<string, TicketType>> = {
+	task: "task",
+	code: "task",
+	epic: "task",
+	t: "task",
+	c: "task",
+	design: "design",
+	d: "design",
+	reminder: "reminder",
+	r: "reminder",
+};
+
+export const STATUS_ALL = "all";
+export const IS_VALUES = ["blocked", "ready", "top"] as const;
+export type IsValue = (typeof IS_VALUES)[number];
+export const SORT_FIELDS = [
+	"priority",
+	"rank",
+	"updated",
+	"created",
+	"title",
+] as const;
+export type SortField = (typeof SORT_FIELDS)[number];
+
+export const PRIO_OPS = ["=", "<", "<=", ">", ">="] as const;
+export type PrioOp = (typeof PRIO_OPS)[number];
+export interface PrioValue {
+	op: PrioOp;
+	value: number;
+}
+
+export type DateValue =
+	| { kind: "relative"; op: "<" | ">"; amount: number; unit: "d" | "h" }
+	| { kind: "absolute"; op: "<=" | ">="; date: string };
+
+export interface MetaValue {
+	key: string;
+	/** `null` means "has the key" (any value). */
+	value: string | null;
+}
+
+/**
+ * One `[-]key:v1,v2` term. Values are ORed; separate filters are ANDed;
+ * a negated filter excludes tickets matching any of its values.
+ * `null` values stand for `none`.
+ */
+export type QueryFilter = { negated: boolean } & (
+	| { key: "project"; values: string[] }
+	| { key: "status"; values: (TicketStatus | typeof STATUS_ALL)[] }
+	| { key: "type"; values: TicketType[] }
+	| { key: "prio"; values: PrioValue[] }
+	| { key: "feature"; values: (string | null)[] }
+	| { key: "parent"; values: (string | null)[] }
+	| { key: "under"; values: string[] }
+	| { key: "repo"; values: (string | null)[] }
+	| { key: "meta"; values: MetaValue[] }
+	| { key: "is"; values: IsValue[] }
+	| { key: "created" | "updated"; values: DateValue[] }
+);
+export type FilterKey = QueryFilter["key"];
+
+/** A bare word or a `"quoted phrase"`; all text terms are ANDed. */
+export interface TextTerm {
+	value: string;
+	phrase: boolean;
+}
+
+export interface QuerySort {
+	field: SortField;
+	desc: boolean;
+}
+
+export interface TicketQuery {
+	filters: QueryFilter[];
+	text: TextTerm[];
+	/** `null` = default (priority ascending). */
+	sort: QuerySort | null;
+}
+
+/** Offsets into the query string; `end` is exclusive. */
+export interface QueryError {
+	message: string;
+	start: number;
+	end: number;
+}
+
+export type ParseResult =
+	| { ok: true; query: TicketQuery }
+	| { ok: false; errors: QueryError[] };
