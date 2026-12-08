@@ -1,8 +1,10 @@
 import { buildPath, errorEnvelopeSchema, type Route } from "@uruk/contract";
-import { testDb } from "@uruk/core";
+import { type Managers, testManagers } from "@uruk/core";
 import type { Hono } from "hono";
 import type { z } from "zod";
-import { createApp, createManagers, type Managers } from "./app.js";
+import { createApp } from "./app.js";
+
+type Init = { body?: unknown; query?: Record<string, string> };
 
 export interface TestApp {
 	app: Hono;
@@ -11,24 +13,24 @@ export interface TestApp {
 	ok<R extends Route>(
 		route: R,
 		params?: Record<string, string>,
-		init?: { body?: unknown; query?: Record<string, string> },
+		init?: Init,
 	): Promise<z.output<R["response"]>>;
 	/** Calls a contract route expecting an error envelope; returns status and code. */
 	fail(
 		route: Route,
 		params?: Record<string, string>,
-		init?: { body?: unknown; query?: Record<string, string> },
+		init?: Init,
 	): Promise<{ status: number; code: string; message: string }>;
 }
 
 /** A fresh app over an in-memory DB, for `app.request()` tests. */
 export function testApp(): TestApp {
-	const m = createManagers(testDb());
+	const m = testManagers();
 	const app = createApp(m, { checkResponses: true });
 	const send = (
 		route: Route,
 		params: Record<string, string> = {},
-		init: { body?: unknown; query?: Record<string, string> } = {},
+		init: Init = {},
 	) => {
 		const query = init.query ? `?${new URLSearchParams(init.query)}` : "";
 		return app.request(buildPath(route.path, params) + query, {
@@ -52,7 +54,7 @@ export function testApp(): TestApp {
 		async ok<R extends Route>(
 			route: R,
 			params?: Record<string, string>,
-			init?: { body?: unknown; query?: Record<string, string> },
+			init?: Init,
 		): Promise<z.output<R["response"]>> {
 			const res = await send(route, params, init);
 			const json = (await res.json()) as { data: unknown };

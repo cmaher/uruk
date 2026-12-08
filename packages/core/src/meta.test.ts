@@ -1,20 +1,8 @@
 import { expect, test } from "vitest";
-import { UrukError } from "./errors.js";
-import { MetaManager } from "./meta.js";
-import { ProjectManager } from "./projects.js";
-import { RepoManager } from "./repos.js";
-import { testDb } from "./testing.js";
-import { TicketManager } from "./tickets/manager.js";
+import { errorCode, testManagers } from "./testing.js";
 
 test("set, replace and delete meta keys", () => {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
-	const meta = new MetaManager(db, tickets);
+	const { projects, tickets, meta } = testManagers();
 	projects.add({ key: "gs" });
 	const { id } = tickets.create({ project: "gs", title: "t" });
 
@@ -24,16 +12,7 @@ test("set, replace and delete meta keys", () => {
 	expect(tickets.get(id).meta).toEqual({ env: "dev", pr: "2" });
 	meta.delete(id, "env");
 	expect(tickets.get(id).meta).toEqual({ pr: "2" });
-
-	const codeOf = (fn: () => void) => {
-		try {
-			fn();
-		} catch (err) {
-			return err instanceof UrukError ? err.code : "other";
-		}
-		return "none";
-	};
-	expect(codeOf(() => meta.delete(id, "env"))).toBe("not_found");
-	expect(codeOf(() => meta.set(id, "", "x"))).toBe("invalid_argument");
-	expect(codeOf(() => meta.set("gs-9", "k", "x"))).toBe("not_found");
+	expect(errorCode(() => meta.delete(id, "env"))).toBe("not_found");
+	expect(errorCode(() => meta.set(id, "", "x"))).toBe("invalid_argument");
+	expect(errorCode(() => meta.set("gs-9", "k", "x"))).toBe("not_found");
 });

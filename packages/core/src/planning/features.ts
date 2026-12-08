@@ -1,6 +1,6 @@
 import type { Db } from "../db.js";
 import { TICKET_STATUSES, type TicketStatus } from "../model.js";
-import { type RankTarget, rankAnchor, rankNextTo } from "../rank.js";
+import { type RankTarget, rankNextTo } from "../rank.js";
 import type { RoadmapManager } from "./roadmaps.js";
 import {
 	type CreatePlanItem,
@@ -17,7 +17,7 @@ import {
 	updatePlanItem,
 } from "./shared.js";
 
-const SCOPE: PlanScope = {
+export const FEATURE_SCOPE: PlanScope = {
 	table: "feature",
 	parentColumn: "roadmap_id",
 	prefix: "F",
@@ -44,7 +44,7 @@ export interface ListFeatures {
 	/** Only features directly in this roadmap. */
 	roadmap?: string | undefined;
 	/** Only these statuses; empty or absent means every status. */
-	statuses?: Feature["status"][] | undefined;
+	status?: Feature["status"][] | undefined;
 }
 
 export class FeatureManager {
@@ -55,13 +55,13 @@ export class FeatureManager {
 
 	/** Internal id of `F-12` (case-insensitive). Throws not_found. Internal ids — never serialize. */
 	resolve(ref: string): number {
-		return planId(this.db, SCOPE, ref, "not_found");
+		return planId(this.db, FEATURE_SCOPE, ref, "not_found");
 	}
 
 	create(input: CreateFeature): Feature {
 		const roadmap =
 			input.roadmap === undefined ? null : this.roadmapId(input.roadmap);
-		return this.feature(insertPlanItem(this.db, SCOPE, roadmap, input));
+		return this.feature(insertPlanItem(this.db, FEATURE_SCOPE, roadmap, input));
 	}
 
 	get(ref: string): Feature {
@@ -69,12 +69,12 @@ export class FeatureManager {
 	}
 
 	update(ref: string, input: UpdateFeature): Feature {
-		const current = planRow(this.db, SCOPE, this.resolve(ref));
+		const current = planRow(this.db, FEATURE_SCOPE, this.resolve(ref));
 		let roadmap = current.parent;
 		if (input.roadmap !== undefined) {
 			roadmap = input.roadmap === null ? null : this.roadmapId(input.roadmap);
 		}
-		updatePlanItem(this.db, SCOPE, current, roadmap, input);
+		updatePlanItem(this.db, FEATURE_SCOPE, current, roadmap, input);
 		return this.feature(current.id);
 	}
 
@@ -82,22 +82,21 @@ export class FeatureManager {
 	list(query: ListFeatures = {}): Feature[] {
 		const roadmap =
 			query.roadmap === undefined ? null : this.roadmaps.resolve(query.roadmap);
-		return listPlanRows(this.db, SCOPE, roadmap, query.statuses).map((row) =>
-			this.toFeature(row),
+		return listPlanRows(this.db, FEATURE_SCOPE, roadmap, query.status).map(
+			(row) => this.toFeature(row),
 		);
 	}
 
 	/** Places the feature directly before or after a sibling (same roadmap). */
 	rank(ref: string, target: RankTarget): Feature {
-		const anchor = rankAnchor(target);
-		const item = planRow(this.db, SCOPE, this.resolve(ref));
-		const other = planRow(this.db, SCOPE, this.resolve(anchor.ref));
-		rankNextTo(this.db, SCOPE, item, other, anchor.before);
-		return this.feature(item.id);
+		const resolve = (r: string) => this.resolve(r);
+		return this.feature(
+			rankNextTo(this.db, FEATURE_SCOPE, resolve(ref), target, resolve),
+		);
 	}
 
 	private feature(id: number): Feature {
-		return this.toFeature(planRow(this.db, SCOPE, id));
+		return this.toFeature(planRow(this.db, FEATURE_SCOPE, id));
 	}
 
 	private toFeature(row: PlanRow): Feature {
@@ -107,7 +106,7 @@ export class FeatureManager {
 			)
 			.all(row.id) as { status: string; n: number }[];
 		return {
-			...toPlanItem(row, SCOPE),
+			...toPlanItem(row, FEATURE_SCOPE),
 			roadmap:
 				row.parent === null ? null : this.roadmaps.externalId(row.parent),
 			ticket_counts: countByStatus(TICKET_STATUSES, tickets),

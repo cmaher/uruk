@@ -1,35 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { UrukError } from "../errors.js";
-import { ProjectManager } from "../projects.js";
-import { RepoManager } from "../repos.js";
-import { testDb } from "../testing.js";
-import { TicketManager } from "../tickets/manager.js";
-import { FeatureManager } from "./features.js";
-import { RoadmapManager } from "./roadmaps.js";
+import { errorCode, testManagers } from "../testing.js";
 
 function setup() {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
-	const roadmaps = new RoadmapManager(db);
-	const features = new FeatureManager(db, roadmaps);
+	const { projects, tickets, roadmaps, features } = testManagers();
 	projects.add({ key: "gs" });
 	projects.add({ key: "ur" });
 	return { tickets, roadmaps, features };
-}
-
-function code(fn: () => unknown): string {
-	try {
-		fn();
-	} catch (err) {
-		if (err instanceof UrukError) return err.code;
-		throw err;
-	}
-	throw new Error("expected an UrukError");
 }
 
 describe("RoadmapManager", () => {
@@ -42,10 +18,10 @@ describe("RoadmapManager", () => {
 			parent: "R-1",
 			status: "backlog",
 		});
-		expect(code(() => roadmaps.create({ title: "x", parent: "R-9" }))).toBe(
-			"invalid_parent",
-		);
-		expect(code(() => roadmaps.get("R-9"))).toBe("not_found");
+		expect(
+			errorCode(() => roadmaps.create({ title: "x", parent: "R-9" })),
+		).toBe("invalid_parent");
+		expect(errorCode(() => roadmaps.get("R-9"))).toBe("not_found");
 	});
 
 	test("rejects parent cycles", () => {
@@ -53,8 +29,12 @@ describe("RoadmapManager", () => {
 		roadmaps.create({ title: "a" });
 		roadmaps.create({ title: "b", parent: "R-1" });
 		roadmaps.create({ title: "c", parent: "R-2" });
-		expect(code(() => roadmaps.update("R-1", { parent: "R-1" }))).toBe("cycle");
-		expect(code(() => roadmaps.update("R-1", { parent: "R-3" }))).toBe("cycle");
+		expect(errorCode(() => roadmaps.update("R-1", { parent: "R-1" }))).toBe(
+			"cycle",
+		);
+		expect(errorCode(() => roadmaps.update("R-1", { parent: "R-3" }))).toBe(
+			"cycle",
+		);
 		expect(roadmaps.update("R-3", { parent: "R-1" }).parent).toBe("R-1");
 		expect(roadmaps.update("R-3", { parent: null }).parent).toBeNull();
 	});
@@ -98,17 +78,17 @@ describe("RoadmapManager", () => {
 			"b",
 			"a",
 		]);
-		expect(roadmaps.list({ statuses: ["planned"] }).map((r) => r.id)).toEqual([
+		expect(roadmaps.list({ status: ["planned"] }).map((r) => r.id)).toEqual([
 			"R-3",
 		]);
 		expect(
 			roadmaps
-				.list({ statuses: ["planned", "backlog"] })
+				.list({ status: ["planned", "backlog"] })
 				.map((r) => r.id)
 				.sort(),
 		).toEqual(["R-1", "R-2", "R-3"]);
 		expect(roadmaps.list()).toHaveLength(3);
-		expect(code(() => roadmaps.rank("R-2", { after: "R-1" }))).toBe(
+		expect(errorCode(() => roadmaps.rank("R-2", { after: "R-1" }))).toBe(
 			"invalid_argument",
 		);
 	});
@@ -145,10 +125,10 @@ describe("RoadmapManager", () => {
 	test("an empty parent ref is rejected on create, as on update", () => {
 		const { roadmaps } = setup();
 		roadmaps.create({ title: "a" });
-		expect(code(() => roadmaps.create({ title: "b", parent: "" }))).toBe(
+		expect(errorCode(() => roadmaps.create({ title: "b", parent: "" }))).toBe(
 			"invalid_parent",
 		);
-		expect(code(() => roadmaps.update("R-1", { parent: "" }))).toBe(
+		expect(errorCode(() => roadmaps.update("R-1", { parent: "" }))).toBe(
 			"invalid_parent",
 		);
 	});

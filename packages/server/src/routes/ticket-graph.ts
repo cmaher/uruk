@@ -1,5 +1,5 @@
 import { routes } from "@uruk/contract";
-import type { Managers } from "../app.js";
+import type { Managers } from "@uruk/core";
 import type { Mount } from "../mount.js";
 
 /** Meta, activities, block/link edges and ready: everything hanging off one ticket. */

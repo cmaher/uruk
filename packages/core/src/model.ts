@@ -71,3 +71,11 @@ export const DEFAULT_PRIORITY: Priority = 2;
 
 export const EDGE_KINDS = ["blocks", "relates_to"] as const;
 export type EdgeKind = (typeof EDGE_KINDS)[number];
+
+/** Rejects a blank title (`invalid_argument`). */
+export function requireTitle(title: string): string {
+	if (title.trim().length === 0) {
+		throw new UrukError("invalid_argument", "title must not be empty");
+	}
+	return title;
+}

@@ -3,10 +3,10 @@ import type { Server } from "node:http";
 import { connect } from "node:net";
 import { dirname } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
-import { type Db, migrate, openDatabase } from "@uruk/core";
-import { createApp, createManagers } from "./app.js";
+import { createManagers, type Db, migrate, openDatabase } from "@uruk/core";
+import { createApp } from "./app.js";
 import { loadConfig, type ServerConfig } from "./config.js";
-import { acquireDbLock, releaseDbLock } from "./lock.js";
+import { acquireDbLock } from "./lock.js";
 
 /** macOS `sun_path` holds 104 bytes including the terminating NUL. */
 const MAX_SOCKET_PATH_BYTES = 103;
@@ -56,7 +56,7 @@ export async function startServer(
 		return running(server, db, lockPath, socketPath, options);
 	} catch (err) {
 		db?.close();
-		releaseDbLock(lockPath);
+		rmSync(lockPath, { force: true });
 		throw err;
 	}
 }
@@ -105,7 +105,7 @@ function running(
 			server.close((err) => {
 				db.close();
 				rmSync(socketPath, { force: true });
-				releaseDbLock(lockPath);
+				rmSync(lockPath, { force: true });
 				if (err) reject(err);
 				else resolve();
 			});

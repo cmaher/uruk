@@ -20,16 +20,13 @@ export const createProjectRequest = z.strictObject({
 	name: z.string().min(1).optional(),
 	root_dir: z.string().min(1).optional(),
 });
-export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 
 export const updateProjectRequest = z.strictObject({
 	name: z.string().min(1).optional(),
 	root_dir: z.string().min(1).nullable().optional(),
 });
-export type UpdateProjectRequest = z.infer<typeof updateProjectRequest>;
 
 export const renameProjectRequest = z.strictObject({ new_key: projectKey });
-export type RenameProjectRequest = z.infer<typeof renameProjectRequest>;
 
 export const repoSchema = z.object({
 	project: projectKey,
@@ -43,10 +40,8 @@ export const createRepoRequest = z.strictObject({
 	name: z.string().min(1),
 	path: z.string().min(1).optional(),
 });
-export type CreateRepoRequest = z.infer<typeof createRepoRequest>;
 
 export const resolveCwdQuery = z.strictObject({ cwd: z.string().min(1) });
-export type ResolveCwdQuery = z.infer<typeof resolveCwdQuery>;
 
 /** `null` when no project's root_dir contains the cwd. */
 export const resolveCwdResponse = z

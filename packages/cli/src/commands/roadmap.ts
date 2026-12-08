@@ -1,12 +1,7 @@
-import {
-	type Feature,
-	PLAN_STATUSES,
-	type Roadmap,
-	routes,
-} from "@uruk/contract";
-import { type Command, Option } from "commander";
+import { type Feature, type Roadmap, routes } from "@uruk/contract";
+import type { Command } from "commander";
 import type { Ctx } from "../context.js";
-import { exclusive, nonEmpty, requireChange } from "../options.js";
+import { exclusive, nonEmpty, rankCommand, requireChange } from "../options.js";
 import { emit, fields } from "../output.js";
 import {
 	counts,
@@ -14,24 +9,22 @@ import {
 	indent,
 	type PlanCreateOpts,
 	type PlanUpdateOpts,
-	rankCommand,
 	roadmapTable,
 	STATUS_HELP,
+	statusOption,
 } from "./planning.js";
 
 export function registerRoadmap(program: Command, ctx: Ctx): void {
 	const roadmap = program
 		.command("roadmap")
 		.description("Manage roadmaps (groups of features; can nest)");
-	const status = () =>
-		new Option("--status <status>", STATUS_HELP).choices(PLAN_STATUSES);
 
 	roadmap
 		.command("create")
 		.description("Create a roadmap; prints its ID")
 		.argument("<title>", "roadmap title")
 		.option("--body <text>", "roadmap body")
-		.addOption(status())
+		.addOption(statusOption())
 		.option("--parent <id>", "parent roadmap ID (R-n)")
 		.action(
 			async (title: string, opts: PlanCreateOpts & { parent?: string }) => {
@@ -80,7 +73,7 @@ export function registerRoadmap(program: Command, ctx: Ctx): void {
 			.argument("<id>", "roadmap ID")
 			.option("--title <title>", "new title")
 			.option("--body <text>", "new body")
-			.addOption(status())
+			.addOption(statusOption())
 			.option("--parent <id>", "new parent roadmap")
 			.option("--unparent", "make it a top-level roadmap"),
 		"parent",

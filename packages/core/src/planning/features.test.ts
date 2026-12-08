@@ -1,35 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { UrukError } from "../errors.js";
-import { ProjectManager } from "../projects.js";
-import { RepoManager } from "../repos.js";
-import { testDb } from "../testing.js";
-import { TicketManager } from "../tickets/manager.js";
-import { FeatureManager } from "./features.js";
-import { RoadmapManager } from "./roadmaps.js";
+import { errorCode, testManagers } from "../testing.js";
 
 function setup() {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
-	const roadmaps = new RoadmapManager(db);
-	const features = new FeatureManager(db, roadmaps);
+	const { projects, tickets, roadmaps, features } = testManagers();
 	projects.add({ key: "gs" });
 	projects.add({ key: "ur" });
 	return { tickets, roadmaps, features };
-}
-
-function code(fn: () => unknown): string {
-	try {
-		fn();
-	} catch (err) {
-		if (err instanceof UrukError) return err.code;
-		throw err;
-	}
-	throw new Error("expected an UrukError");
 }
 
 describe("FeatureManager", () => {
@@ -55,17 +31,17 @@ describe("FeatureManager", () => {
 
 	test("rejects bad input", () => {
 		const { features } = setup();
-		expect(code(() => features.create({ title: " " }))).toBe(
+		expect(errorCode(() => features.create({ title: " " }))).toBe(
 			"invalid_argument",
 		);
-		expect(code(() => features.create({ title: "a", roadmap: "R-9" }))).toBe(
+		expect(
+			errorCode(() => features.create({ title: "a", roadmap: "R-9" })),
+		).toBe("invalid_argument");
+		expect(errorCode(() => features.create({ title: "a", roadmap: "" }))).toBe(
 			"invalid_argument",
 		);
-		expect(code(() => features.create({ title: "a", roadmap: "" }))).toBe(
-			"invalid_argument",
-		);
-		expect(code(() => features.get("F-9"))).toBe("not_found");
-		expect(code(() => features.get("gs-1"))).toBe("not_found");
+		expect(errorCode(() => features.get("F-9"))).toBe("not_found");
+		expect(errorCode(() => features.get("gs-1"))).toBe("not_found");
 	});
 
 	test("rollup counts tickets by status across projects", () => {
@@ -120,16 +96,18 @@ describe("FeatureManager", () => {
 			"F-1",
 			"F-2",
 		]);
-		expect(features.list({ statuses: ["planned"] }).map((f) => f.id)).toEqual([
+		expect(features.list({ status: ["planned"] }).map((f) => f.id)).toEqual([
 			"F-2",
 		]);
 		expect(
 			features
-				.list({ statuses: ["planned", "backlog"] })
+				.list({ status: ["planned", "backlog"] })
 				.map((f) => f.id)
 				.sort(),
 		).toEqual(["F-1", "F-2", "F-3"]);
-		expect(code(() => features.list({ roadmap: "R-5" }))).toBe("not_found");
+		expect(errorCode(() => features.list({ roadmap: "R-5" }))).toBe(
+			"not_found",
+		);
 	});
 
 	test("ranking works within a roadmap", () => {
@@ -151,7 +129,7 @@ describe("FeatureManager", () => {
 			"b",
 			"c",
 		]);
-		expect(code(() => features.rank("F-1", { before: "F-4" }))).toBe(
+		expect(errorCode(() => features.rank("F-1", { before: "F-4" }))).toBe(
 			"invalid_argument",
 		);
 	});

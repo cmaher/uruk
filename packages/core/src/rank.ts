@@ -12,23 +12,6 @@ export interface RankScope {
 	parentColumn: "parent_id" | "roadmap_id";
 }
 
-/** Internal ids — never serialize. */
-export interface RankedRow {
-	id: number;
-	parent: number | null;
-	rank: string;
-}
-
-/** The anchor ref and which side of it the item goes. */
-export function rankAnchor(target: RankTarget): {
-	ref: string;
-	before: boolean;
-} {
-	return "before" in target
-		? { ref: target.before, before: true }
-		: { ref: target.after, before: false };
-}
-
 /** A rank after every sibling under `parent` other than `excludeId`. */
 export function appendRank(
 	db: Db,
@@ -45,16 +28,27 @@ export function appendRank(
 }
 
 /**
- * Re-ranks `item` to sit directly before or after `anchor`, which must be a
- * different sibling (`invalid_argument` otherwise). Returns the new rank.
+ * Re-ranks the row `itemId` to sit directly before or after the target, which
+ * must be a different sibling (`invalid_argument` otherwise). `resolve` maps
+ * the target's ref to an internal id. Returns `itemId`.
  */
 export function rankNextTo(
 	db: Db,
 	scope: RankScope,
-	item: RankedRow,
-	anchor: RankedRow,
-	before: boolean,
-): string {
+	itemId: number,
+	target: RankTarget,
+	resolve: (ref: string) => number,
+): number {
+	const { table, parentColumn } = scope;
+	const before = "before" in target;
+	const row = (id: number) =>
+		db
+			.prepare(
+				`SELECT id, ${parentColumn} AS parent, rank FROM ${table} WHERE id = ?`,
+			)
+			.get(id) as { id: number; parent: number | null; rank: string };
+	const item = row(itemId);
+	const anchor = row(resolve(before ? target.before : target.after));
 	if (anchor.id === item.id) {
 		throw new UrukError(
 			"invalid_argument",
@@ -67,8 +61,7 @@ export function rankNextTo(
 			"rank anchor must be a sibling of the item",
 		);
 	}
-	const { table, parentColumn } = scope;
-	return db.transaction(() => {
+	db.transaction(() => {
 		const neighbour = db
 			.prepare(
 				`SELECT ${before ? "max" : "min"}(rank) AS rank FROM ${table}
@@ -83,6 +76,6 @@ export function rankNextTo(
 			now(),
 			item.id,
 		);
-		return rank;
 	})();
+	return itemId;
 }

@@ -1,0 +1,44 @@
+import { ActivityManager } from "./activities.js";
+import type { Db } from "./db.js";
+import { GraphManager } from "./graph.js";
+import { ImportManager } from "./import/ur.js";
+import { MetaManager } from "./meta.js";
+import { FeatureManager } from "./planning/features.js";
+import { RoadmapManager } from "./planning/roadmaps.js";
+import { ProjectManager } from "./projects.js";
+import { ReadyManager } from "./ready.js";
+import { RepoManager } from "./repos.js";
+import { TicketManager } from "./tickets/manager.js";
+
+export interface Managers {
+	projects: ProjectManager;
+	repos: RepoManager;
+	tickets: TicketManager;
+	graph: GraphManager;
+	meta: MetaManager;
+	activities: ActivityManager;
+	ready: ReadyManager;
+	features: FeatureManager;
+	roadmaps: RoadmapManager;
+	importer: ImportManager;
+}
+
+/** The composition root: wires every manager over one DB handle. */
+export function createManagers(db: Db): Managers {
+	const projects = new ProjectManager(db);
+	const repos = new RepoManager(db, projects);
+	const tickets = new TicketManager(db, projects, repos);
+	const roadmaps = new RoadmapManager(db);
+	return {
+		projects,
+		repos,
+		tickets,
+		graph: new GraphManager(db, tickets),
+		meta: new MetaManager(db, tickets),
+		activities: new ActivityManager(db, tickets),
+		ready: new ReadyManager(db, tickets),
+		features: new FeatureManager(db, roadmaps),
+		roadmaps,
+		importer: new ImportManager(db, projects, tickets),
+	};
+}

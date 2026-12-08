@@ -1,6 +1,7 @@
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import type { EdgeKind } from "../model.js";
+import { type Condition, whereClause } from "../sql.js";
 import {
 	BLOCKED_CTE,
 	externalIdSql,
@@ -15,24 +16,16 @@ import type {
 	TicketListItem,
 } from "./types.js";
 
-/** A filter on `ticket t`: an SQL condition and its parameters. */
-export interface Condition {
-	sql: string;
-	params: unknown[];
-}
-
 /** Tickets matching every condition, ordered by priority then rank. */
 export function selectTickets(db: Db, where: Condition[]): TicketListItem[] {
-	const clause = where.length
-		? `WHERE ${where.map((c) => `(${c.sql})`).join(" AND ")}`
-		: "";
+	const clause = whereClause(where);
 	const rows = db
 		.prepare(
 			`WITH RECURSIVE ${BLOCKED_CTE}
-			 ${TICKET_SELECT} FROM ticket t ${clause}
+			 ${TICKET_SELECT} FROM ticket t ${clause.sql}
 			 ORDER BY t.priority, t.rank, t.id`,
 		)
-		.all(...where.flatMap((c) => c.params)) as TicketQueryRow[];
+		.all(...clause.params) as TicketQueryRow[];
 	return rows.map(toTicket);
 }
 
@@ -45,9 +38,7 @@ export function selectTree(
 	rootId: number,
 	where: Condition[],
 ): TicketListItem[] {
-	const clause = where.length
-		? `WHERE ${where.map((c) => `(${c.sql})`).join(" AND ")}`
-		: "";
+	const clause = whereClause(where);
 	// Ranks use only [0-9A-Za-z], all of which sort after '/', so ordering by
 	// the joined path walks the tree depth-first.
 	const rows = db
@@ -60,25 +51,11 @@ export function selectTree(
 				FROM ticket c JOIN tree ON c.parent_id = tree.id
 			 )
 			 ${TICKET_SELECT}, tree.depth AS depth
-			 FROM tree JOIN ticket t ON t.id = tree.id ${clause}
+			 FROM tree JOIN ticket t ON t.id = tree.id ${clause.sql}
 			 ORDER BY tree.path, t.id`,
 		)
-		.all(rootId, ...where.flatMap((c) => c.params)) as TicketQueryRow[];
+		.all(rootId, ...clause.params) as TicketQueryRow[];
 	return rows.map(toTicket);
-}
-
-/** Internal IDs of `id`'s ancestors, nearest first. Internal ids — never serialize. */
-export function ancestorIds(db: Db, id: number): number[] {
-	const rows = db
-		.prepare(
-			`WITH RECURSIVE up(id) AS (
-				SELECT parent_id FROM ticket WHERE id = ?
-				UNION
-				SELECT t.parent_id FROM ticket t JOIN up ON t.id = up.id
-			 ) SELECT id FROM up WHERE id IS NOT NULL`,
-		)
-		.all(id) as { id: number }[];
-	return rows.map((row) => row.id);
 }
 
 /**

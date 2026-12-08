@@ -82,9 +82,9 @@ export interface UpdateTicket {
 
 export interface ListTickets {
 	/** Project keys; empty or absent means every project. */
-	projects?: string[] | undefined;
+	project?: string[] | undefined;
 	/** Defaults to `open` (no filter when `all`). */
-	statuses?: TicketStatus[] | undefined;
+	status?: TicketStatus[] | undefined;
 	type?: string | undefined;
 	feature?: string | undefined;
 	/** Direct children of this ticket. */

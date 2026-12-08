@@ -1,12 +1,13 @@
-import {
-	type Feature,
-	PLAN_STATUSES,
-	routes,
-	type TicketListItem,
-} from "@uruk/contract";
-import { type Command, Option } from "commander";
+import { type Feature, routes, type TicketListItem } from "@uruk/contract";
+import type { Command } from "commander";
 import type { Ctx } from "../context.js";
-import { clearable, exclusive, nonEmpty, requireChange } from "../options.js";
+import {
+	clearable,
+	exclusive,
+	nonEmpty,
+	rankCommand,
+	requireChange,
+} from "../options.js";
 import { emit, fields, table } from "../output.js";
 import {
 	counts,
@@ -14,23 +15,21 @@ import {
 	indent,
 	type PlanCreateOpts,
 	type PlanUpdateOpts,
-	rankCommand,
 	STATUS_HELP,
+	statusOption,
 } from "./planning.js";
 
 export function registerFeature(program: Command, ctx: Ctx): void {
 	const feature = program
 		.command("feature")
 		.description("Manage features (groups of tickets across projects)");
-	const status = () =>
-		new Option("--status <status>", STATUS_HELP).choices(PLAN_STATUSES);
 
 	feature
 		.command("create")
 		.description("Create a feature; prints its ID")
 		.argument("<title>", "feature title")
 		.option("--body <text>", "feature body")
-		.addOption(status())
+		.addOption(statusOption())
 		.option("--roadmap <id>", "roadmap ID (R-n)")
 		.action(
 			async (title: string, opts: PlanCreateOpts & { roadmap?: string }) => {
@@ -75,7 +74,7 @@ export function registerFeature(program: Command, ctx: Ctx): void {
 			.argument("<id>", "feature ID")
 			.option("--title <title>", "new title")
 			.option("--body <text>", "new body")
-			.addOption(status())
+			.addOption(statusOption())
 			.option("--roadmap <id>", "move into this roadmap")
 			.option("--no-roadmap", "remove from its roadmap"),
 		"roadmap",

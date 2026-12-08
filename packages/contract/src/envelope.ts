@@ -6,10 +6,6 @@ export function dataEnvelope<T extends z.ZodType>(data: T) {
 	return z.object({ data });
 }
 
-export interface DataEnvelope<T> {
-	data: T;
-}
-
 /** Error body: `{"error": {"code": "...", "message": "..."}}`. */
 export const errorEnvelopeSchema = z.object({
 	error: z.object({ code: errorCodeSchema, message: z.string() }),

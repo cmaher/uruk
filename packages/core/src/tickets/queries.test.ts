@@ -1,20 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { ProjectManager } from "../projects.js";
-import { RepoManager } from "../repos.js";
-import { testDb } from "../testing.js";
-import { TicketManager } from "./manager.js";
+import { testManagers } from "../testing.js";
 import { insertAlias } from "./queries.js";
 
 function setup() {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
-	for (const key of ["gs", "ur"]) projects.add({ key });
-	return { db, tickets };
+	const m = testManagers();
+	for (const key of ["gs", "ur"]) m.projects.add({ key });
+	return m;
 }
 
 describe("allocateSeq", () => {

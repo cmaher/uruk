@@ -2,29 +2,14 @@ import { describe, expect, test } from "vitest";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import type { TicketStatus } from "../model.js";
-import { ProjectManager } from "../projects.js";
-import { RepoManager } from "../repos.js";
-import { testDb } from "../testing.js";
-import { TicketManager } from "./manager.js";
+import { errorCode, testManagers } from "../testing.js";
+import type { TicketManager } from "./manager.js";
 
 function setup() {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const repos = new RepoManager(db, projects);
-	const tickets = new TicketManager(db, projects, repos);
-	projects.add({ key: "gs" });
-	projects.add({ key: "ur" });
-	return { db, projects, repos, tickets };
-}
-
-function code(fn: () => unknown): string {
-	try {
-		fn();
-	} catch (err) {
-		if (err instanceof UrukError) return err.code;
-		throw err;
-	}
-	throw new Error("expected an UrukError");
+	const m = testManagers();
+	m.projects.add({ key: "gs" });
+	m.projects.add({ key: "ur" });
+	return m;
 }
 
 function block(
@@ -101,26 +86,36 @@ describe("TicketManager.create", () => {
 	test("rejects bad input with the right codes", () => {
 		const { db, projects, repos, tickets } = setup();
 		repos.add("ur", { name: "core" });
-		expect(code(() => tickets.create({ project: "nope", title: "x" }))).toBe(
-			"not_found",
-		);
-		expect(code(() => tickets.create({ project: "gs", title: " " }))).toBe(
+		expect(
+			errorCode(() => tickets.create({ project: "nope", title: "x" })),
+		).toBe("not_found");
+		expect(errorCode(() => tickets.create({ project: "gs", title: " " }))).toBe(
 			"invalid_argument",
 		);
 		expect(
-			code(() => tickets.create({ project: "gs", title: "x", type: "bug" })),
+			errorCode(() =>
+				tickets.create({ project: "gs", title: "x", type: "bug" }),
+			),
 		).toBe("invalid_argument");
 		expect(
-			code(() => tickets.create({ project: "gs", title: "x", priority: 5 })),
+			errorCode(() =>
+				tickets.create({ project: "gs", title: "x", priority: 5 }),
+			),
 		).toBe("invalid_argument");
 		expect(
-			code(() => tickets.create({ project: "gs", title: "x", parent: "gs-9" })),
+			errorCode(() =>
+				tickets.create({ project: "gs", title: "x", parent: "gs-9" }),
+			),
 		).toBe("invalid_parent");
 		expect(
-			code(() => tickets.create({ project: "gs", title: "x", repo: "core" })),
+			errorCode(() =>
+				tickets.create({ project: "gs", title: "x", repo: "core" }),
+			),
 		).toBe("invalid_argument");
 		expect(
-			code(() => tickets.create({ project: "gs", title: "x", feature: "F-1" })),
+			errorCode(() =>
+				tickets.create({ project: "gs", title: "x", feature: "F-1" }),
+			),
 		).toBe("invalid_argument");
 		// Failed creates must not consume seqs.
 		expect(tickets.create({ project: "gs", title: "ok" }).id).toBe("gs-1");
@@ -144,8 +139,8 @@ describe("TicketManager.resolve", () => {
 		expect(tickets.resolve("gs-1")).toBe(id);
 		expect(tickets.resolve("game-1")).toBe(id);
 		expect(tickets.get("gs-1").id).toBe("game-1");
-		expect(code(() => tickets.resolve("gs-2"))).toBe("not_found");
-		expect(code(() => tickets.resolve("nonsense"))).toBe("not_found");
+		expect(errorCode(() => tickets.resolve("gs-2"))).toBe("not_found");
+		expect(errorCode(() => tickets.resolve("nonsense"))).toBe("not_found");
 	});
 
 	test("a live ID wins over an alias with the same text", () => {
@@ -219,9 +214,13 @@ describe("TicketManager.update", () => {
 		const a = tickets.create({ project: "gs", title: "a" });
 		const b = tickets.create({ project: "ur", title: "b", parent: a.id });
 		const c = tickets.create({ project: "gs", title: "c", parent: b.id });
-		expect(code(() => tickets.update(a.id, { parent: c.id }))).toBe("cycle");
-		expect(code(() => tickets.update(a.id, { parent: a.id }))).toBe("cycle");
-		expect(code(() => tickets.update(a.id, { parent: "gs-99" }))).toBe(
+		expect(errorCode(() => tickets.update(a.id, { parent: c.id }))).toBe(
+			"cycle",
+		);
+		expect(errorCode(() => tickets.update(a.id, { parent: a.id }))).toBe(
+			"cycle",
+		);
+		expect(errorCode(() => tickets.update(a.id, { parent: "gs-99" }))).toBe(
 			"invalid_parent",
 		);
 		expect(tickets.get(a.id).parent).toBeNull();
@@ -232,7 +231,7 @@ describe("TicketManager.update", () => {
 		const p = tickets.create({ project: "gs", title: "p" });
 		const c = tickets.create({ project: "gs", title: "c", parent: p.id });
 		tickets.update(c.id, { status: "in_progress" });
-		expect(code(() => tickets.update(p.id, { status: "closed" }))).toBe(
+		expect(errorCode(() => tickets.update(p.id, { status: "closed" }))).toBe(
 			"conflict",
 		);
 		expect(tickets.update(p.id, { status: "closed", force: true }).status).toBe(
@@ -251,7 +250,7 @@ describe("TicketManager.update", () => {
 		const { repos, tickets } = setup();
 		repos.add("ur", { name: "core" });
 		const t = tickets.create({ project: "gs", title: "t" });
-		expect(code(() => tickets.update(t.id, { repo: "core" }))).toBe(
+		expect(errorCode(() => tickets.update(t.id, { repo: "core" }))).toBe(
 			"invalid_argument",
 		);
 	});
@@ -309,21 +308,20 @@ describe("TicketManager validation", () => {
 		const { tickets } = setup();
 		const t = tickets.create({ project: "gs", title: "t" });
 		const bogus = "done" as TicketStatus;
-		expect(code(() => tickets.update(t.id, { status: bogus }))).toBe(
+		expect(errorCode(() => tickets.update(t.id, { status: bogus }))).toBe(
 			"invalid_argument",
 		);
-		expect(code(() => tickets.list({ statuses: [bogus] }))).toBe(
+		expect(errorCode(() => tickets.list({ status: [bogus] }))).toBe(
 			"invalid_argument",
 		);
 		expect(tickets.get(t.id).status).toBe("open");
 	});
 
 	test("not_found messages never expose internal ids", () => {
-		const { projects, tickets } = setup();
+		const { tickets } = setup();
 		expect(() => tickets.row(424242)).toThrow(UrukError);
 		expect(() => tickets.row(424242)).not.toThrow(/424242/);
 		expect(() => tickets.ticket(424242)).not.toThrow(/424242/);
-		expect(() => projects.byId(424242)).not.toThrow(/424242/);
 	});
 
 	test("a create that fails inside its transaction keeps the seq", () => {
@@ -349,14 +347,16 @@ describe("TicketManager.list", () => {
 
 		const ids = (q: Parameters<TicketManager["list"]>[0]) =>
 			tickets.list(q).map((t) => t.id);
-		expect(ids({ projects: ["gs", "ur"] })).toEqual(["gs-1", "ur-1"]);
-		expect(ids({ projects: ["gs"] })).toEqual(["gs-1"]);
+		expect(ids({ project: ["gs", "ur"] })).toEqual(["gs-1", "ur-1"]);
+		expect(ids({ project: ["gs"] })).toEqual(["gs-1"]);
 		expect(ids({})).toEqual(["gs-1", "ur-1"]);
 		expect(ids({ all: true })).toEqual(["gs-1", "gs-2", "ur-1", "ur-2"]);
-		expect(ids({ statuses: ["closed"] })).toEqual(["ur-2"]);
+		expect(ids({ status: ["closed"] })).toEqual(["ur-2"]);
 		expect(ids({ type: "d" })).toEqual(["ur-1"]);
 		expect(ids({ parent: a.id })).toEqual(["gs-2"]);
-		expect(code(() => tickets.list({ projects: ["nope"] }))).toBe("not_found");
+		expect(errorCode(() => tickets.list({ project: ["nope"] }))).toBe(
+			"not_found",
+		);
 	});
 
 	test("orders by priority then rank and filters by feature", () => {
@@ -372,7 +372,7 @@ describe("TicketManager.list", () => {
 			"a",
 			"c",
 		]);
-		expect(code(() => tickets.list({ feature: "F-9" }))).toBe("not_found");
+		expect(errorCode(() => tickets.list({ feature: "F-9" }))).toBe("not_found");
 	});
 
 	test("tree lists the subtree depth-first with depth and rollups", () => {

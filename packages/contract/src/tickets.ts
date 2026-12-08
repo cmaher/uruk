@@ -82,7 +82,6 @@ export const createTicketRequest = z.strictObject({
 	feature: planRef.optional(),
 	branch: z.string().min(1).optional(),
 });
-export type CreateTicketRequest = z.infer<typeof createTicketRequest>;
 
 export const updateTicketRequest = z.strictObject({
 	title: z.string().min(1).optional(),
@@ -113,13 +112,11 @@ export const listTicketsQuery = z.strictObject({
 	/** Include child tickets and every status. */
 	all: queryBoolean.optional(),
 });
-export type ListTicketsQuery = z.infer<typeof listTicketsQuery>;
 
 export const moveTicketRequest = z.strictObject({
 	project: projectKey,
 	children: z.boolean().default(true),
 });
-export type MoveTicketRequest = z.infer<typeof moveTicketRequest>;
 
 export const moveTicketResponse = z.object({
 	moved: z.array(z.object({ from: z.string(), to: z.string() })),
@@ -134,22 +131,18 @@ export const rankRequest = z.union(
 	],
 	{ error: "exactly one of before/after is required" },
 );
-export type RankRequest = z.infer<typeof rankRequest>;
 
 export const setMetaRequest = z.strictObject({ value: z.string() });
-export type SetMetaRequest = z.infer<typeof setMetaRequest>;
 
 export const addActivityRequest = z.strictObject({
 	author: z.string().min(1),
 	message: z.string().min(1),
 	meta: metaSchema.optional(),
 });
-export type AddActivityRequest = z.infer<typeof addActivityRequest>;
 
 export const listActivitiesQuery = z.strictObject({
 	author: z.string().min(1).optional(),
 });
-export type ListActivitiesQuery = z.infer<typeof listActivitiesQuery>;
 
 /** A list entry; `depth` (0 = the root) is present only for tree listings. */
 export const ticketListItemSchema = ticketSchema.extend({

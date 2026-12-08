@@ -268,8 +268,6 @@ export const routes = {
 	},
 } as const satisfies Record<string, Route>;
 
-export type RouteName = keyof typeof routes;
-
 /** Fills `:param` placeholders, URI-encoding each value; throws on a missing param. */
 export function buildPath(
 	path: string,

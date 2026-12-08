@@ -1,5 +1,8 @@
+import type { routes } from "@uruk/contract";
 import { type Command, InvalidArgumentError } from "commander";
+import type { Ctx } from "./context.js";
 import { UsageError } from "./errors.js";
+import { emit } from "./output.js";
 
 /** Commander parser for an integer option (range is checked by the server). */
 export function integer(value: string): number {
@@ -22,7 +25,7 @@ export function keyValue(
 }
 
 /** The rank request body: exactly one of `--before` / `--after`. */
-export function rankBody(opts: {
+function rankBody(opts: {
 	before?: string;
 	after?: string;
 }): { before: string } | { after: string } {
@@ -33,6 +36,38 @@ export function rankBody(opts: {
 		return { after: opts.after };
 	}
 	throw new UsageError("pass exactly one of --before <id> or --after <id>");
+}
+
+/**
+ * `rank <id> --before|--after` for a ticket, feature or roadmap route. A ticket
+ * reports its canonical ID; a plan item echoes the ID as given.
+ */
+export function rankCommand(
+	parent: Command,
+	ctx: Ctx,
+	what: "ticket" | "feature" | "roadmap",
+	route:
+		| typeof routes.rankTicket
+		| typeof routes.rankFeature
+		| typeof routes.rankRoadmap,
+): void {
+	parent
+		.command("rank")
+		.description(`Place a ${what} directly before or after a sibling`)
+		.argument("<id>", `${what} ID`)
+		.option("--before <id>", "sibling to place it before")
+		.option("--after <id>", "sibling to place it after")
+		.action(async (id: string, opts: { before?: string; after?: string }) => {
+			const reply = await ctx.client.call(route, {
+				params: { ref: id },
+				body: rankBody(opts),
+			});
+			emit(
+				ctx.format(),
+				reply,
+				(item) => `Ranked ${what === "ticket" ? item.id : id}`,
+			);
+		});
 }
 
 /** `--x <v>` / `--no-x` pairs: a string sets, `false` clears (null), absent leaves alone. */

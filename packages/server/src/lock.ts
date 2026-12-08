@@ -4,7 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
  * Takes the single-writer lock `<dbPath>.lock` (created exclusively, holding
  * our pid). A lock whose pid is alive means another server owns the DB; one
  * whose pid is dead (or unreadable) was left by a crash and is taken over.
- * Returns the lock path; remove it with `releaseDbLock`.
+ * Returns the lock path; the caller removes it on shutdown.
  */
 export function acquireDbLock(dbPath: string): string {
 	const lockPath = `${dbPath}.lock`;
@@ -21,10 +21,6 @@ export function acquireDbLock(dbPath: string): string {
 		}
 		rmSync(lockPath, { force: true });
 	}
-}
-
-export function releaseDbLock(lockPath: string): void {
-	rmSync(lockPath, { force: true });
 }
 
 function lockOwner(lockPath: string): number | undefined {

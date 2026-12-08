@@ -1,34 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { UrukError } from "./errors.js";
-import { GraphManager } from "./graph.js";
-import { ProjectManager } from "./projects.js";
-import { RepoManager } from "./repos.js";
-import { testDb } from "./testing.js";
-import { TicketManager } from "./tickets/manager.js";
+import { errorCode, testManagers } from "./testing.js";
 
 function setup() {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
+	const { projects, tickets, graph } = testManagers();
 	projects.add({ key: "gs" });
 	const ids = ["a", "b", "c"].map(
 		(title) => tickets.create({ project: "gs", title }).id,
 	) as [string, string, string];
-	return { tickets, graph: new GraphManager(db, tickets), ids };
-}
-
-function code(fn: () => unknown): string {
-	try {
-		fn();
-	} catch (err) {
-		if (err instanceof UrukError) return err.code;
-		throw err;
-	}
-	throw new Error("expected an UrukError");
+	return { tickets, graph, ids };
 }
 
 describe("GraphManager blocks", () => {
@@ -43,18 +22,18 @@ describe("GraphManager blocks", () => {
 		expect(tickets.get(b).blocked).toBe(true);
 		graph.removeBlock(b, a);
 		expect(tickets.get(b).edges).toEqual([]);
-		expect(code(() => graph.removeBlock(b, a))).toBe("not_found");
+		expect(errorCode(() => graph.removeBlock(b, a))).toBe("not_found");
 	});
 
 	test("rejects self blocks and cycles", () => {
 		const { graph, ids } = setup();
 		const [a, b, c] = ids;
-		expect(code(() => graph.addBlock(a, a))).toBe("cycle");
+		expect(errorCode(() => graph.addBlock(a, a))).toBe("cycle");
 		graph.addBlock(b, a); // a blocks b
-		expect(code(() => graph.addBlock(a, b))).toBe("cycle");
+		expect(errorCode(() => graph.addBlock(a, b))).toBe("cycle");
 		graph.addBlock(c, b); // b blocks c
-		expect(code(() => graph.addBlock(a, c))).toBe("cycle");
-		expect(code(() => graph.addBlock(a, "gs-99"))).toBe("not_found");
+		expect(errorCode(() => graph.addBlock(a, c))).toBe("cycle");
+		expect(errorCode(() => graph.addBlock(a, "gs-99"))).toBe("not_found");
 	});
 });
 
@@ -72,7 +51,7 @@ describe("GraphManager links", () => {
 		]);
 		graph.removeLink(c, a);
 		expect(tickets.get(a).edges).toEqual([]);
-		expect(code(() => graph.removeLink(a, c))).toBe("not_found");
-		expect(code(() => graph.addLink(a, a))).toBe("invalid_argument");
+		expect(errorCode(() => graph.removeLink(a, c))).toBe("not_found");
+		expect(errorCode(() => graph.addLink(a, a))).toBe("invalid_argument");
 	});
 });

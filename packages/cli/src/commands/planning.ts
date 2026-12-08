@@ -1,8 +1,11 @@
-import type { Feature, PlanStatus, Roadmap, routes } from "@uruk/contract";
-import type { Command } from "commander";
-import type { Ctx } from "../context.js";
-import { rankBody } from "../options.js";
-import { emit, table } from "../output.js";
+import {
+	type Feature,
+	PLAN_STATUSES,
+	type PlanStatus,
+	type Roadmap,
+} from "@uruk/contract";
+import { Option } from "commander";
+import { table } from "../output.js";
 
 /** Shared pieces of the feature and roadmap commands. */
 
@@ -18,26 +21,9 @@ export interface PlanUpdateOpts extends PlanCreateOpts {
 	title?: string;
 }
 
-/** `rank <id> --before|--after` for a plan item route. */
-export function rankCommand(
-	parent: Command,
-	ctx: Ctx,
-	what: string,
-	route: typeof routes.rankFeature | typeof routes.rankRoadmap,
-): void {
-	parent
-		.command("rank")
-		.description(`Place a ${what} directly before or after a sibling`)
-		.argument("<id>", `${what} ID`)
-		.option("--before <id>", "sibling to place it before")
-		.option("--after <id>", "sibling to place it after")
-		.action(async (id: string, opts: { before?: string; after?: string }) => {
-			const reply = await ctx.client.call(route, {
-				params: { ref: id },
-				body: rankBody(opts),
-			});
-			emit(ctx.format(), reply, () => `Ranked ${id}`);
-		});
+/** `--status <status>`, one plan status. */
+export function statusOption(): Option {
+	return new Option("--status <status>", STATUS_HELP).choices(PLAN_STATUSES);
 }
 
 /** `status n, …` for the non-zero counts, or `none`. */

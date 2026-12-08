@@ -1,22 +1,12 @@
 import { expect, test } from "vitest";
-import { ActivityManager } from "./activities.js";
 import { UrukError } from "./errors.js";
-import { ProjectManager } from "./projects.js";
-import { RepoManager } from "./repos.js";
-import { testDb } from "./testing.js";
-import { TicketManager } from "./tickets/manager.js";
+import { testManagers } from "./testing.js";
 
 function setup() {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
+	const { projects, tickets, activities } = testManagers();
 	projects.add({ key: "gs" });
 	const { id } = tickets.create({ project: "gs", title: "t" });
-	return { tickets, activities: new ActivityManager(db, tickets), id };
+	return { tickets, activities, id };
 }
 
 test("activity metadata round-trips, oldest first", () => {

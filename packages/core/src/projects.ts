@@ -86,15 +86,6 @@ export class ProjectManager {
 			| undefined;
 	}
 
-	/** Internal ids — never serialize. */
-	byId(id: number): ProjectRow {
-		const row = this.db.prepare("SELECT * FROM project WHERE id = ?").get(id) as
-			| ProjectRow
-			| undefined;
-		if (!row) throw new UrukError("not_found", "project not found");
-		return row;
-	}
-
 	update(key: string, input: UpdateProject): Project {
 		const project = this.row(key);
 		if (input.name !== undefined && input.name.length === 0) {
@@ -230,14 +221,12 @@ function validKey(key: string): string {
 	return key;
 }
 
-function toProject(row: ProjectRow): Project {
-	return {
-		key: row.key,
-		name: row.name,
-		root_dir: row.root_dir,
-		created_at: row.created_at,
-		updated_at: row.updated_at,
-	};
+function toProject({
+	id: _id,
+	next_seq: _seq,
+	...project
+}: ProjectRow): Project {
+	return project;
 }
 
 function longest<T>(items: T[], path: (item: T) => string): T | undefined {

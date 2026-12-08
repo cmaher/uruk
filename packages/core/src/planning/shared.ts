@@ -1,8 +1,9 @@
 import type { Db } from "../db.js";
 import { type ErrorCode, UrukError } from "../errors.js";
-import { type PlanStatus, parsePlanStatus } from "../model.js";
+import { type PlanStatus, parsePlanStatus, requireTitle } from "../model.js";
 import { now } from "../paths.js";
 import { appendRank, type RankScope } from "../rank.js";
+import { inList, whereClause } from "../sql.js";
 
 /** Where a plan item kind lives: its table, its sibling column and its ID prefix. */
 export interface PlanScope extends RankScope {
@@ -84,16 +85,19 @@ export function listPlanRows(
 	statuses: readonly PlanStatus[] | undefined,
 ): PlanRow[] {
 	const wanted = (statuses ?? []).map(parsePlanStatus);
-	const statusSql = wanted.length
-		? `status IN (${wanted.map(() => "?").join(", ")})`
-		: "1";
+	const clause = whereClause([
+		{
+			sql: `? IS NULL OR ${scope.parentColumn} = ?`,
+			params: [parent, parent],
+		},
+		...(wanted.length ? [inList("status", wanted)] : []),
+	]);
 	return db
 		.prepare(
 			`SELECT *, ${scope.parentColumn} AS parent FROM ${scope.table}
-			 WHERE (? IS NULL OR ${scope.parentColumn} = ?) AND ${statusSql}
-			 ORDER BY rank, id`,
+			 ${clause.sql} ORDER BY rank, id`,
 		)
-		.all(parent, parent, ...wanted) as PlanRow[];
+		.all(...clause.params) as PlanRow[];
 }
 
 /** Inserts with the next global seq, ranked after its siblings. Returns the internal id. */
@@ -184,11 +188,4 @@ export function countByStatus<S extends string>(
 	>;
 	for (const row of rows) counts[row.status as S] = row.n;
 	return counts;
-}
-
-function requireTitle(title: string): string {
-	if (title.trim().length === 0) {
-		throw new UrukError("invalid_argument", "title must not be empty");
-	}
-	return title;
 }

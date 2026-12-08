@@ -1,28 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
-import { ProjectManager } from "../projects.js";
-import { RepoManager } from "../repos.js";
-import { testDb } from "../testing.js";
-import { TicketManager } from "../tickets/manager.js";
-import { ImportManager } from "./ur.js";
+import { testManagers as setup } from "../testing.js";
 
 const FIXTURE = readFileSync(
 	new URL("../../test/fixtures/ur-export.jsonl", import.meta.url),
 	"utf8",
 );
-
-function setup() {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
-	const importer = new ImportManager(db, projects, tickets);
-	return { db, projects, tickets, importer };
-}
 
 function error(fn: () => unknown): UrukError {
 	try {
@@ -35,7 +20,7 @@ function error(fn: () => unknown): UrukError {
 }
 
 /** Every table's rows, to prove a failed import changed nothing. */
-function snapshot(db: ReturnType<typeof testDb>): unknown {
+function snapshot(db: Db): unknown {
 	return ["project", "ticket", "ticket_alias", "edge", "meta", "activity"].map(
 		(table) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(),
 	);
@@ -282,7 +267,7 @@ describe("ImportManager.importUr", () => {
 		const result = importer.importUr(ticket());
 		expect(result.imported.projects).toBe(0);
 		expect(tickets.get("ur-abc12").id).toBe("ur-2");
-		expect(tickets.list({ projects: ["ur"] }).map((t) => t.title)).toEqual([
+		expect(tickets.list({ project: ["ur"] }).map((t) => t.title)).toEqual([
 			"existing",
 			"t",
 		]);

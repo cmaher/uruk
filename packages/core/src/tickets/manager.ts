@@ -6,24 +6,30 @@ import {
 	PRIORITIES,
 	type Priority,
 	parseTicketStatus,
+	requireTitle,
 	type TicketStatus,
 } from "../model.js";
 import { now } from "../paths.js";
+import { FEATURE_SCOPE } from "../planning/features.js";
+import { planId } from "../planning/shared.js";
 import type { ProjectManager } from "../projects.js";
-import { appendRank, type RankTarget, rankAnchor } from "../rank.js";
+import {
+	appendRank,
+	type RankScope,
+	type RankTarget,
+	rankNextTo,
+} from "../rank.js";
 import type { RepoManager } from "../repos.js";
+import { ancestorIds, type Condition, inList } from "../sql.js";
 import { type MovedTicket, moveTickets } from "./move.js";
 import {
 	allocateSeq,
-	ancestorIds,
-	type Condition,
 	selectActivities,
 	selectEdges,
 	selectMeta,
 	selectTickets,
 	selectTree,
 } from "./queries.js";
-import { rankTicket, TICKET_RANK_SCOPE } from "./rank.js";
 import { CLOSED } from "./rollups.js";
 import type {
 	CreateTicket,
@@ -36,7 +42,8 @@ import type {
 } from "./types.js";
 
 const OPEN: TicketStatus = "open";
-const FEATURE_REF = /^[Ff]-(\d+)$/;
+/** Tickets are siblings when they share `parent_id` (top-level: across all projects). */
+const RANK_SCOPE: RankScope = { table: "ticket", parentColumn: "parent_id" };
 
 export class TicketManager {
 	constructor(
@@ -90,11 +97,11 @@ export class TicketManager {
 		const type = normalizeTicketType(input.type ?? "task");
 		const priority = validPriority(input.priority ?? DEFAULT_PRIORITY);
 		const parentId = input.parent ? this.parentId(input.parent) : null;
-		const repoId = input.repo ? this.repoId(project.id, input.repo) : null;
+		const repoId = input.repo ? this.repoId(project.key, input.repo) : null;
 		const featureId = input.feature ? this.featureId(input.feature) : null;
 		const id = this.db.transaction(() => {
 			const seq = allocateSeq(this.db, project.id);
-			const rank = appendRank(this.db, TICKET_RANK_SCOPE, parentId);
+			const rank = appendRank(this.db, RANK_SCOPE, parentId);
 			const at = now();
 			const result = this.db
 				.prepare(
@@ -146,7 +153,7 @@ export class TicketManager {
 			next.repo_id =
 				input.repo === null
 					? null
-					: this.repoId(current.project_id, input.repo);
+					: this.repoId(this.ticket(current.id).project, input.repo);
 		}
 		if (input.feature !== undefined) {
 			next.feature_id =
@@ -165,12 +172,7 @@ export class TicketManager {
 		}
 		this.db.transaction(() => {
 			if (next.parent_id !== current.parent_id) {
-				next.rank = appendRank(
-					this.db,
-					TICKET_RANK_SCOPE,
-					next.parent_id,
-					current.id,
-				);
+				next.rank = appendRank(this.db, RANK_SCOPE, next.parent_id, current.id);
 			}
 			this.db
 				.prepare(
@@ -197,12 +199,12 @@ export class TicketManager {
 
 	list(query: ListTickets = {}): TicketListItem[] {
 		const where: Condition[] = [];
-		const projects = query.projects ?? [];
+		const projects = query.project ?? [];
 		if (projects.length) {
 			const ids = projects.map((key) => this.projects.row(key).id);
 			where.push(inList("t.project_id", ids));
 		}
-		const statuses = (query.statuses ?? (query.all ? [] : [OPEN])).map(
+		const statuses = (query.status ?? (query.all ? [] : [OPEN])).map(
 			parseTicketStatus,
 		);
 		if (statuses.length) where.push(inList("t.status", statuses));
@@ -250,30 +252,18 @@ export class TicketManager {
 
 	/** Places the ticket directly before or after a sibling (same parent). */
 	rank(ref: string, target: RankTarget): Ticket {
-		const item = this.row(this.resolve(ref));
-		const anchor = rankAnchor(target);
-		rankTicket(
-			this.db,
-			item,
-			this.row(this.resolve(anchor.ref)),
-			anchor.before,
+		const resolve = (r: string) => this.resolve(r);
+		return this.ticket(
+			rankNextTo(this.db, RANK_SCOPE, resolve(ref), target, resolve),
 		);
-		return this.ticket(item.id);
 	}
 
 	/**
 	 * Internal ID of a feature ref (`F-3`); `code` (default invalid_argument, for
 	 * a ref inside a request body) when it doesn't exist. Internal ids — never serialize.
 	 */
-	featureId(ref: string, code: ErrorCode = "invalid_argument"): number {
-		const match = FEATURE_REF.exec(ref);
-		const row = match
-			? (this.db
-					.prepare("SELECT id FROM feature WHERE seq = ?")
-					.get(Number(match[1])) as { id: number } | undefined)
-			: undefined;
-		if (!row) throw new UrukError(code, `feature ${ref} not found`);
-		return row.id;
+	private featureId(ref: string, code: ErrorCode = "invalid_argument"): number {
+		return planId(this.db, FEATURE_SCOPE, ref, code);
 	}
 
 	private parentId(ref: string, childId?: number): number {
@@ -288,7 +278,7 @@ export class TicketManager {
 		}
 		if (
 			childId !== undefined &&
-			(id === childId || ancestorIds(this.db, id).includes(childId))
+			ancestorIds(this.db, "ticket", id).includes(childId)
 		) {
 			throw new UrukError(
 				"cycle",
@@ -298,13 +288,12 @@ export class TicketManager {
 		return id;
 	}
 
-	private repoId(projectId: number, name: string): number {
-		const repo = this.repos.find(projectId, name);
+	private repoId(projectKey: string, name: string): number {
+		const repo = this.repos.find(this.projects.row(projectKey).id, name);
 		if (!repo) {
-			const key = this.projects.byId(projectId).key;
 			throw new UrukError(
 				"invalid_argument",
-				`repo ${name} does not belong to project ${key}`,
+				`repo ${name} does not belong to project ${projectKey}`,
 			);
 		}
 		return repo.id;
@@ -323,20 +312,6 @@ export class TicketManager {
 			);
 		}
 	}
-}
-
-function inList(column: string, values: unknown[]): Condition {
-	return {
-		sql: `${column} IN (${values.map(() => "?").join(", ")})`,
-		params: values,
-	};
-}
-
-function requireTitle(title: string): string {
-	if (title.trim().length === 0) {
-		throw new UrukError("invalid_argument", "title must not be empty");
-	}
-	return title;
 }
 
 function validPriority(value: number): Priority {

@@ -1,34 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { ActivityManager } from "../activities.js";
-import { UrukError } from "../errors.js";
-import { GraphManager } from "../graph.js";
-import { MetaManager } from "../meta.js";
-import { ProjectManager } from "../projects.js";
-import { RepoManager } from "../repos.js";
-import { testDb } from "../testing.js";
-import { TicketManager } from "./manager.js";
+import { errorCode, testManagers } from "../testing.js";
 import { insertAlias } from "./queries.js";
 
 function setup() {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const repos = new RepoManager(db, projects);
-	const tickets = new TicketManager(db, projects, repos);
-	const graph = new GraphManager(db, tickets);
-	const meta = new MetaManager(db, tickets);
-	const activities = new ActivityManager(db, tickets);
-	for (const key of ["gs", "ur", "ox"]) projects.add({ key });
-	return { db, projects, repos, tickets, graph, meta, activities };
-}
-
-function code(fn: () => unknown): string {
-	try {
-		fn();
-	} catch (err) {
-		if (err instanceof UrukError) return err.code;
-		throw err;
-	}
-	throw new Error("expected an UrukError");
+	const m = testManagers();
+	for (const key of ["gs", "ur", "ox"]) m.projects.add({ key });
+	return m;
 }
 
 describe("TicketManager.move", () => {
@@ -56,7 +33,7 @@ describe("TicketManager.move", () => {
 		projects.rename("gs", "gx");
 		// T is in ur now (as ur-2): adopting "gs" would make gs-1 name nothing
 		// live while its alias still names T at a different seq.
-		expect(code(() => projects.rename("ur", "gs"))).toBe("conflict");
+		expect(errorCode(() => projects.rename("ur", "gs"))).toBe("conflict");
 		expect(tickets.get("gs-1").title).toBe("T");
 	});
 	test("moves a parent with its children, keeping every reference attached", () => {
@@ -235,9 +212,11 @@ describe("TicketManager.move", () => {
 	test("rejects a move into the same project or an unknown one", () => {
 		const { tickets } = setup();
 		tickets.create({ project: "gs", title: "a" });
-		expect(code(() => tickets.move("gs-1", "gs"))).toBe("invalid_argument");
-		expect(code(() => tickets.move("gs-1", "nope"))).toBe("not_found");
-		expect(code(() => tickets.move("gs-9", "ur"))).toBe("not_found");
+		expect(errorCode(() => tickets.move("gs-1", "gs"))).toBe(
+			"invalid_argument",
+		);
+		expect(errorCode(() => tickets.move("gs-1", "nope"))).toBe("not_found");
+		expect(errorCode(() => tickets.move("gs-9", "ur"))).toBe("not_found");
 	});
 
 	test("the source key stays retired for aliases pointing at moved tickets", () => {
@@ -245,7 +224,7 @@ describe("TicketManager.move", () => {
 		tickets.create({ project: "gs", title: "a" });
 		tickets.move("gs-1", "ur");
 		projects.rename("gs", "gx");
-		expect(code(() => projects.add({ key: "gs" }))).toBe("conflict");
+		expect(errorCode(() => projects.add({ key: "gs" }))).toBe("conflict");
 	});
 });
 
@@ -259,7 +238,7 @@ describe("insertAlias", () => {
 		insertAlias(db, "old-1", a);
 		insertAlias(db, "old-1", a);
 		expect(tickets.resolve("old-1")).toBe(a);
-		expect(code(() => insertAlias(db, "old-1", b))).toBe("internal");
+		expect(errorCode(() => insertAlias(db, "old-1", b))).toBe("internal");
 		expect(tickets.resolve("old-1")).toBe(a);
 	});
 });

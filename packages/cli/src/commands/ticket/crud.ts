@@ -6,7 +6,7 @@ import {
 	exclusive,
 	integer,
 	nonEmpty,
-	rankBody,
+	rankCommand,
 	requireChange,
 } from "../../options.js";
 import { emit } from "../../output.js";
@@ -174,19 +174,7 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 			},
 		);
 
-	ticket
-		.command("rank")
-		.description("Place a ticket directly before or after a sibling")
-		.argument("<id>", "ticket ID")
-		.option("--before <id>", "sibling to place it before")
-		.option("--after <id>", "sibling to place it after")
-		.action(async (id: string, opts: { before?: string; after?: string }) => {
-			const reply = await ctx.client.call(routes.rankTicket, {
-				params: { ref: id },
-				body: rankBody(opts),
-			});
-			emit(ctx.format(), reply, (t) => `Ranked ${t.id}`);
-		});
+	rankCommand(ticket, ctx, "ticket", routes.rankTicket);
 }
 
 interface CreateOpts {

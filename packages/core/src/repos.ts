@@ -55,8 +55,8 @@ export class RepoManager {
 		return rows.map((row) => ({ project: project.key, ...row }));
 	}
 
-	/** Removes the repo; tickets that named it keep existing with no repo. */
-	remove(projectKey: string, name: string): void {
+	/** Removes the repo and returns it; tickets that named it keep existing with no repo. */
+	remove(projectKey: string, name: string): Repo {
 		const project = this.projects.row(projectKey);
 		const repo = this.find(project.id, name);
 		if (!repo) {
@@ -71,6 +71,7 @@ export class RepoManager {
 				.run(repo.id);
 			this.db.prepare("DELETE FROM repo WHERE id = ?").run(repo.id);
 		})();
+		return { project: project.key, name: repo.name, path: repo.path };
 	}
 
 	/** Internal ids — never serialize. */

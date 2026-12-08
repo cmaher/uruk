@@ -1,11 +1,9 @@
 import { routes } from "@uruk/contract";
-import type { Managers } from "../app.js";
+import type { Managers } from "@uruk/core";
 import type { Mount } from "../mount.js";
 
 export function planningRoutes(mount: Mount, m: Managers): void {
-	mount(routes.listFeatures, ({ query }) =>
-		m.features.list({ roadmap: query.roadmap, statuses: query.status }),
-	);
+	mount(routes.listFeatures, ({ query }) => m.features.list(query));
 	mount(routes.createFeature, ({ body }) => m.features.create(body));
 	mount(routes.getFeature, ({ params }) => m.features.get(params.ref));
 	mount(routes.updateFeature, ({ params, body }) =>
@@ -15,9 +13,7 @@ export function planningRoutes(mount: Mount, m: Managers): void {
 		m.features.rank(params.ref, body),
 	);
 
-	mount(routes.listRoadmaps, ({ query }) =>
-		m.roadmaps.list({ parent: query.parent, statuses: query.status }),
-	);
+	mount(routes.listRoadmaps, ({ query }) => m.roadmaps.list(query));
 	mount(routes.createRoadmap, ({ body }) => m.roadmaps.create(body));
 	mount(routes.getRoadmap, ({ params }) => m.roadmaps.get(params.ref));
 	mount(routes.updateRoadmap, ({ params, body }) =>

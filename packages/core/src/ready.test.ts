@@ -1,21 +1,8 @@
 import { expect, test } from "vitest";
-import { GraphManager } from "./graph.js";
-import { ProjectManager } from "./projects.js";
-import { ReadyManager } from "./ready.js";
-import { RepoManager } from "./repos.js";
-import { testDb } from "./testing.js";
-import { TicketManager } from "./tickets/manager.js";
+import { testManagers } from "./testing.js";
 
 test("ready lists open unblocked descendants by priority then rank", () => {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
-	const graph = new GraphManager(db, tickets);
-	const ready = new ReadyManager(db, tickets);
+	const { projects, tickets, graph, ready } = testManagers();
 	projects.add({ key: "gs" });
 	projects.add({ key: "ur" });
 	const create = (title: string, parent: string, priority = 2) =>
@@ -53,14 +40,7 @@ test("ready lists open unblocked descendants by priority then rank", () => {
 });
 
 test("ready orders by priority, then depth-first tree order", () => {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	const tickets = new TicketManager(
-		db,
-		projects,
-		new RepoManager(db, projects),
-	);
-	const ready = new ReadyManager(db, tickets);
+	const { projects, tickets, ready } = testManagers();
 	projects.add({ key: "gs" });
 	const create = (title: string, parent: string, priority = 2) =>
 		tickets.create({ project: "gs", title, parent, priority }).id;

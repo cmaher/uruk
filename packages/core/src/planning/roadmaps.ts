@@ -6,7 +6,8 @@ import {
 	TICKET_STATUSES,
 	type TicketStatus,
 } from "../model.js";
-import { type RankTarget, rankAnchor, rankNextTo } from "../rank.js";
+import { type RankTarget, rankNextTo } from "../rank.js";
+import { ancestorIds } from "../sql.js";
 import {
 	type CreatePlanItem,
 	countByStatus,
@@ -45,7 +46,7 @@ export interface ListRoadmaps {
 	/** Direct children of this roadmap; absent lists every roadmap. */
 	parent?: string | undefined;
 	/** Only these statuses; empty or absent means every status. */
-	statuses?: PlanStatus[] | undefined;
+	status?: PlanStatus[] | undefined;
 }
 
 /** `sub(id)`: the roadmap bound to `?` and all its descendants. */
@@ -92,18 +93,17 @@ export class RoadmapManager {
 	list(query: ListRoadmaps = {}): Roadmap[] {
 		const parent =
 			query.parent === undefined ? null : this.resolve(query.parent);
-		return listPlanRows(this.db, this.scope, parent, query.statuses).map(
-			(row) => this.toRoadmap(row),
+		return listPlanRows(this.db, this.scope, parent, query.status).map((row) =>
+			this.toRoadmap(row),
 		);
 	}
 
 	/** Places the roadmap directly before or after a sibling (same parent). */
 	rank(ref: string, target: RankTarget): Roadmap {
-		const anchor = rankAnchor(target);
-		const item = planRow(this.db, this.scope, this.resolve(ref));
-		const other = planRow(this.db, this.scope, this.resolve(anchor.ref));
-		rankNextTo(this.db, this.scope, item, other, anchor.before);
-		return this.roadmap(item.id);
+		const resolve = (r: string) => this.resolve(r);
+		return this.roadmap(
+			rankNextTo(this.db, this.scope, resolve(ref), target, resolve),
+		);
 	}
 
 	/** `R-<seq>` of an internal id, for other managers' outputs. */
@@ -141,24 +141,15 @@ export class RoadmapManager {
 	/** Resolves a parent ref (`invalid_parent`); `cycle` if `childId` would become its own ancestor. */
 	private parentId(ref: string, childId?: number): number {
 		const id = planId(this.db, this.scope, ref, "invalid_parent");
-		if (childId !== undefined && this.ancestorsOf(id).includes(childId)) {
+		if (
+			childId !== undefined &&
+			ancestorIds(this.db, "roadmap", id).includes(childId)
+		) {
 			throw new UrukError(
 				"cycle",
 				`parent ${ref} would make the roadmap its own ancestor`,
 			);
 		}
 		return id;
-	}
-
-	/** `id` and its ancestors. */
-	private ancestorsOf(id: number): number[] {
-		const rows = this.db
-			.prepare(
-				`WITH RECURSIVE up(id) AS (
-					SELECT ? UNION SELECT r.parent_id FROM roadmap r JOIN up ON r.id = up.id
-				 ) SELECT id FROM up WHERE id IS NOT NULL`,
-			)
-			.all(id) as { id: number }[];
-		return rows.map((row) => row.id);
 	}
 }

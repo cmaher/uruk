@@ -9,26 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Db } from "./db.js";
-import { UrukError } from "./errors.js";
-import { ProjectManager } from "./projects.js";
-import { RepoManager } from "./repos.js";
-import { testDb } from "./testing.js";
-
-function setup(): { db: Db; projects: ProjectManager; repos: RepoManager } {
-	const db = testDb();
-	const projects = new ProjectManager(db);
-	return { db, projects, repos: new RepoManager(db, projects) };
-}
-
-function code(fn: () => unknown): string {
-	try {
-		fn();
-	} catch (err) {
-		if (err instanceof UrukError) return err.code;
-		throw err;
-	}
-	throw new Error("expected an UrukError");
-}
+import { errorCode, testManagers as setup } from "./testing.js";
 
 function insertTicket(db: Db, projectKey: string, seq: number): void {
 	db.prepare(
@@ -56,18 +37,24 @@ describe("ProjectManager", () => {
 	test("validation and conflicts use UrukError codes", () => {
 		const { projects } = setup();
 		projects.add({ key: "gs", root_dir: "/a/gs" });
-		expect(code(() => projects.add({ key: "Gs" }))).toBe("invalid_argument");
-		expect(code(() => projects.add({ key: "1x" }))).toBe("invalid_argument");
-		expect(code(() => projects.add({ key: "x-" }))).toBe("invalid_argument");
-		expect(code(() => projects.add({ key: "x", root_dir: "rel" }))).toBe(
+		expect(errorCode(() => projects.add({ key: "Gs" }))).toBe(
 			"invalid_argument",
 		);
-		expect(code(() => projects.add({ key: "gs" }))).toBe("conflict");
-		expect(code(() => projects.add({ key: "x", root_dir: "/a/gs/" }))).toBe(
-			"conflict",
+		expect(errorCode(() => projects.add({ key: "1x" }))).toBe(
+			"invalid_argument",
 		);
-		expect(code(() => projects.get("nope"))).toBe("not_found");
-		expect(code(() => projects.update("gs", { name: "" }))).toBe(
+		expect(errorCode(() => projects.add({ key: "x-" }))).toBe(
+			"invalid_argument",
+		);
+		expect(errorCode(() => projects.add({ key: "x", root_dir: "rel" }))).toBe(
+			"invalid_argument",
+		);
+		expect(errorCode(() => projects.add({ key: "gs" }))).toBe("conflict");
+		expect(
+			errorCode(() => projects.add({ key: "x", root_dir: "/a/gs/" })),
+		).toBe("conflict");
+		expect(errorCode(() => projects.get("nope"))).toBe("not_found");
+		expect(errorCode(() => projects.update("gs", { name: "" }))).toBe(
 			"invalid_argument",
 		);
 	});
@@ -89,10 +76,12 @@ describe("ProjectManager", () => {
 		insertTicket(db, "old", 2);
 		expect(projects.rename("old", "new").key).toBe("new");
 		expect(aliases(db)).toEqual(["old-1", "old-2"]);
-		expect(code(() => projects.get("old"))).toBe("not_found");
-		expect(code(() => projects.rename("new", "Bad"))).toBe("invalid_argument");
+		expect(errorCode(() => projects.get("old"))).toBe("not_found");
+		expect(errorCode(() => projects.rename("new", "Bad"))).toBe(
+			"invalid_argument",
+		);
 		projects.add({ key: "other" });
-		expect(code(() => projects.rename("new", "other"))).toBe("conflict");
+		expect(errorCode(() => projects.rename("new", "other"))).toBe("conflict");
 	});
 
 	test("rename back repoints existing aliases", () => {
@@ -109,9 +98,9 @@ describe("ProjectManager", () => {
 		projects.add({ key: "old" });
 		insertTicket(db, "old", 1);
 		projects.rename("old", "new");
-		expect(code(() => projects.add({ key: "old" }))).toBe("conflict");
+		expect(errorCode(() => projects.add({ key: "old" }))).toBe("conflict");
 		projects.add({ key: "other" });
-		expect(code(() => projects.rename("other", "old"))).toBe("conflict");
+		expect(errorCode(() => projects.rename("other", "old"))).toBe("conflict");
 		// Non-numeric aliases (imported ur IDs) never collide with live IDs.
 		db.prepare(
 			"INSERT INTO ticket_alias (alias, ticket_id) VALUES ('fresh-abcde', 1)",
@@ -185,6 +174,8 @@ describe("ProjectManager", () => {
 		expect(projects.resolveCwd("/w/foo")?.repo).toBeNull();
 		expect(projects.resolveCwd("/w/foobar")?.project.key).toBe("outer");
 		expect(projects.resolveCwd("/elsewhere")).toBeNull();
-		expect(code(() => projects.resolveCwd("rel"))).toBe("invalid_argument");
+		expect(errorCode(() => projects.resolveCwd("rel"))).toBe(
+			"invalid_argument",
+		);
 	});
 });
