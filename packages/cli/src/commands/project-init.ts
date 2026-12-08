@@ -238,7 +238,7 @@ async function scaffold(
 }
 
 /** Appends `- [key](section/CLAUDE.md)` to the brain's top CLAUDE.md once. */
-function addPointer(dir: string, key: string, section: string): Status {
+export function addPointer(dir: string, key: string, section: string): Status {
 	const index = join(dir, "CLAUDE.md");
 	const target = `(${section}/CLAUDE.md)`;
 	const text = existsSync(index) ? readFileSync(index, "utf8") : "";
