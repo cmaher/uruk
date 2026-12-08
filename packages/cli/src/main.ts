@@ -2,8 +2,10 @@
 import { loadConfig } from "@uruk/server/config";
 import { Command, CommanderError, Option } from "commander";
 import { Client } from "./client.js";
+import { registerFeature } from "./commands/feature.js";
 import { registerProject } from "./commands/project.js";
 import { registerRepo } from "./commands/repo.js";
+import { registerRoadmap } from "./commands/roadmap.js";
 import { registerServer } from "./commands/server.js";
 import { registerTicket } from "./commands/ticket/index.js";
 import type { Ctx } from "./context.js";
@@ -29,6 +31,8 @@ function buildProgram(ctx: Ctx): Command {
 	registerProject(program, ctx);
 	registerRepo(program, ctx);
 	registerTicket(program, ctx);
+	registerFeature(program, ctx);
+	registerRoadmap(program, ctx);
 	return program;
 }
 
