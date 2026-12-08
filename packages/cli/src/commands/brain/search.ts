@@ -14,6 +14,13 @@ export function registerBrainSearch(brain: Command, ctx: Ctx): void {
 				body: { brain: name },
 			});
 			emit(ctx.format(), reply, formatReindex);
+			if (ctx.format() === "text") {
+				for (const r of reply.data.filter((r) => r.missing)) {
+					process.stderr.write(
+						`warning: brain ${r.brain}: directory is missing; skipped\n`,
+					);
+				}
+			}
 		});
 
 	const search = brain
@@ -44,11 +51,12 @@ export function registerBrainSearch(brain: Command, ctx: Ctx): void {
 }
 
 function formatReindex(results: ReindexResult[]): string {
-	return results.length === 0
-		? "No brains found."
+	const found = results.filter((r) => !r.missing);
+	return found.length === 0
+		? "No brains indexed."
 		: table(
 				["BRAIN", "INDEXED", "REMOVED", "SKIPPED"],
-				results.map((r) => [
+				found.map((r) => [
 					r.brain,
 					String(r.indexed),
 					String(r.removed),

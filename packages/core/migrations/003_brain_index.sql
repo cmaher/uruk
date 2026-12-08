@@ -1,5 +1,5 @@
 -- Brain search index: one row per markdown file in a brain's working tree,
--- refreshed by an mtime scan. brain_doc_fts is an external-content FTS5 index
+-- refreshed by an mtime + size scan. brain_doc_fts is an external-content FTS5 index
 -- over title and body, kept in sync by the triggers below.
 
 ALTER TABLE brain ADD COLUMN indexed_at TEXT NULL;
@@ -11,6 +11,8 @@ CREATE TABLE brain_doc (
     rel_path TEXT NOT NULL,
     title TEXT NOT NULL,
     mtime_ms INTEGER NOT NULL,
+    -- Bytes; with mtime_ms, a change in either means the file is re-read.
+    size INTEGER NOT NULL,
     body TEXT NOT NULL,
     UNIQUE (brain_id, rel_path)
 );

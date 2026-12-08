@@ -60,6 +60,7 @@ describe("BrainIndexManager.reindex", () => {
 			indexed: 2,
 			removed: 0,
 			skipped: 0,
+			missing: false,
 		});
 		const hits = brainIndex.search({ query: "zebra" });
 		expect(paths(hits).sort()).toEqual(["README.md", "projects/gs/arch.md"]);
@@ -104,12 +105,40 @@ describe("BrainIndexManager.reindex", () => {
 		expect(paths(brainIndex.search({ query: "kiwi" }))).toEqual(["ok.md"]);
 	});
 
-	test("missing directory is not_found; reindexAll covers every brain", () => {
-		const { brains, brainIndex } = setup({ "a.md": "x" });
+	test("a missing directory is not_found when named, reported or skipped across all brains", () => {
+		const { brains, brainIndex } = setup({ "a.md": "fig" });
 		brains.add({ name: "gone", path: "/nonexistent/uruk-brain" });
 		expect(errorCode(() => brainIndex.reindex("gone"))).toBe("not_found");
-		brains.remove("gone");
-		expect(brainIndex.reindexAll().map((r) => r.brain)).toEqual(["main"]);
+		expect(brainIndex.reindexAll()).toEqual([
+			{ brain: "gone", indexed: 0, removed: 0, skipped: 0, missing: true },
+			{ brain: "main", indexed: 1, removed: 0, skipped: 0, missing: false },
+		]);
+		expect(brains.get("main").indexed_at).not.toBeNull();
+		expect(paths(brainIndex.search({ query: "fig" }))).toEqual(["a.md"]);
+		expect(
+			errorCode(() => brainIndex.search({ query: "fig", brain: "gone" })),
+		).toBe("not_found");
+	});
+
+	test("a changed size is re-read even when the mtime is unchanged", () => {
+		const { brainIndex, path } = setup({});
+		write(path, "a.md", "plum", 1000);
+		brainIndex.reindex("main");
+		write(path, "a.md", "pear pear", 1000);
+		expect(brainIndex.reindex("main")).toMatchObject({ indexed: 1 });
+		expect(paths(brainIndex.search({ query: "pear" }))).toEqual(["a.md"]);
+	});
+
+	test("moving a brain drops its index so the next search rescans", () => {
+		const { brains, brainIndex, db } = setup({ "old.md": "lime" });
+		expect(paths(brainIndex.search({ query: "lime" }))).toEqual(["old.md"]);
+		const moved = brainDir({ "new.md": "lime" });
+		expect(brains.update("main", { path: moved }).indexed_at).toBeNull();
+		expect(db.prepare("SELECT COUNT(*) AS n FROM brain_doc").get()).toEqual({
+			n: 0,
+		});
+		expect(paths(brainIndex.search({ query: "lime" }))).toEqual(["new.md"]);
+		brains.update("main", { remote: "git@x:y.git" });
 		expect(brains.get("main").indexed_at).not.toBeNull();
 	});
 
@@ -136,7 +165,7 @@ describe("BrainIndexManager.search", () => {
 			rel_path: "body.md",
 			abs_path: join(path, "body.md"),
 			title: "Misc",
-			snippet: expect.stringContaining("[penguins]"),
+			snippet: expect.stringContaining("«penguins»"),
 		});
 		expect(paths(brainIndex.search({ query: "pengu*" }))).toHaveLength(2);
 		expect(brainIndex.search({ query: "penguins", limit: 1 })).toHaveLength(1);
@@ -203,6 +232,15 @@ describe("BrainIndexManager.search", () => {
 		expect(errorCode(() => brainIndex.search({ query: " * - " }))).toBe(
 			"invalid_argument",
 		);
+		expect(
+			paths(brainIndex.search({ query: "plain\u0000words\u0007" })),
+		).toEqual(["a.md"]);
+		expect(errorCode(() => brainIndex.search({ query: "\u0000" }))).toBe(
+			"invalid_argument",
+		);
+		expect(
+			errorCode(() => brainIndex.search({ query: "a".repeat(1001) })),
+		).toBe("invalid_argument");
 	});
 });
 
@@ -217,5 +255,22 @@ describe("helpers", () => {
 			docTitle("x/a.md", "---\ntags: [a]\n---\ntext\n## Sub\n# Head #"),
 		).toBe("Head");
 		expect(docTitle("x/a.md", "no heading")).toBe("a");
+	});
+
+	test("docTitle: BOM, fenced code, block and empty scalars, comments, escapes", () => {
+		expect(docTitle("a.md", "\uFEFF---\ntitle: Bom\n---\n")).toBe("Bom");
+		expect(docTitle("a.md", "\uFEFF# Bom head")).toBe("Bom head");
+		expect(
+			docTitle("a.md", "```sh\n# comment\n```\n~~~\n# also\n~~~\n# Real"),
+		).toBe("Real");
+		expect(docTitle("a.md", "---\ntitle: >\n  folded\n---\n# Head")).toBe(
+			"Head",
+		);
+		expect(docTitle("a.md", "---\ntitle: |\n  lit\n---\n# Head")).toBe("Head");
+		expect(docTitle("a.md", "---\ntitle:\n---\n# Head")).toBe("Head");
+		expect(docTitle("a.md", "---\ntitle: Plain # note\n---\n")).toBe("Plain");
+		expect(docTitle("a.md", "---\ntitle: 'It''s # here'\n---\n")).toBe(
+			"It's # here",
+		);
 	});
 });

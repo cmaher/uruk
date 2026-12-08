@@ -1,6 +1,11 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { docTitle, readDoc, scanMarkdown } from "./brain-index-scan.js";
+import {
+	docTitle,
+	readDoc,
+	type ScannedFile,
+	scanMarkdown,
+} from "./brain-index-scan.js";
 import type { BrainManager, BrainRow } from "./brains.js";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
@@ -11,6 +16,8 @@ import { type Condition, inList, whereClause } from "./sql.js";
 /** A search reindexes a brain first when its index is older than this. */
 export const INDEX_MAX_AGE_MS = 60_000;
 export const DEFAULT_SEARCH_LIMIT = 20;
+/** Longer search queries are rejected (mirrors the contract's `q` max). */
+export const MAX_QUERY_LENGTH = 1000;
 
 export interface ReindexResult {
 	brain: string;
@@ -20,6 +27,8 @@ export interface ReindexResult {
 	removed: number;
 	/** Unreadable entries and files over 1 MiB. */
 	skipped: number;
+	/** The brain's directory does not exist (all-brains reindex only; nothing changed). */
+	missing: boolean;
 }
 
 export interface BrainSearch {
@@ -44,9 +53,10 @@ interface StoredDoc {
 	id: number;
 	rel_path: string;
 	mtime_ms: number;
+	size: number;
 }
 
-/** Full-text index over brain markdown, refreshed by mtime scans. */
+/** Full-text index over brain markdown, refreshed by mtime and size scans. */
 export class BrainIndexManager {
 	constructor(
 		private readonly db: Db,
@@ -56,11 +66,24 @@ export class BrainIndexManager {
 
 	/** Rescans one brain's working tree; a missing directory is not_found. */
 	reindex(name: string): ReindexResult {
-		return this.reindexRow(this.brains.row(name));
+		const brain = this.brains.row(name);
+		assertDirectory(brain);
+		return this.reindexRow(brain);
 	}
 
+	/** Rescans every brain; one whose directory is missing is reported, not fatal. */
 	reindexAll(): ReindexResult[] {
-		return this.brains.list().map((brain) => this.reindex(brain.name));
+		return this.allBrains().map((brain) =>
+			isDirectory(brain.path)
+				? this.reindexRow(brain)
+				: {
+						brain: brain.name,
+						indexed: 0,
+						removed: 0,
+						skipped: 0,
+						missing: true,
+					},
+		);
 	}
 
 	/** Ranked hits; reindexes targeted brains whose index is stale first. */
@@ -70,6 +93,7 @@ export class BrainIndexManager {
 		if (brains.length === 0) return [];
 		const cutoff = Date.now() - INDEX_MAX_AGE_MS;
 		for (const brain of brains) {
+			assertDirectory(brain);
 			if (brain.indexed_at === null || Date.parse(brain.indexed_at) < cutoff) {
 				this.reindexRow(brain);
 			}
@@ -91,7 +115,7 @@ export class BrainIndexManager {
 		const rows = this.db
 			.prepare(
 				`SELECT b.name AS brain, b.path AS brain_path, d.rel_path, d.title,
-					snippet(brain_doc_fts, -1, '[', ']', '…', 12) AS snippet
+					snippet(brain_doc_fts, -1, '«', '»', '…', 12) AS snippet
 				 FROM brain_doc_fts
 				 JOIN brain_doc d ON d.id = brain_doc_fts.rowid
 				 JOIN brain b ON b.id = d.brain_id
@@ -142,30 +166,35 @@ export class BrainIndexManager {
 				prefix: `${project.brain_section}/`,
 			};
 		}
+		// Searching every brain skips those whose directory is missing.
 		const brains =
 			input.brain === undefined
-				? this.brains.list().map((b) => this.brains.row(b.name))
+				? this.allBrains().filter((b) => isDirectory(b.path))
 				: [this.brains.row(input.brain)];
 		return { brains, prefix: input.shared ? "shared/" : null };
 	}
 
+	private allBrains(): BrainRow[] {
+		return this.brains.list().map((b) => this.brains.row(b.name));
+	}
+
 	private reindexRow(brain: BrainRow): ReindexResult {
-		assertDirectory(brain);
 		const scan = scanMarkdown(brain.path);
 		const stored = new Map(
 			(
 				this.db
 					.prepare(
-						"SELECT id, rel_path, mtime_ms FROM brain_doc WHERE brain_id = ?",
+						"SELECT id, rel_path, mtime_ms, size FROM brain_doc WHERE brain_id = ?",
 					)
 					.all(brain.id) as StoredDoc[]
 			).map((doc) => [doc.rel_path, doc]),
 		);
-		const changed: { rel_path: string; mtime_ms: number; body: string }[] = [];
+		const changed: (ScannedFile & { body: string })[] = [];
 		let skipped = scan.skipped;
 		const seen = new Set<string>();
 		for (const file of scan.files) {
-			if (stored.get(file.rel_path)?.mtime_ms === file.mtime_ms) {
+			const doc = stored.get(file.rel_path);
+			if (doc?.mtime_ms === file.mtime_ms && doc.size === file.size) {
 				seen.add(file.rel_path);
 				continue;
 			}
@@ -179,9 +208,9 @@ export class BrainIndexManager {
 		}
 		const gone = [...stored.values()].filter((doc) => !seen.has(doc.rel_path));
 		const upsert = this.db.prepare(
-			`INSERT INTO brain_doc (brain_id, rel_path, title, mtime_ms, body) VALUES (?, ?, ?, ?, ?)
+			`INSERT INTO brain_doc (brain_id, rel_path, title, mtime_ms, size, body) VALUES (?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (brain_id, rel_path) DO UPDATE SET
-				title = excluded.title, mtime_ms = excluded.mtime_ms, body = excluded.body`,
+				title = excluded.title, mtime_ms = excluded.mtime_ms, size = excluded.size, body = excluded.body`,
 		);
 		const remove = this.db.prepare("DELETE FROM brain_doc WHERE id = ?");
 		this.db.transaction(() => {
@@ -191,6 +220,7 @@ export class BrainIndexManager {
 					doc.rel_path,
 					docTitle(doc.rel_path, doc.body),
 					doc.mtime_ms,
+					doc.size,
 					doc.body,
 				);
 			}
@@ -204,18 +234,22 @@ export class BrainIndexManager {
 			indexed: changed.length,
 			removed: gone.length,
 			skipped,
+			missing: false,
 		};
 	}
 }
 
-function assertDirectory(brain: BrainRow): void {
-	let isDir = false;
+function isDirectory(path: string): boolean {
 	try {
-		isDir = statSync(brain.path).isDirectory();
+		return statSync(path).isDirectory();
 	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+		throw err;
 	}
-	if (!isDir) {
+}
+
+function assertDirectory(brain: BrainRow): void {
+	if (!isDirectory(brain.path)) {
 		throw new UrukError(
 			"not_found",
 			`brain ${brain.name} directory ${brain.path} does not exist`,
@@ -225,11 +259,19 @@ function assertDirectory(brain: BrainRow): void {
 
 /**
  * The user's text as a safe FTS5 query: each whitespace-separated term becomes
- * a quoted string (so FTS syntax is literal), ANDed; a trailing `*` on a term
+ * a quoted string (so FTS syntax is literal; control characters split terms), ANDed; a trailing `*` on a term
  * keeps prefix matching.
  */
 export function ftsQuery(text: string): string {
+	if (text.length > MAX_QUERY_LENGTH) {
+		throw new UrukError(
+			"invalid_argument",
+			`search query is longer than ${MAX_QUERY_LENGTH} characters`,
+		);
+	}
 	const terms = text
+		// FTS5 rejects control characters (NUL included) even inside quotes.
+		.replace(/\p{Cc}/gu, " ")
 		.split(/\s+/)
 		.map((term) => {
 			const prefix = term.endsWith("*");

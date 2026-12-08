@@ -92,17 +92,27 @@ export class BrainManager {
 				? brain.default_for
 				: optionalPath(input.default_for ?? undefined, "default_for");
 		this.assertFree(path, defaultFor, brain.id);
-		this.db
-			.prepare(
-				"UPDATE brain SET path = ?, remote = ?, default_for = ?, updated_at = ? WHERE id = ?",
-			)
-			.run(
-				path,
-				input.remote === undefined ? brain.remote : remote(input.remote),
-				defaultFor,
-				now(),
-				brain.id,
-			);
+		const moved = path !== brain.path;
+		this.db.transaction(() => {
+			this.db
+				.prepare(
+					"UPDATE brain SET path = ?, remote = ?, default_for = ?, updated_at = ?, indexed_at = ? WHERE id = ?",
+				)
+				.run(
+					path,
+					input.remote === undefined ? brain.remote : remote(input.remote),
+					defaultFor,
+					now(),
+					moved ? null : brain.indexed_at,
+					brain.id,
+				);
+			// A new working tree: drop the old index so the next search rescans.
+			if (moved) {
+				this.db
+					.prepare("DELETE FROM brain_doc WHERE brain_id = ?")
+					.run(brain.id);
+			}
+		})();
 		return this.get(name);
 	}
 

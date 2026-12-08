@@ -15,6 +15,7 @@ export interface ScannedFile {
 	/** Relative to the brain root, `/`-separated. */
 	rel_path: string;
 	mtime_ms: number;
+	size: number;
 }
 
 export interface Scan {
@@ -65,7 +66,11 @@ function walk(root: string, rel: string, scan: Scan): void {
 			scan.skipped++;
 			continue;
 		}
-		scan.files.push({ rel_path: path, mtime_ms: Math.floor(stat.mtimeMs) });
+		scan.files.push({
+			rel_path: path,
+			mtime_ms: Math.floor(stat.mtimeMs),
+			size: stat.size,
+		});
 	}
 }
 
@@ -79,17 +84,56 @@ export function readDoc(path: string): string | null {
 }
 
 /**
- * Frontmatter `title:` if present, else the first `# ` heading after the
- * frontmatter, else the file name without `.md`.
+ * Frontmatter `title:` if present (a plain or quoted scalar; block scalars
+ * and empty values fall through), else the first `# ` heading after the
+ * frontmatter and outside fenced code blocks, else the file name without `.md`.
  */
-export function docTitle(relPath: string, text: string): string {
+export function docTitle(relPath: string, raw: string): string {
+	const text = raw.replace(/^\uFEFF/, "");
 	const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-	const fromFront = front?.[1]
-		? /^title:\s*(.+?)\s*$/m.exec(front[1])?.[1]
+	const value = front?.[1]
+		? /^title:[ \t]*(.*?)[ \t]*$/m.exec(front[1])?.[1]
 		: undefined;
-	const title = fromFront?.replace(/^(["'])(.*)\1$/, "$2").trim();
+	const title = value === undefined ? "" : frontmatterScalar(value);
 	if (title) return title;
-	const rest = front ? text.slice(front[0].length) : text;
-	const heading = /^#[ \t]+(.+?)[ \t#]*$/m.exec(rest)?.[1];
-	return heading || basename(relPath, ".md");
+	return (
+		firstHeading(front ? text.slice(front[0].length) : text) ||
+		basename(relPath, ".md")
+	);
+}
+
+/** A one-line YAML scalar's text; "" for block scalars (`|`, `>`) and empty values. */
+function frontmatterScalar(value: string): string {
+	if (/^[|>]/.test(value)) return "";
+	const single = /^'((?:[^']|'')*)'/.exec(value);
+	if (single?.[1] !== undefined) return single[1].replaceAll("''", "'").trim();
+	const double = /^"((?:[^"\\]|\\.)*)"/.exec(value);
+	if (double?.[1] !== undefined)
+		return double[1].replace(/\\(.)/g, "$1").trim();
+	return value.replace(/\s+#.*$/, "").trim();
+}
+
+/** The first ATX `# ` heading outside ``` / ~~~ fences. */
+function firstHeading(text: string): string {
+	let fence: string | null = null;
+	for (const line of text.split(/\r?\n/)) {
+		const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+		if (fence !== null) {
+			if (
+				marker !== undefined &&
+				marker[0] === fence[0] &&
+				marker.length >= fence.length
+			) {
+				fence = null;
+			}
+			continue;
+		}
+		if (marker) {
+			fence = marker;
+			continue;
+		}
+		const heading = /^#[ \t]+(.+?)[ \t#]*$/.exec(line)?.[1];
+		if (heading) return heading;
+	}
+	return "";
 }

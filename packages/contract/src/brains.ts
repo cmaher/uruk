@@ -54,12 +54,14 @@ export const reindexResultSchema = z.object({
 	removed: z.number().int().min(0),
 	/** Unreadable entries and files over 1 MiB. */
 	skipped: z.number().int().min(0),
+	/** The brain's directory is missing (all-brains reindex only; nothing changed). */
+	missing: z.boolean(),
 });
 export type ReindexResult = z.infer<typeof reindexResultSchema>;
 export const reindexBrainsResponse = z.array(reindexResultSchema);
 
 export const searchBrainsQuery = z.strictObject({
-	q: z.string().min(1),
+	q: z.string().min(1).max(1000),
 	brain: brainName.optional(),
 	/** Limit to this project's brain section. */
 	project: z.string().min(1).optional(),
@@ -74,7 +76,7 @@ export const brainHitSchema = z.object({
 	rel_path: z.string(),
 	abs_path: z.string(),
 	title: z.string(),
-	/** Matching excerpt with hits in `[...]`. */
+	/** Matching excerpt with hits in `«...»`. */
 	snippet: z.string(),
 });
 export type BrainHit = z.infer<typeof brainHitSchema>;

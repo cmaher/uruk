@@ -111,7 +111,7 @@ test("brain reindex and search with json and text output", async () => {
 	await json(["project", "update", "gs", "--brain", "main"]);
 
 	expect(await json<ReindexResult[]>(["brain", "reindex"])).toEqual([
-		{ brain: "main", indexed: 2, removed: 0, skipped: 0 },
+		{ brain: "main", indexed: 2, removed: 0, skipped: 0, missing: false },
 	]);
 	expect((await run(["brain", "reindex", "main"])).stdout).toMatch(
 		/^main +0 +0 +0$/m,
@@ -132,11 +132,20 @@ test("brain reindex and search with json and text output", async () => {
 	expect(project.map((h) => h.title)).toEqual(["Arch"]);
 	const text = await run(["brain", "search", "walrus", "--shared"]);
 	expect(text.stdout).toBe(
-		`${join(root, "shared/style.md")}  Style\n    # Style [walrus] style\n`,
+		`${join(root, "shared/style.md")}  Style\n    # Style «walrus» style\n`,
 	);
 	expect((await run(["brain", "search", "zzz"])).stdout).toBe("No matches.\n");
 	expect(
 		(await run(["brain", "search", "x", "--project", "gs", "--shared"])).code,
 	).toBe(2);
 	expect((await run(["brain", "search", "x", "--limit", "z"])).code).toBe(2);
+
+	await json(["brain", "add", "gone", "--path", join(dir, "gone")]);
+	const all2 = await run(["brain", "reindex"]);
+	expect(all2.code).toBe(0);
+	expect(all2.stdout).toMatch(/^main +0 +0 +0$/m);
+	expect(all2.stdout).not.toMatch(/gone/);
+	expect(all2.stderr).toBe(
+		"warning: brain gone: directory is missing; skipped\n",
+	);
 });
