@@ -15,4 +15,12 @@ export {
 	type TicketStatus,
 	type TicketType,
 } from "./model.js";
+export {
+	type CreateProject,
+	type Project,
+	ProjectManager,
+	type ResolvedCwd,
+	type UpdateProject,
+} from "./projects.js";
+export { type CreateRepo, type Repo, RepoManager } from "./repos.js";
 export { testDb } from "./testing.js";

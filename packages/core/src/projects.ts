@@ -1,0 +1,212 @@
+import { join } from "node:path";
+import type { Db } from "./db.js";
+import { UrukError } from "./errors.js";
+import { absolutePath, isWithin, now } from "./paths.js";
+import type { Repo, RepoRow } from "./repos.js";
+
+/** Lowercase letters, digits and inner dashes (mirrors `@uruk/contract`'s projectKey). */
+const PROJECT_KEY = /^[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
+
+export interface Project {
+	key: string;
+	name: string;
+	root_dir: string | null;
+	created_at: string | null;
+	updated_at: string | null;
+}
+
+export interface ProjectRow extends Project {
+	id: number;
+	next_seq: number;
+}
+
+export interface CreateProject {
+	key: string;
+	/** Defaults to the key. */
+	name?: string | undefined;
+	root_dir?: string | undefined;
+}
+
+export interface UpdateProject {
+	name?: string | undefined;
+	/** `null` clears it. */
+	root_dir?: string | null | undefined;
+}
+
+export interface ResolvedCwd {
+	project: Project;
+	repo: Repo | null;
+}
+
+export class ProjectManager {
+	constructor(private readonly db: Db) {}
+
+	add(input: CreateProject): Project {
+		const key = validKey(input.key);
+		const rootDir = input.root_dir
+			? absolutePath(input.root_dir, "root_dir")
+			: null;
+		if (this.find(key)) {
+			throw new UrukError("conflict", `project ${key} already exists`);
+		}
+		this.assertRootFree(rootDir, null);
+		const at = now();
+		this.db
+			.prepare(
+				"INSERT INTO project (key, name, root_dir, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+			)
+			.run(key, input.name ?? key, rootDir, at, at);
+		return this.get(key);
+	}
+
+	list(): Project[] {
+		const rows = this.db
+			.prepare("SELECT * FROM project ORDER BY key")
+			.all() as ProjectRow[];
+		return rows.map(toProject);
+	}
+
+	get(key: string): Project {
+		return toProject(this.row(key));
+	}
+
+	/** The project's full row, for other managers. Throws not_found. */
+	row(key: string): ProjectRow {
+		const row = this.find(key);
+		if (!row) throw new UrukError("not_found", `project ${key} not found`);
+		return row;
+	}
+
+	find(key: string): ProjectRow | undefined {
+		return this.db.prepare("SELECT * FROM project WHERE key = ?").get(key) as
+			| ProjectRow
+			| undefined;
+	}
+
+	byId(id: number): ProjectRow {
+		const row = this.db.prepare("SELECT * FROM project WHERE id = ?").get(id) as
+			| ProjectRow
+			| undefined;
+		if (!row) throw new UrukError("not_found", `project #${id} not found`);
+		return row;
+	}
+
+	update(key: string, input: UpdateProject): Project {
+		const project = this.row(key);
+		if (input.name !== undefined && input.name.length === 0) {
+			throw new UrukError("invalid_argument", "project name must not be empty");
+		}
+		let rootDir = project.root_dir;
+		if (input.root_dir !== undefined) {
+			rootDir =
+				input.root_dir === null
+					? null
+					: absolutePath(input.root_dir, "root_dir");
+			this.assertRootFree(rootDir, project.id);
+		}
+		this.db
+			.prepare(
+				"UPDATE project SET name = ?, root_dir = ?, updated_at = ? WHERE id = ?",
+			)
+			.run(input.name ?? project.name, rootDir, now(), project.id);
+		return this.get(key);
+	}
+
+	/**
+	 * Changes the key. Every ticket's old external ID (`<oldKey>-<seq>`) becomes
+	 * an alias, so old references keep resolving.
+	 */
+	rename(oldKey: string, newKey: string): Project {
+		const project = this.row(oldKey);
+		const key = validKey(newKey);
+		if (key === project.key) return toProject(project);
+		if (this.find(key)) {
+			throw new UrukError("conflict", `project ${key} already exists`);
+		}
+		this.db.transaction(() => {
+			// An alias always means the ticket that most recently held that ID.
+			this.db
+				.prepare(
+					`INSERT INTO ticket_alias (alias, ticket_id)
+					 SELECT ? || '-' || seq, id FROM ticket WHERE project_id = ?
+					 ON CONFLICT (alias) DO UPDATE SET ticket_id = excluded.ticket_id`,
+				)
+				.run(project.key, project.id);
+			this.db
+				.prepare("UPDATE project SET key = ?, updated_at = ? WHERE id = ?")
+				.run(key, now(), project.id);
+		})();
+		return this.get(key);
+	}
+
+	/**
+	 * The project whose root_dir most deeply contains `cwd`, and within it the
+	 * repo whose directory most deeply contains `cwd`; null when none matches.
+	 */
+	resolveCwd(cwd: string): ResolvedCwd | null {
+		const path = absolutePath(cwd, "cwd");
+		const roots = this.db
+			.prepare("SELECT * FROM project WHERE root_dir IS NOT NULL")
+			.all() as ProjectRow[];
+		const project = longest(
+			roots.filter((p) => isWithin(path, p.root_dir as string)),
+			(p) => p.root_dir as string,
+		);
+		if (!project) return null;
+		const root = project.root_dir as string;
+		const repos = this.db
+			.prepare("SELECT * FROM repo WHERE project_id = ?")
+			.all(project.id) as RepoRow[];
+		const repo = longest(
+			repos.filter((r) => isWithin(path, join(root, r.path))),
+			(r) => join(root, r.path),
+		);
+		return {
+			project: toProject(project),
+			repo: repo
+				? { project: project.key, name: repo.name, path: repo.path }
+				: null,
+		};
+	}
+
+	private assertRootFree(rootDir: string | null, selfId: number | null): void {
+		if (rootDir === null) return;
+		const owner = this.db
+			.prepare("SELECT id, key FROM project WHERE root_dir = ?")
+			.get(rootDir) as { id: number; key: string } | undefined;
+		if (owner && owner.id !== selfId) {
+			throw new UrukError(
+				"conflict",
+				`root_dir ${rootDir} already belongs to project ${owner.key}`,
+			);
+		}
+	}
+}
+
+function validKey(key: string): string {
+	if (!PROJECT_KEY.test(key)) {
+		throw new UrukError(
+			"invalid_argument",
+			`invalid project key ${JSON.stringify(key)}: use lowercase letters, digits and inner dashes, starting with a letter`,
+		);
+	}
+	return key;
+}
+
+function toProject(row: ProjectRow): Project {
+	return {
+		key: row.key,
+		name: row.name,
+		root_dir: row.root_dir,
+		created_at: row.created_at,
+		updated_at: row.updated_at,
+	};
+}
+
+function longest<T>(items: T[], path: (item: T) => string): T | undefined {
+	let best: T | undefined;
+	for (const item of items) {
+		if (!best || path(item).length > path(best).length) best = item;
+	}
+	return best;
+}
