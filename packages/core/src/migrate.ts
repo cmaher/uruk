@@ -43,8 +43,10 @@ function listMigrations(dir: string): Migration[] {
 }
 
 /**
- * Applies pending migrations in order, each in its own transaction together with
- * the `PRAGMA user_version` bump, so a failed migration leaves no partial state.
+ * Applies pending migrations in order. Each runs with foreign key enforcement off
+ * (so table rebuilds don't cascade-delete child rows) inside one transaction with
+ * its `PRAGMA user_version` bump; `PRAGMA foreign_key_check` must come back empty
+ * before commit, so a failed migration leaves no partial state.
  * Returns the number of migrations applied.
  */
 export function migrate(db: Db, dir: string = MIGRATIONS_DIR): number {
@@ -56,13 +58,43 @@ export function migrate(db: Db, dir: string = MIGRATIONS_DIR): number {
 			`database schema version ${current} is newer than the latest migration ${migrations.length}`,
 		);
 	}
-	const pending = migrations.slice(current);
+	const pending = migrations.slice(current).map((migration) => ({
+		...migration,
+		sql: readMigration(dir, migration.file),
+	}));
 	for (const migration of pending) {
-		const sql = readFileSync(join(dir, migration.file), "utf8");
-		db.transaction(() => {
-			db.exec(sql);
-			db.pragma(`user_version = ${migration.version}`);
-		})();
+		db.pragma("foreign_keys = OFF");
+		try {
+			db.transaction(() => {
+				db.exec(migration.sql);
+				assertNoForeignKeyViolations(db, migration.file);
+				db.pragma(`user_version = ${migration.version}`);
+			})();
+		} finally {
+			db.pragma("foreign_keys = ON");
+		}
 	}
 	return pending.length;
+}
+
+/** Reads a migration, rejecting any that toggles foreign keys: the runner owns that. */
+function readMigration(dir: string, file: string): string {
+	const sql = readFileSync(join(dir, file), "utf8");
+	if (/PRAGMA\s+foreign_keys\b/i.test(sql)) {
+		throw new UrukError(
+			"internal",
+			`migration ${file} must not set PRAGMA foreign_keys; the runner disables them around every migration`,
+		);
+	}
+	return sql;
+}
+
+function assertNoForeignKeyViolations(db: Db, file: string): void {
+	const violations = db.pragma("foreign_key_check") as unknown[];
+	if (violations.length > 0) {
+		throw new UrukError(
+			"internal",
+			`migration ${file} leaves ${violations.length} foreign key violation(s): ${JSON.stringify(violations)}`,
+		);
+	}
 }

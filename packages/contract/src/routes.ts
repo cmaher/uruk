@@ -51,6 +51,8 @@ export interface Route {
 	path: string;
 	query?: z.ZodType;
 	body?: z.ZodType;
+	/** Request body encoding; `application/json` when absent. */
+	contentType?: "application/json" | "text/plain";
 	response: z.ZodType;
 }
 
@@ -254,6 +256,7 @@ export const routes = {
 		method: "POST",
 		path: "/import/ur",
 		body: importUrRequest,
+		contentType: "text/plain",
 		response: importUrResponse,
 	},
 } as const satisfies Record<string, Route>;

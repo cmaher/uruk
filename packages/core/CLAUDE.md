@@ -4,6 +4,7 @@ DB open + migrations, domain managers and all business rules. No HTTP.
 
 - `openDatabase(path)` opens SQLite via better-sqlite3 with WAL, `foreign_keys=ON`, `busy_timeout=5000`.
 - Migrations are `migrations/NNN_name.sql`, applied in order inside one transaction each, tracked by `PRAGMA user_version`. Never edit a migration after it merges.
+- The runner turns `foreign_keys` OFF around each migration (so table rebuilds — create new, copy, drop old, rename — don't cascade-delete child rows) and runs `PRAGMA foreign_key_check` before commit; any violation rolls the migration back. Migration files must never contain `PRAGMA foreign_keys` (the runner rejects them).
 - Throw `UrukError(code, message)` for every domain failure; never throw bare strings.
 - Enum unions (ticket type/status, plan status, priority) live in `src/model.ts`; use them instead of string literals.
 - Tests use `testDb()` from `src/testing.ts` (a migrated `:memory:` DB).

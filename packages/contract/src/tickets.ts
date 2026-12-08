@@ -10,8 +10,9 @@ export const EDGE_KINDS = ["blocks", "relates_to"] as const;
 export const ticketTypeSchema = z.enum(TICKET_TYPES);
 export const ticketStatusSchema = z.enum(TICKET_STATUSES);
 export const edgeKindSchema = z.enum(EDGE_KINDS);
-/** 0 = critical … 4 = backlog. */
+/** 0 = critical … 4 = backlog. Mirrors core's `PRIORITIES`. */
 export const prioritySchema = z.number().int().min(0).max(4);
+export const DEFAULT_PRIORITY = 2;
 /** Requests may use type aliases (`code`, `epic`, `t`, `d`, `r`); core normalises them. */
 export const ticketTypeInput = z.string().min(1);
 /** A live external ticket ID (`gs-42`) or a retired alias. */

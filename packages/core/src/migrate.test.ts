@@ -122,6 +122,88 @@ describe("migrate", () => {
 	});
 });
 
+describe("migrate foreign key handling", () => {
+	/** A temp migrations dir holding 001 plus `extra`, and a DB migrated to 001 with linked rows. */
+	function seeded(extra: Record<string, string>) {
+		const dir = tempDir();
+		copyFileSync(
+			join(MIGRATIONS_DIR, "001_initial.sql"),
+			join(dir, "001_initial.sql"),
+		);
+		const db = openDatabase(":memory:");
+		migrate(db, dir);
+		const projectId = insertProject(db);
+		const a = insertTicket(db, projectId, 1);
+		const b = insertTicket(db, projectId, 2);
+		db.prepare(
+			"INSERT INTO edge (source_id, target_id, kind) VALUES (?, ?, 'blocks')",
+		).run(a, b);
+		db.prepare(
+			"INSERT INTO meta (ticket_id, key, value) VALUES (?, 'pr', '12')",
+		).run(a);
+		for (const [file, sql] of Object.entries(extra))
+			writeFileSync(join(dir, file), sql);
+		return { db, dir };
+	}
+	const count = (db: ReturnType<typeof testDb>, table: string) =>
+		(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+	test("a table rebuild keeps child rows that reference the rebuilt table", () => {
+		const { db, dir } = seeded({
+			"002_rebuild_ticket.sql": `
+				CREATE TABLE ticket_new (
+					id INTEGER PRIMARY KEY,
+					project_id INTEGER NOT NULL REFERENCES project(id),
+					seq INTEGER NOT NULL,
+					repo_id INTEGER NULL REFERENCES repo(id),
+					feature_id INTEGER NULL REFERENCES feature(id),
+					parent_id INTEGER NULL REFERENCES ticket(id),
+					type TEXT NOT NULL DEFAULT 'task',
+					status TEXT NOT NULL DEFAULT 'open',
+					priority INTEGER NOT NULL DEFAULT 2,
+					rank TEXT NOT NULL,
+					title TEXT NOT NULL,
+					body TEXT NOT NULL DEFAULT '',
+					branch TEXT NULL,
+					created_at TEXT NOT NULL,
+					updated_at TEXT NOT NULL,
+					UNIQUE (project_id, seq)
+				);
+				INSERT INTO ticket_new SELECT * FROM ticket;
+				DROP TABLE ticket;
+				ALTER TABLE ticket_new RENAME TO ticket;`,
+		});
+		expect(migrate(db, dir)).toBe(1);
+		expect(db.pragma("user_version", { simple: true })).toBe(2);
+		expect(count(db, "edge")).toBe(1);
+		expect(count(db, "meta")).toBe(1);
+		expect(db.pragma("foreign_keys", { simple: true })).toBe(1);
+	});
+
+	test("a migration leaving a dangling foreign key fails and rolls back", () => {
+		const { db, dir } = seeded({
+			"002_dangling.sql":
+				"INSERT INTO meta (ticket_id, key, value) VALUES (999, 'k', 'v');",
+		});
+		expect(() => migrate(db, dir)).toThrow(
+			/002_dangling\.sql leaves 1 foreign key violation/,
+		);
+		expect(db.pragma("user_version", { simple: true })).toBe(1);
+		expect(count(db, "meta")).toBe(1);
+		expect(db.pragma("foreign_keys", { simple: true })).toBe(1);
+	});
+
+	test("rejects a migration that sets PRAGMA foreign_keys", () => {
+		const { db, dir } = seeded({
+			"002_toggle.sql": "PRAGMA foreign_keys = OFF;\nCREATE TABLE x (a TEXT);",
+		});
+		expect(() => migrate(db, dir)).toThrow(
+			/migration 002_toggle\.sql must not set PRAGMA foreign_keys/,
+		);
+		expect(db.pragma("user_version", { simple: true })).toBe(1);
+	});
+});
+
 describe("schema constraints", () => {
 	test("ticket with a bad project_id violates the foreign key", () => {
 		const db = testDb();

@@ -114,6 +114,25 @@ describe("response schemas round-trip", () => {
 		roundTrip(schema, payload);
 	});
 
+	test("timestamps must be UTC with a Z suffix", () => {
+		expect(
+			ticketDetailSchema.safeParse({
+				...ticket,
+				meta: {},
+				edges: [],
+				activities: [],
+			}).success,
+		).toBe(true);
+		const offset = {
+			...ticket,
+			created_at: "2026-12-08T22:24:36+02:00",
+			meta: {},
+			edges: [],
+			activities: [],
+		};
+		expect(ticketDetailSchema.safeParse(offset).success).toBe(false);
+	});
+
 	test("ticket rejects internal integer ids", () => {
 		expect(() =>
 			ticketDetailSchema.parse({
@@ -214,6 +233,59 @@ describe("routes", () => {
 			(route) => `${route.method} ${route.path}`,
 		);
 		expect(new Set(keys).size).toBe(keys.length);
+	});
+
+	test("covers exactly the designed routes", () => {
+		const pairs = Object.values(routes)
+			.map((route) => `${route.method} ${route.path}`)
+			.sort();
+		expect(pairs).toEqual([
+			"DELETE /projects/:key/repos/:name",
+			"DELETE /tickets/:ref/blocks/:blockerRef",
+			"DELETE /tickets/:ref/links/:otherRef",
+			"DELETE /tickets/:ref/meta/:key",
+			"GET /features",
+			"GET /features/:ref",
+			"GET /projects",
+			"GET /projects/:key",
+			"GET /projects/:key/repos",
+			"GET /resolve",
+			"GET /roadmaps",
+			"GET /roadmaps/:ref",
+			"GET /tickets",
+			"GET /tickets/:ref",
+			"GET /tickets/:ref/activities",
+			"GET /tickets/:ref/ready",
+			"PATCH /features/:ref",
+			"PATCH /projects/:key",
+			"PATCH /roadmaps/:ref",
+			"PATCH /tickets/:ref",
+			"POST /features",
+			"POST /features/:ref/rank",
+			"POST /import/ur",
+			"POST /projects",
+			"POST /projects/:key/rename",
+			"POST /projects/:key/repos",
+			"POST /roadmaps",
+			"POST /roadmaps/:ref/rank",
+			"POST /tickets",
+			"POST /tickets/:ref/activities",
+			"POST /tickets/:ref/blocks/:blockerRef",
+			"POST /tickets/:ref/links/:otherRef",
+			"POST /tickets/:ref/move",
+			"POST /tickets/:ref/rank",
+			"PUT /tickets/:ref/meta/:key",
+		]);
+	});
+
+	test("import takes a text/plain body; everything else defaults to JSON", () => {
+		const types = Object.entries(routes).map(([name, route]) => [
+			name,
+			"contentType" in route ? route.contentType : "application/json",
+		]);
+		expect(types.filter(([, type]) => type !== "application/json")).toEqual([
+			["importUr", "text/plain"],
+		]);
 	});
 
 	test("buildPath encodes params and rejects missing ones", () => {

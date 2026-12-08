@@ -13,3 +13,11 @@ test.each([
 ])("contract %s matches core", (_, fromContract, fromCore) => {
 	expect([...fromContract]).toEqual([...fromCore]);
 });
+
+test("contract priority range matches core PRIORITIES and default", () => {
+	const accepted = [-1, 0, 1, 2, 3, 4, 5].filter(
+		(n) => contract.prioritySchema.safeParse(n).success,
+	);
+	expect(accepted).toEqual([...core.PRIORITIES]);
+	expect(contract.DEFAULT_PRIORITY).toBe(core.DEFAULT_PRIORITY);
+});

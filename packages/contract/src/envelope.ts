@@ -26,5 +26,5 @@ export const queryList = z
 	.string()
 	.transform((v) => v.split(",").filter((item) => item !== ""));
 
-/** RFC 3339 UTC timestamp string. */
-export const timestamp = z.iso.datetime({ offset: true });
+/** RFC 3339 UTC timestamp string; only the `Z` suffix is accepted. */
+export const timestamp = z.iso.datetime();

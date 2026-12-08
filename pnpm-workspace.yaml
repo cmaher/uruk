@@ -5,5 +5,7 @@ packages:
 minimumReleaseAge: 10080
 
 # better-sqlite3 ships prebuilt binaries for every platform we run on, so no
-# dependency needs to run an install script.
-onlyBuiltDependencies: []
+# dependency needs to run an install script; its node-gyp rebuild is skipped
+# on purpose.
+ignoredBuiltDependencies:
+  - better-sqlite3
