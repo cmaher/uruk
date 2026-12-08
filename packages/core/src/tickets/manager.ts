@@ -49,7 +49,9 @@ export class TicketManager {
 	resolve(ref: string): number {
 		const dash = ref.lastIndexOf("-");
 		const seq = ref.slice(dash + 1);
-		if (dash > 0 && /^\d+$/.test(seq)) {
+		// Only the canonical form is live: `ic-07109` is never `ic-7109`, so it
+		// can name an imported ur ticket through its alias.
+		if (dash > 0 && /^[1-9]\d*$/.test(seq)) {
 			const live = this.db
 				.prepare(
 					"SELECT t.id FROM ticket t JOIN project p ON p.id = t.project_id WHERE p.key = ? AND t.seq = ?",

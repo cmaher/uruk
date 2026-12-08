@@ -81,14 +81,23 @@ export function ancestorIds(db: Db, id: number): number[] {
 	return rows.map((row) => row.id);
 }
 
-/** Takes the project's next ticket seq and advances the counter. */
+/**
+ * Takes the project's next ticket seq and advances the counter. A seq whose ID
+ * `<key>-<seq>` is already an alias (an imported ur ID such as `ur-1355`) is
+ * skipped, so a live ID never shadows an alias naming another ticket.
+ */
 export function allocateSeq(db: Db, projectId: number): number {
-	const row = db
-		.prepare(
-			"UPDATE project SET next_seq = next_seq + 1 WHERE id = ? RETURNING next_seq - 1 AS seq",
-		)
-		.get(projectId) as { seq: number };
-	return row.seq;
+	const project = db
+		.prepare("SELECT key, next_seq FROM project WHERE id = ?")
+		.get(projectId) as { key: string; next_seq: number };
+	const aliased = db.prepare("SELECT 1 FROM ticket_alias WHERE alias = ?");
+	let seq = project.next_seq;
+	while (aliased.get(`${project.key}-${seq}`) !== undefined) seq += 1;
+	db.prepare("UPDATE project SET next_seq = ? WHERE id = ?").run(
+		seq + 1,
+		projectId,
+	);
+	return seq;
 }
 
 /**

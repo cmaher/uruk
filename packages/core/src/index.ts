@@ -2,6 +2,12 @@ export { ActivityManager, type AddActivity } from "./activities.js";
 export { type Db, openDatabase } from "./db.js";
 export { ERROR_CODES, type ErrorCode, UrukError } from "./errors.js";
 export { GraphManager } from "./graph.js";
+export {
+	type ImportedCounts,
+	ImportManager,
+	type ImportResult,
+	type SkippedCounts,
+} from "./import/ur.js";
 export { MetaManager } from "./meta.js";
 export { MIGRATIONS_DIR, migrate } from "./migrate.js";
 export {
