@@ -34,6 +34,8 @@ export type SkippedCounts = {
 	edges_other: number;
 	/** Edges naming a ticket absent from the export. */
 	edges_missing: number;
+	/** Repeats of an imported edge (including a `relates_to` seen from both ends). */
+	edges_duplicate: number;
 	/** Meta on entities other than tickets and activities. */
 	meta_other: number;
 	/** Meta naming a ticket or activity absent from the export. */
@@ -81,6 +83,7 @@ export class ImportManager {
 			ticket_comments: data.ticketComments,
 			edges_other: 0,
 			edges_missing: 0,
+			edges_duplicate: 0,
 			meta_other: 0,
 			meta_missing: 0,
 			activities_missing: 0,
@@ -104,24 +107,32 @@ export class ImportManager {
 				throw lineError(ticket.line, `duplicate ticket ${ticket.id}`);
 			}
 			byUrId.set(ticket.id, ticket);
-			if (this.exists(ticket.id)) {
-				throw new UrukError(
-					"conflict",
-					`ticket ${ticket.id} already exists; this export was already imported`,
-				);
-			}
+			this.assertUnknown(ticket.id);
 		}
 		return byUrId;
 	}
 
-	private exists(ref: string): boolean {
+	/** A ur ID that is already an alias was imported before; a live ID belongs to a uruk ticket. */
+	private assertUnknown(urId: string): void {
+		const alias = this.db
+			.prepare("SELECT 1 FROM ticket_alias WHERE alias = ?")
+			.get(urId);
+		if (alias !== undefined) {
+			throw new UrukError(
+				"conflict",
+				`ticket ${urId} was already imported; this export was imported before`,
+			);
+		}
 		try {
-			this.tickets.resolve(ref);
-			return true;
+			this.tickets.resolve(urId);
 		} catch (err) {
-			if (err instanceof UrukError && err.code === "not_found") return false;
+			if (err instanceof UrukError && err.code === "not_found") return;
 			throw err;
 		}
+		throw new UrukError(
+			"conflict",
+			`ur ticket ${urId} collides with existing uruk ticket ${urId}`,
+		);
 	}
 
 	/** Creates missing projects (key = name = the ur project key). */
@@ -257,7 +268,11 @@ export class ImportManager {
 					edge.kind === RELATES_TO && target < source
 						? [target, source]
 						: [source, target];
-				imported.edges += insert.run(...pair, edge.kind).changes;
+				if (insert.run(...pair, edge.kind).changes === 0) {
+					skipped.edges_duplicate += 1;
+				} else {
+					imported.edges += 1;
+				}
 			}
 		}
 	}
@@ -273,7 +288,16 @@ export class ImportManager {
 			"INSERT INTO meta (ticket_id, key, value) VALUES (?, ?, ?)",
 		);
 		const activityMeta = new Map<string, Record<string, string>>();
+		const seen = new Set<string>();
 		for (const m of data.meta) {
+			const slot = JSON.stringify([m.entity_type, m.entity_id, m.key]);
+			if (seen.has(slot)) {
+				throw lineError(
+					m.line,
+					`duplicate meta key ${m.key} on ${m.entity_type} ${m.entity_id}`,
+				);
+			}
+			seen.add(slot);
 			if (m.entity_type === ACTIVITY_ENTITY) {
 				activityMeta.set(m.entity_id, {
 					...activityMeta.get(m.entity_id),

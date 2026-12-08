@@ -193,7 +193,9 @@ export class ProjectManager {
 		const taken = rows.filter((row) => {
 			const n = row.alias.slice(prefix.length);
 			return (
-				/^\d+$/.test(n) && !(row.project_id === selfId && row.seq === Number(n))
+				// Only a canonical seq can become live (see TicketManager.resolve).
+				/^[1-9]\d*$/.test(n) &&
+				!(row.project_id === selfId && row.seq === Number(n))
 			);
 		});
 		if (taken.length > 0) {

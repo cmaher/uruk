@@ -121,6 +121,16 @@ describe("ProjectManager", () => {
 		expect(projects.rename("new", "old").key).toBe("old");
 	});
 
+	test("a zero-padded alias (an imported ur ID) does not retire its key", () => {
+		const { db, projects } = setup();
+		projects.add({ key: "a" });
+		insertTicket(db, "a", 1);
+		db.prepare(
+			"INSERT INTO ticket_alias (alias, ticket_id) VALUES ('zz-01', 1)",
+		).run();
+		expect(projects.add({ key: "zz" }).key).toBe("zz");
+	});
+
 	test("a failure mid-rename leaves nothing changed", () => {
 		const { db, projects } = setup();
 		projects.add({ key: "old" });

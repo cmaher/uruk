@@ -71,6 +71,7 @@ describe("ImportManager.importUr", () => {
 				ticket_comments: 1,
 				edges_other: 1,
 				edges_missing: 1,
+				edges_duplicate: 1,
 				meta_other: 1,
 				meta_missing: 1,
 				activities_missing: 1,
@@ -158,7 +159,9 @@ describe("ImportManager.importUr", () => {
 		const { db, importer } = setup();
 		importer.importUr(FIXTURE);
 		const before = snapshot(db);
-		expect(error(() => importer.importUr(FIXTURE)).code).toBe("conflict");
+		const err = error(() => importer.importUr(FIXTURE));
+		expect(err.code).toBe("conflict");
+		expect(err.message).toMatch(/was already imported/);
 		expect(snapshot(db)).toEqual(before);
 	});
 
@@ -166,10 +169,70 @@ describe("ImportManager.importUr", () => {
 		const { importer, projects, tickets } = setup();
 		projects.add({ key: "ur" });
 		tickets.create({ project: "ur", title: "existing" });
-		expect(error(() => importer.importUr(ticket({ id: "ur-1" }))).code).toBe(
-			"conflict",
+		const err = error(() => importer.importUr(ticket({ id: "ur-1" })));
+		expect(err.code).toBe("conflict");
+		expect(err.message).toBe(
+			"ur ticket ur-1 collides with existing uruk ticket ur-1",
 		);
 	});
+
+	test("per kind, imported plus skipped equals the records in the file", () => {
+		const { importer } = setup();
+		const { imported: i, skipped: s } = importer.importUr(FIXTURE);
+		const records = new Map<string, number>();
+		for (const text of FIXTURE.split("\n").filter(Boolean)) {
+			const kind = (JSON.parse(text) as { _kind: string })._kind;
+			records.set(kind, (records.get(kind) ?? 0) + 1);
+		}
+		const known = ["ticket", "edge", "meta", "activity", "ticket_comment"];
+		expect({
+			ticket: i.tickets,
+			edge: i.edges + s.edges_other + s.edges_missing + s.edges_duplicate,
+			meta: i.meta + s.meta_other + s.meta_missing,
+			activity: i.activities + s.activities_missing,
+			ticket_comment: s.ticket_comments,
+			other: s.kinds_other,
+		}).toEqual({
+			...Object.fromEntries(known.map((k) => [k, records.get(k) ?? 0])),
+			other: [...records]
+				.filter(([k]) => !known.includes(k))
+				.reduce((sum, [, n]) => sum + n, 0),
+		});
+	});
+
+	test.each([
+		["ticket", "ur-abc12"],
+		["activity", "act-1"],
+	])(
+		"a repeated %s meta key is invalid_argument naming the line",
+		(type, entity) => {
+			const { db, importer } = setup();
+			const meta = (value: string) =>
+				line({
+					_kind: "meta",
+					entity_id: entity,
+					entity_type: type,
+					key: "k",
+					value,
+				});
+			const activity = line({
+				_kind: "activity",
+				id: "act-1",
+				ticket_id: "ur-abc12",
+				timestamp: "2026-01-01T00:00:00Z",
+				author: "a",
+				message: "m",
+			});
+			const before = snapshot(db);
+			const text = [ticket(), activity, meta("1"), meta("2")].join("\n");
+			const err = error(() => importer.importUr(text));
+			expect(err.code).toBe("invalid_argument");
+			expect(err.message).toBe(
+				`line 4: duplicate meta key k on ${type} ${entity}`,
+			);
+			expect(snapshot(db)).toEqual(before);
+		},
+	);
 
 	test("a failure after writes started rolls everything back", () => {
 		const { db, importer } = setup();

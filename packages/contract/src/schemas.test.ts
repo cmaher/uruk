@@ -98,7 +98,21 @@ describe("response schemas round-trip", () => {
 		[
 			"import counts",
 			importUrResponse,
-			{ imported: { ticket: 3 }, skipped: { ticket_comment: 1 } },
+			{
+				imported: { projects: 1, tickets: 3, edges: 2, meta: 1, activities: 4 },
+				skipped: {
+					lifecycle: 1,
+					ticket_comments: 1,
+					edges_other: 0,
+					edges_missing: 0,
+					edges_duplicate: 1,
+					meta_other: 0,
+					meta_missing: 0,
+					activities_missing: 0,
+					parents_missing: 0,
+					kinds_other: 0,
+				},
+			},
 		],
 		[
 			"data envelope",

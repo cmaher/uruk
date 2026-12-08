@@ -75,7 +75,7 @@ export interface UrTicket {
 	hasLifecycle: boolean;
 }
 export type UrEdge = z.infer<typeof edgeRecord>;
-export type UrMeta = z.infer<typeof metaRecord>;
+export type UrMeta = z.infer<typeof metaRecord> & { line: number };
 export type UrActivity = z.infer<typeof activityRecord>;
 
 export interface UrExport {
@@ -110,7 +110,7 @@ export function parseUrExport(jsonl: string): UrExport {
 				out.edges.push(check(edgeRecord, record, line));
 				break;
 			case "meta":
-				out.meta.push(check(metaRecord, record, line));
+				out.meta.push({ ...check(metaRecord, record, line), line });
 				break;
 			case "activity": {
 				const activity = check(activityRecord, record, line);
