@@ -1,0 +1,117 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Project, Repo } from "@uruk/contract";
+import { expect, test } from "vitest";
+import { useE2e } from "./harness.js";
+
+const e2e = useE2e();
+
+test("project add with --root resolves from a subdirectory", async () => {
+	const { dir, json, run } = e2e();
+	mkdirSync(join(dir, "gs", "sub"), { recursive: true });
+	await json(["project", "add", "gs", "--root", "gs", "--name", "GStation"]);
+
+	const shown = await json<Project>(["project", "show"], {
+		cwd: join(dir, "gs", "sub"),
+	});
+	expect(shown).toMatchObject({ key: "gs", name: "GStation" });
+
+	const text = await run(["project", "show"], { cwd: join(dir, "gs", "sub") });
+	expect(text.code).toBe(0);
+	expect(text.stdout).toMatch(/^Key: +gs$/m);
+});
+
+test("--output json prints the server envelope unchanged; env OUTPUT_FORMAT works", async () => {
+	const { run } = e2e();
+	const res = await run(["project", "add", "gs", "--output", "json"]);
+	const envelope = JSON.parse(res.stdout) as { data: Project };
+	expect(Object.keys(envelope)).toEqual(["data"]);
+	expect(envelope.data.key).toBe("gs");
+
+	const viaEnv = await run(["project", "list"], {
+		env: { OUTPUT_FORMAT: "json" },
+	});
+	expect((JSON.parse(viaEnv.stdout) as { data: Project[] }).data).toHaveLength(
+		1,
+	);
+});
+
+test("project list, update, rename and text output", async () => {
+	const { json, run } = e2e();
+	await json(["project", "add", "gs"]);
+	await json(["project", "update", "gs", "--name", "G"]);
+	const renamed = await json<Project>(["project", "rename", "gs", "gx"]);
+	expect(renamed).toMatchObject({ key: "gx", name: "G" });
+
+	const list = await run(["project", "list"]);
+	expect(list.stdout).toMatch(/^KEY +NAME +ROOT$/m);
+	expect(list.stdout).toMatch(/^gx +G$/m);
+});
+
+test("repo add/list/remove default the project from the cwd", async () => {
+	const { dir, json } = e2e();
+	mkdirSync(join(dir, "app"), { recursive: true });
+	await json(["project", "add", "gs", "--root", "."]);
+	await json(["repo", "add", "app"]);
+	await json(["repo", "add", "lib", "--path", "libs/lib", "-p", "gs"]);
+
+	const repos = await json<Repo[]>(["repo", "list"]);
+	expect(repos.map((r) => r.name)).toEqual(["app", "lib"]);
+
+	const resolved = await json<Project>(["project", "show"], {
+		cwd: join(dir, "app"),
+	});
+	expect(resolved).toMatchObject({ key: "gs" });
+
+	await json(["repo", "remove", "lib"]);
+	expect(await json<Repo[]>(["repo", "list", "-p", "gs"])).toHaveLength(1);
+});
+
+test("server error exits 1 with error[<code>]", async () => {
+	const { run } = e2e();
+	const res = await run(["project", "show", "nope"]);
+	expect(res.code).toBe(1);
+	expect(res.stderr).toMatch(/^error\[not_found\]: /);
+	expect(res.stdout).toBe("");
+});
+
+test("no project for the cwd is a usage error naming the cwd and the fix", async () => {
+	const { dir, run } = e2e();
+	const res = await run(["repo", "list"]);
+	expect(res.code).toBe(2);
+	expect(res.stderr).toContain(`no project for ${dir}`);
+	expect(res.stderr).toContain("uruk project add <key> --root <dir>");
+});
+
+test("usage errors exit 2", async () => {
+	const { run } = e2e();
+	expect((await run(["project", "add"])).code).toBe(2);
+	expect((await run(["bogus"])).code).toBe(2);
+	expect((await run(["project", "list", "--output", "yaml"])).code).toBe(2);
+});
+
+test("server down exits 3 with the start hint", async () => {
+	const { run, stop } = e2e();
+	await stop();
+	const res = await run(["project", "list"]);
+	expect(res.code).toBe(3);
+	expect(res.stderr).toContain("uruk-server not running at");
+	expect(res.stderr).toContain("start it with `uruk server`");
+});
+
+test("--describe prints the command schema without contacting the server", async () => {
+	const { run, stop } = e2e();
+	await stop();
+	const res = await run(["project", "add", "--describe"]);
+	expect(res.code).toBe(0);
+	const schema = JSON.parse(res.stdout) as {
+		name: string;
+		args: { name: string }[];
+		options: { name: string }[];
+	};
+	expect(schema.name).toBe("uruk project add");
+	expect(schema.args.map((a) => a.name)).toEqual(["key"]);
+	expect(schema.options.map((o) => o.name)).toEqual(
+		expect.arrayContaining(["root", "name", "output"]),
+	);
+});
