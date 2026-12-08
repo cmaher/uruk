@@ -1,6 +1,7 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Brain, Project } from "@uruk/contract";
+import type { Brain, BrainHit, Project, ReindexResult } from "@uruk/contract";
 import { expect, test } from "vitest";
 import { useE2e } from "./harness.js";
 
@@ -96,4 +97,46 @@ test("brain usage errors exit 2", async () => {
 	expect(
 		(await run(["project", "update", "gs", "--brain", "m", "--no-brain"])).code,
 	).toBe(2);
+});
+
+test("brain reindex and search with json and text output", async () => {
+	const { dir, json, run } = e2e();
+	const root = join(dir, "brain");
+	mkdirSync(join(root, "projects/gs"), { recursive: true });
+	mkdirSync(join(root, "shared"));
+	writeFileSync(join(root, "projects/gs/arch.md"), "# Arch\nthe walrus plan");
+	writeFileSync(join(root, "shared/style.md"), "# Style\nwalrus style");
+	await json(["brain", "add", "main", "--path", root]);
+	await json(["project", "add", "gs"]);
+	await json(["project", "update", "gs", "--brain", "main"]);
+
+	expect(await json<ReindexResult[]>(["brain", "reindex"])).toEqual([
+		{ brain: "main", indexed: 2, removed: 0, skipped: 0 },
+	]);
+	expect((await run(["brain", "reindex", "main"])).stdout).toMatch(
+		/^main +0 +0 +0$/m,
+	);
+
+	const all = await json<BrainHit[]>(["brain", "search", "walrus"]);
+	expect(all.map((h) => h.rel_path).sort()).toEqual([
+		"projects/gs/arch.md",
+		"shared/style.md",
+	]);
+	const project = await json<BrainHit[]>([
+		"brain",
+		"search",
+		"walrus",
+		"--project",
+		"gs",
+	]);
+	expect(project.map((h) => h.title)).toEqual(["Arch"]);
+	const text = await run(["brain", "search", "walrus", "--shared"]);
+	expect(text.stdout).toBe(
+		`${join(root, "shared/style.md")}  Style\n    # Style [walrus] style\n`,
+	);
+	expect((await run(["brain", "search", "zzz"])).stdout).toBe("No matches.\n");
+	expect(
+		(await run(["brain", "search", "x", "--project", "gs", "--shared"])).code,
+	).toBe(2);
+	expect((await run(["brain", "search", "x", "--limit", "z"])).code).toBe(2);
 });

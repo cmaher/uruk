@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { timestamp } from "./envelope.js";
+import { queryBoolean, timestamp } from "./envelope.js";
 
 /** Lowercase letters, digits and inner dashes. */
 export const brainName = z
@@ -15,6 +15,8 @@ export const brainSchema = z.object({
 	default_for: z.string().nullable(),
 	created_at: timestamp.nullable(),
 	updated_at: timestamp.nullable(),
+	/** When the search index last scanned the brain; null if never. */
+	indexed_at: timestamp.nullable(),
 });
 export type Brain = z.infer<typeof brainSchema>;
 
@@ -33,3 +35,42 @@ export const updateBrainRequest = z.strictObject({
 });
 
 export const brainListResponse = z.array(brainSchema);
+
+export const reindexBrainsRequest = z.strictObject({
+	/** Omit to reindex every brain. */
+	brain: brainName.optional(),
+});
+
+export const reindexResultSchema = z.object({
+	brain: brainName,
+	/** New or changed files written to the index. */
+	indexed: z.number().int().min(0),
+	/** Index rows dropped because their file is gone. */
+	removed: z.number().int().min(0),
+	/** Unreadable entries and files over 1 MiB. */
+	skipped: z.number().int().min(0),
+});
+export type ReindexResult = z.infer<typeof reindexResultSchema>;
+export const reindexBrainsResponse = z.array(reindexResultSchema);
+
+export const searchBrainsQuery = z.strictObject({
+	q: z.string().min(1),
+	brain: brainName.optional(),
+	/** Limit to this project's brain section. */
+	project: z.string().min(1).optional(),
+	/** Limit to `shared/`. */
+	shared: queryBoolean.optional(),
+	limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+export const brainHitSchema = z.object({
+	brain: brainName,
+	/** Relative to the brain, `/`-separated. */
+	rel_path: z.string(),
+	abs_path: z.string(),
+	title: z.string(),
+	/** Matching excerpt with hits in `[...]`. */
+	snippet: z.string(),
+});
+export type BrainHit = z.infer<typeof brainHitSchema>;
+export const brainSearchResponse = z.array(brainHitSchema);

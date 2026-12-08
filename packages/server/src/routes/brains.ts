@@ -10,4 +10,12 @@ export function brainRoutes(mount: Mount, m: Managers): void {
 		m.brains.update(params.name, body),
 	);
 	mount(routes.deleteBrain, ({ params }) => m.brains.remove(params.name));
+	mount(routes.reindexBrains, ({ body }) =>
+		body.brain === undefined
+			? m.brainIndex.reindexAll()
+			: [m.brainIndex.reindex(body.brain)],
+	);
+	mount(routes.searchBrains, ({ query: { q, ...rest } }) =>
+		m.brainIndex.search({ query: q, ...rest }),
+	);
 }

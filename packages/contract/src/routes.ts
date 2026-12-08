@@ -2,7 +2,11 @@ import type { z } from "zod";
 import {
 	brainListResponse,
 	brainSchema,
+	brainSearchResponse,
 	createBrainRequest,
+	reindexBrainsRequest,
+	reindexBrainsResponse,
+	searchBrainsQuery,
 	updateBrainRequest,
 } from "./brains.js";
 import { healthResponse } from "./envelope.js";
@@ -147,6 +151,19 @@ export const routes = {
 		method: "DELETE",
 		path: "/brains/:name",
 		response: brainSchema,
+	},
+	/** Under `/brain-docs` so they never collide with a brain named like the action. */
+	reindexBrains: {
+		method: "POST",
+		path: "/brain-docs/reindex",
+		body: reindexBrainsRequest,
+		response: reindexBrainsResponse,
+	},
+	searchBrains: {
+		method: "GET",
+		path: "/brain-docs",
+		query: searchBrainsQuery,
+		response: brainSearchResponse,
 	},
 
 	createTicket: {

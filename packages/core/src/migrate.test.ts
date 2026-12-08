@@ -64,10 +64,16 @@ describe("openDatabase", () => {
 describe("migrate", () => {
 	test("fresh DB gets the latest user_version and every table and index", () => {
 		const db = testDb();
-		expect(db.pragma("user_version", { simple: true })).toBe(2);
+		expect(db.pragma("user_version", { simple: true })).toBe(3);
 		expect(names(db, "table")).toEqual([
 			"activity",
 			"brain",
+			"brain_doc",
+			"brain_doc_fts",
+			"brain_doc_fts_config",
+			"brain_doc_fts_data",
+			"brain_doc_fts_docsize",
+			"brain_doc_fts_idx",
 			"edge",
 			"feature",
 			"meta",
@@ -88,7 +94,7 @@ describe("migrate", () => {
 	test("re-running is a no-op", () => {
 		const db = testDb();
 		expect(migrate(db)).toBe(0);
-		expect(db.pragma("user_version", { simple: true })).toBe(2);
+		expect(db.pragma("user_version", { simple: true })).toBe(3);
 	});
 
 	test("a failing migration rolls back its changes and version bump", () => {

@@ -15,6 +15,8 @@ export interface Brain {
 	default_for: string | null;
 	created_at: string | null;
 	updated_at: string | null;
+	/** When the search index last scanned the brain; null if never. */
+	indexed_at: string | null;
 }
 
 export interface BrainRow extends Brain {

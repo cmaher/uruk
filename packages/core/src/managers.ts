@@ -1,4 +1,5 @@
 import { ActivityManager } from "./activities.js";
+import { BrainIndexManager } from "./brain-index.js";
 import { BrainManager } from "./brains.js";
 import type { Db } from "./db.js";
 import { GraphManager } from "./graph.js";
@@ -13,6 +14,7 @@ import { TicketManager } from "./tickets/manager.js";
 
 export interface Managers {
 	brains: BrainManager;
+	brainIndex: BrainIndexManager;
 	projects: ProjectManager;
 	repos: RepoManager;
 	tickets: TicketManager;
@@ -34,6 +36,7 @@ export function createManagers(db: Db): Managers {
 	const roadmaps = new RoadmapManager(db);
 	return {
 		brains,
+		brainIndex: new BrainIndexManager(db, brains, projects),
 		projects,
 		repos,
 		tickets,

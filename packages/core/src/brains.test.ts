@@ -120,7 +120,7 @@ describe("002_brain migration", () => {
 			const db = openDatabase(":memory:");
 			migrate(db, dir);
 			db.prepare("INSERT INTO project (key, name) VALUES ('gs', 'gs')").run();
-			expect(migrate(db)).toBe(1);
+			expect(migrate(db)).toBeGreaterThan(0);
 			expect(createManagers(db).projects.get("gs")).toMatchObject({
 				key: "gs",
 				brain: null,
