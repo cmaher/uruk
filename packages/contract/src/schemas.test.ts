@@ -274,6 +274,7 @@ describe("routes", () => {
 			"DELETE /tickets/:ref/links/:otherRef",
 			"DELETE /tickets/:ref/meta/:key",
 			"GET /brain-docs",
+			"GET /brain-resolve",
 			"GET /brains",
 			"GET /brains/:name",
 			"GET /features",

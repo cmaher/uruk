@@ -9,6 +9,9 @@ export function brainRoutes(mount: Mount, m: Managers): void {
 	mount(routes.updateBrain, ({ params, body }) =>
 		m.brains.update(params.name, body),
 	);
+	mount(routes.resolveBrain, ({ query }) =>
+		m.brains.resolveForRoot(query.root),
+	);
 	mount(routes.deleteBrain, ({ params }) => m.brains.remove(params.name));
 	mount(routes.reindexBrains, ({ body }) =>
 		body.brain === undefined

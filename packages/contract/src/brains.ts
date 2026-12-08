@@ -36,6 +36,11 @@ export const updateBrainRequest = z.strictObject({
 
 export const brainListResponse = z.array(brainSchema);
 
+/** The brain a project rooted at `root` defaults to. */
+export const resolveBrainQuery = z.strictObject({ root: z.string().min(1) });
+/** `null` when no brain's default_for contains the root and there is no single fallback. */
+export const resolveBrainResponse = brainSchema.nullable();
+
 export const reindexBrainsRequest = z.strictObject({
 	/** Omit to reindex every brain. */
 	brain: brainName.optional(),

@@ -40,6 +40,17 @@ export function emit<T>(
 	process.stdout.write(`${format === "json" ? reply.raw : text(reply.data)}\n`);
 }
 
+/** Like `emit` for results computed in the CLI: json wraps them in a `{data}` envelope. */
+export function emitLocal<T>(
+	format: OutputFormat,
+	data: T,
+	text: (data: T) => string,
+): void {
+	process.stdout.write(
+		`${format === "json" ? JSON.stringify({ data }) : text(data)}\n`,
+	);
+}
+
 /** Left-aligned columns padded to the widest cell; the last column is not padded. */
 export function table(
 	header: readonly string[],

@@ -5,9 +5,11 @@ import type { Ctx } from "../context.js";
 import { clearable, exclusive, requireChange } from "../options.js";
 import { emit, fields, table } from "../output.js";
 import { projectKey } from "../resolve.js";
+import { registerProjectInit } from "./project-init.js";
 
 export function registerProject(program: Command, ctx: Ctx): void {
 	const project = program.command("project").description("Manage projects");
+	registerProjectInit(project, ctx);
 
 	project
 		.command("add")

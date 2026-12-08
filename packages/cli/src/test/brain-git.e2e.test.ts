@@ -1,0 +1,199 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Brain, BrainHit } from "@uruk/contract";
+import { expect, test } from "vitest";
+import { bareRemote, gitEnv, gitIn, write } from "./git-fixture.js";
+import { useE2e } from "./harness.js";
+
+const e2e = useE2e();
+
+const SEED = {
+	"CLAUDE.md": "# brain\n",
+	"shared/a.md": "# A\nshared note\n",
+	"projects/gs/x.md": "# X\ngs note\n",
+	"projects/hy/y.md": "# Y\nhy note\n",
+};
+
+function setup() {
+	const t = e2e();
+	const env = gitEnv(t.dir);
+	const remote = bareRemote(t.dir, env, SEED);
+	const run = (args: string[]) => t.run(args, { env });
+	const json = async <T>(args: string[]): Promise<T> => {
+		const res = await run(["--output", "json", ...args]);
+		expect(res.stderr, `uruk ${args.join(" ")}`).toBe("");
+		expect(res.code).toBe(0);
+		return (JSON.parse(res.stdout) as { data: T }).data;
+	};
+	return { dir: t.dir, env, remote, run, json, git: gitIn(env) };
+}
+
+const sectionsOf = (data: { sections: string[] | null }) =>
+	data.sections === null ? null : [...data.sections].sort();
+
+test("clone with sections, then add and remove sections", async () => {
+	const { dir, remote, run, json } = setup();
+	const a = join(dir, "a");
+	const brain = await json<Brain>([
+		"brain",
+		"clone",
+		"a",
+		"--remote",
+		remote,
+		"--path",
+		"a",
+		"--sections",
+		"shared,projects/gs",
+	]);
+	expect(brain).toMatchObject({ name: "a", path: a, remote });
+	expect(existsSync(join(a, "CLAUDE.md"))).toBe(true);
+	expect(existsSync(join(a, "shared/a.md"))).toBe(true);
+	expect(existsSync(join(a, "projects/gs/x.md"))).toBe(true);
+	expect(existsSync(join(a, "projects/hy"))).toBe(false);
+	expect(sectionsOf(await json(["brain", "sections", "a"]))).toEqual([
+		"projects/gs",
+		"shared",
+	]);
+
+	await json(["brain", "sections", "a", "add", "projects/hy"]);
+	expect(existsSync(join(a, "projects/hy/y.md"))).toBe(true);
+	const removed = await run(["brain", "sections", "a", "remove", "shared"]);
+	expect(removed.code).toBe(0);
+	expect(removed.stdout.split("\n").sort()).toEqual([
+		"",
+		"projects/gs",
+		"projects/hy",
+	]);
+	expect(existsSync(join(a, "shared"))).toBe(false);
+
+	const notIn = await run(["brain", "sections", "a", "remove", "nope"]);
+	expect(notIn.code).toBe(2);
+	expect((await run(["brain", "sections", "a", "drop", "x"])).code).toBe(2);
+	expect((await run(["brain", "sections", "a", "add"])).code).toBe(2);
+});
+
+test("full clone: sections is all; remove starts cone mode without it", async () => {
+	const { dir, remote, run, json } = setup();
+	const b = join(dir, "b");
+	await json(["brain", "clone", "b", "--remote", remote, "--path", b]);
+	expect(existsSync(join(b, "projects/hy/y.md"))).toBe(true);
+	expect((await run(["brain", "sections", "b"])).stdout).toBe("all\n");
+
+	const add = await run(["brain", "sections", "b", "add", "shared"]);
+	expect(add.code).toBe(2);
+	expect(add.stderr).toMatch(/already has every section/);
+
+	const data = await json<{ sections: string[] }>([
+		"brain",
+		"sections",
+		"b",
+		"remove",
+		"projects/hy",
+	]);
+	expect(sectionsOf(data)).toEqual(["projects/gs", "shared"]);
+	expect(existsSync(join(b, "projects/hy"))).toBe(false);
+	expect(existsSync(join(b, "projects/gs/x.md"))).toBe(true);
+});
+
+test("clone refuses a non-empty path, a taken name, and surfaces git errors", async () => {
+	const { dir, remote, run, json } = setup();
+	write(join(dir, "full/file"), "x");
+	const full = await run([
+		"brain",
+		"clone",
+		"c",
+		"--remote",
+		remote,
+		"--path",
+		"full",
+	]);
+	expect(full.code).toBe(2);
+	expect(full.stderr).toMatch(/exists and is not empty/);
+
+	await json(["brain", "add", "taken", "--path", "/elsewhere"]);
+	const taken = await run([
+		"brain",
+		"clone",
+		"taken",
+		"--remote",
+		remote,
+		"--path",
+		"t",
+	]);
+	expect(taken.code).toBe(2);
+	expect(existsSync(join(dir, "t"))).toBe(false);
+
+	const bad = await run([
+		"brain",
+		"clone",
+		"bad",
+		"--remote",
+		join(dir, "missing.git"),
+		"--path",
+		"bad",
+	]);
+	expect(bad.code).toBe(1);
+	expect(bad.stderr).toMatch(/^error: git clone failed: .+/);
+	expect((await json<Brain[]>(["brain", "list"])).map((b) => b.name)).toEqual([
+		"taken",
+	]);
+});
+
+test("two clones sync each other's changes and reindex; no-remote brains are skipped", async () => {
+	const { dir, remote, run, json, git } = setup();
+	const one = join(dir, "one");
+	const two = join(dir, "two");
+	await json(["brain", "clone", "one", "--remote", remote, "--path", one]);
+	await json(["brain", "clone", "two", "--remote", remote, "--path", two]);
+	const local = join(dir, "local");
+	git(dir, "init", local);
+	await json(["brain", "add", "local", "--path", local]);
+
+	write(join(one, "shared/new.md"), "# New\nplatypus\n");
+	git(one, "add", ".");
+	git(one, "commit", "-m", "new");
+	expect((await run(["brain", "sync", "one"])).stdout).toBe("one: synced\n");
+
+	expect(await json(["brain", "sync", "--all"])).toEqual([
+		{ brain: "local", status: "skipped", note: "no git remote" },
+		{ brain: "one", status: "synced" },
+		{ brain: "two", status: "synced" },
+	]);
+	expect(readFileSync(join(two, "shared/new.md"), "utf8")).toMatch(/platypus/);
+	const hits = await json<BrainHit[]>([
+		"brain",
+		"search",
+		"platypus",
+		"--brain",
+		"two",
+	]);
+	expect(hits.map((h) => h.rel_path)).toEqual(["shared/new.md"]);
+
+	expect((await run(["brain", "sync"])).code).toBe(2);
+	expect((await run(["brain", "sync", "one", "--all"])).code).toBe(2);
+});
+
+test("a sync conflict stops with exit 1, lists the files and leaves the rebase", async () => {
+	const { dir, remote, run, json, git } = setup();
+	const one = join(dir, "one");
+	const two = join(dir, "two");
+	await json(["brain", "clone", "one", "--remote", remote, "--path", one]);
+	await json(["brain", "clone", "two", "--remote", remote, "--path", two]);
+	for (const [clone, text] of [
+		[one, "from one\n"],
+		[two, "from two\n"],
+	] as const) {
+		write(join(clone, "shared/a.md"), text);
+		git(clone, "commit", "-am", "edit");
+	}
+	expect((await run(["brain", "sync", "one"])).code).toBe(0);
+
+	const res = await run(["brain", "sync", "two"]);
+	expect(res.code).toBe(1);
+	expect(res.stderr).toMatch(/rebase conflict in .*two/);
+	expect(res.stderr).toMatch(/^ {2}shared\/a\.md$/m);
+	expect(existsSync(join(two, ".git/rebase-merge"))).toBe(true);
+	expect(git(dir, "--git-dir", remote, "log", "--format=%s", "main")).toBe(
+		"edit\nseed\n",
+	);
+});

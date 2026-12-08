@@ -12,7 +12,13 @@ import { registerServer } from "./commands/server.js";
 import { registerTicket } from "./commands/ticket/index.js";
 import type { Ctx } from "./context.js";
 import { describe, describeTarget } from "./describe.js";
-import { EXIT, ServerError, UnreachableError, UsageError } from "./errors.js";
+import {
+	EXIT,
+	FailedError,
+	ServerError,
+	UnreachableError,
+	UsageError,
+} from "./errors.js";
 import { nonEmpty } from "./options.js";
 import { exitQuietlyOnEpipe, OUTPUT_FORMATS, outputFormat } from "./output.js";
 
@@ -50,7 +56,13 @@ function buildProgram(ctx: Ctx): Command {
 /** Positional arguments may not be empty strings unless they declare their own parser. */
 function requireNonEmptyArgs(cmd: Command): void {
 	for (const arg of cmd.registeredArguments) {
-		if (!arg.parseArg) arg.argParser(nonEmpty);
+		if (arg.parseArg) continue;
+		if (arg.variadic) {
+			arg.argParser((value: string, previous: string[] | undefined) => [
+				...(previous ?? []),
+				nonEmpty(value),
+			]);
+		} else arg.argParser(nonEmpty);
 	}
 	for (const sub of cmd.commands) requireNonEmptyArgs(sub);
 }
@@ -115,6 +127,7 @@ function report(err: unknown): number {
 	process.stderr.write(
 		`error: ${err instanceof Error ? err.message : String(err)}\n`,
 	);
+	if (err instanceof FailedError) return EXIT.server;
 	// Anything not from the server or the socket is a local usage/setup problem.
 	return err instanceof UnreachableError ? EXIT.unreachable : EXIT.usage;
 }

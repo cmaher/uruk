@@ -6,6 +6,8 @@ import {
 	createBrainRequest,
 	reindexBrainsRequest,
 	reindexBrainsResponse,
+	resolveBrainQuery,
+	resolveBrainResponse,
 	searchBrainsQuery,
 	updateBrainRequest,
 } from "./brains.js";
@@ -151,6 +153,13 @@ export const routes = {
 		method: "DELETE",
 		path: "/brains/:name",
 		response: brainSchema,
+	},
+	/** Not under `/brains/` so it never collides with a brain named `resolve`. */
+	resolveBrain: {
+		method: "GET",
+		path: "/brain-resolve",
+		query: resolveBrainQuery,
+		response: resolveBrainResponse,
 	},
 	/** Under `/brain-docs` so they never collide with a brain named like the action. */
 	reindexBrains: {
