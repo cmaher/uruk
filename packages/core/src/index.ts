@@ -1,5 +1,8 @@
+export { ActivityManager, type AddActivity } from "./activities.js";
 export { type Db, openDatabase } from "./db.js";
 export { ERROR_CODES, type ErrorCode, UrukError } from "./errors.js";
+export { GraphManager } from "./graph.js";
+export { MetaManager } from "./meta.js";
 export { MIGRATIONS_DIR, migrate } from "./migrate.js";
 export {
 	DEFAULT_PRIORITY,
@@ -22,6 +25,7 @@ export {
 	type ResolvedCwd,
 	type UpdateProject,
 } from "./projects.js";
+export { ReadyManager } from "./ready.js";
 export { type CreateRepo, type Repo, RepoManager } from "./repos.js";
 export { testDb } from "./testing.js";
 export { TicketManager } from "./tickets/manager.js";
