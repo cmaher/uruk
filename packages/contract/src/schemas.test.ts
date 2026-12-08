@@ -196,6 +196,9 @@ describe("request schemas", () => {
 		expect(
 			rankRequest.safeParse({ before: "gs-1", after: "gs-2" }).success,
 		).toBe(false);
+		expect(rankRequest.safeParse({}).error?.issues[0]?.message).toBe(
+			"exactly one of before/after is required",
+		);
 	});
 
 	test("list tickets query parses lists and booleans", () => {
@@ -203,9 +206,17 @@ describe("request schemas", () => {
 			listTicketsQuery.parse({ project: "gs,ur", status: "open", all: "true" }),
 		).toEqual({
 			project: ["gs", "ur"],
-			status: "open",
+			status: ["open"],
 			all: true,
 		});
+		expect(listTicketsQuery.parse({ status: "open,closed" }).status).toEqual([
+			"open",
+			"closed",
+		]);
+		expect(listTicketsQuery.safeParse({ status: "open,nope" }).success).toBe(
+			false,
+		);
+		expect(listTicketsQuery.safeParse({ bogus: "1" }).success).toBe(false);
 		expect(listTicketsQuery.safeParse({ all: "yes" }).success).toBe(false);
 	});
 });
@@ -246,6 +257,7 @@ describe("routes", () => {
 			"DELETE /tickets/:ref/meta/:key",
 			"GET /features",
 			"GET /features/:ref",
+			"GET /health",
 			"GET /projects",
 			"GET /projects/:key",
 			"GET /projects/:key/repos",

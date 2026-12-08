@@ -7,11 +7,57 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-test("GET /health", async () => {
+test("health is a contract route", async () => {
+	const t = testApp();
+	expect(await t.ok(routes.health)).toEqual({ status: "ok" });
+});
+
+test("in tests, a response with keys the contract lacks is a failure", async () => {
+	const t = testApp();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	vi.spyOn(t.m.projects, "list").mockReturnValue([
+		{
+			key: "gs",
+			name: "gs",
+			root_dir: null,
+			created_at: null,
+			updated_at: null,
+			secret_id: 7,
+		} as never,
+	]);
+	expect(await t.fail(routes.listProjects)).toMatchObject({
+		status: 500,
+		code: "internal",
+	});
+});
+
+test("unknown query parameters are rejected by name", async () => {
+	const t = testApp();
+	const err = await t.fail(routes.listTickets, {}, { query: { bogus: "1" } });
+	expect(err).toMatchObject({ status: 400, code: "invalid_argument" });
+	expect(err.message).toContain("bogus");
+});
+
+test("a repeated query parameter asks for a comma-separated list", async () => {
 	const { app } = testApp();
-	const res = await app.request("/health");
-	expect(res.status).toBe(200);
-	expect(await res.json()).toEqual({ data: { status: "ok" } });
+	const res = await app.request("/tickets?status=open&status=closed");
+	expect(res.status).toBe(400);
+	expect(await res.json()).toEqual({
+		error: {
+			code: "invalid_argument",
+			message:
+				"query parameter status given more than once; use a comma-separated list",
+		},
+	});
+});
+
+test("an invalid rank body says exactly one of before/after is required", async () => {
+	const t = testApp();
+	for (const body of [{}, { before: "gs-1", after: "gs-2" }]) {
+		const err = await t.fail(routes.rankTicket, { ref: "gs-1" }, { body });
+		expect(err).toMatchObject({ status: 400, code: "invalid_argument" });
+		expect(err.message).toContain("exactly one of before/after is required");
+	}
 });
 
 test("unknown route is a not_found envelope", async () => {

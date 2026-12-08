@@ -76,21 +76,24 @@ export function planRow(db: Db, scope: PlanScope, id: number): PlanRow {
 	return row;
 }
 
-/** Rows by rank, optionally only one parent's children and one status. */
+/** Rows by rank, optionally only one parent's children and only some statuses (empty or absent: all). */
 export function listPlanRows(
 	db: Db,
 	scope: PlanScope,
 	parent: number | null,
-	status: PlanStatus | undefined,
+	statuses: readonly PlanStatus[] | undefined,
 ): PlanRow[] {
-	const wanted = status === undefined ? null : parsePlanStatus(status);
+	const wanted = (statuses ?? []).map(parsePlanStatus);
+	const statusSql = wanted.length
+		? `status IN (${wanted.map(() => "?").join(", ")})`
+		: "1";
 	return db
 		.prepare(
 			`SELECT *, ${scope.parentColumn} AS parent FROM ${scope.table}
-			 WHERE (? IS NULL OR ${scope.parentColumn} = ?) AND (? IS NULL OR status = ?)
+			 WHERE (? IS NULL OR ${scope.parentColumn} = ?) AND ${statusSql}
 			 ORDER BY rank, id`,
 		)
-		.all(parent, parent, wanted, wanted) as PlanRow[];
+		.all(parent, parent, ...wanted) as PlanRow[];
 }
 
 /** Inserts with the next global seq, ranked after its siblings. Returns the internal id. */

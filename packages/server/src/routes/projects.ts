@@ -1,28 +1,23 @@
 import { routes } from "@uruk/contract";
 import { UrukError } from "@uruk/core";
-import type { Hono } from "hono";
 import type { Managers } from "../app.js";
-import { mount } from "../mount.js";
+import type { Mount } from "../mount.js";
 
-export function projectRoutes(app: Hono, m: Managers): void {
-	mount(app, routes.listProjects, () => m.projects.list());
-	mount(app, routes.createProject, ({ body }) => m.projects.add(body));
-	mount(app, routes.getProject, ({ params }) => m.projects.get(params.key));
-	mount(app, routes.updateProject, ({ params, body }) =>
+export function projectRoutes(mount: Mount, m: Managers): void {
+	mount(routes.listProjects, () => m.projects.list());
+	mount(routes.createProject, ({ body }) => m.projects.add(body));
+	mount(routes.getProject, ({ params }) => m.projects.get(params.key));
+	mount(routes.updateProject, ({ params, body }) =>
 		m.projects.update(params.key, body),
 	);
-	mount(app, routes.renameProject, ({ params, body }) =>
+	mount(routes.renameProject, ({ params, body }) =>
 		m.projects.rename(params.key, body.new_key),
 	);
-	mount(app, routes.resolveCwd, ({ query }) =>
-		m.projects.resolveCwd(query.cwd),
-	);
+	mount(routes.resolveCwd, ({ query }) => m.projects.resolveCwd(query.cwd));
 
-	mount(app, routes.listRepos, ({ params }) => m.repos.list(params.key));
-	mount(app, routes.createRepo, ({ params, body }) =>
-		m.repos.add(params.key, body),
-	);
-	mount(app, routes.deleteRepo, ({ params }) => {
+	mount(routes.listRepos, ({ params }) => m.repos.list(params.key));
+	mount(routes.createRepo, ({ params, body }) => m.repos.add(params.key, body));
+	mount(routes.deleteRepo, ({ params }) => {
 		const repo = m.repos.list(params.key).find((r) => r.name === params.name);
 		if (!repo) {
 			throw new UrukError(

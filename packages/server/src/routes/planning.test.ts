@@ -47,6 +47,13 @@ test("features: create, get, list, update and rank", async () => {
 	).toHaveLength(1);
 	expect(
 		await t.ok(
+			routes.listFeatures,
+			{},
+			{ query: { status: "planned,backlog" } },
+		),
+	).toHaveLength(2);
+	expect(
+		await t.ok(
 			routes.updateFeature,
 			{ ref: "F-1" },
 			{
@@ -109,6 +116,13 @@ test("roadmaps: create, get, list, update and rank", async () => {
 			(r) => r.id,
 		),
 	).toEqual(["R-2", "R-3"]);
+	expect(
+		await t.ok(
+			routes.listRoadmaps,
+			{},
+			{ query: { status: "backlog,canceled" } },
+		),
+	).toHaveLength(3);
 	expect(
 		await t.ok(
 			routes.updateRoadmap,

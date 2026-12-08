@@ -120,9 +120,15 @@ describe("FeatureManager", () => {
 			"F-1",
 			"F-2",
 		]);
-		expect(features.list({ status: "planned" }).map((f) => f.id)).toEqual([
+		expect(features.list({ statuses: ["planned"] }).map((f) => f.id)).toEqual([
 			"F-2",
 		]);
+		expect(
+			features
+				.list({ statuses: ["planned", "backlog"] })
+				.map((f) => f.id)
+				.sort(),
+		).toEqual(["F-1", "F-2", "F-3"]);
 		expect(code(() => features.list({ roadmap: "R-5" }))).toBe("not_found");
 	});
 

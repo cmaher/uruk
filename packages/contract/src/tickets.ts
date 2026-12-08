@@ -54,7 +54,11 @@ export type Activity = z.infer<typeof activitySchema>;
 
 export const ticketEdgeSchema = z.object({
 	kind: edgeKindSchema,
-	/** `outgoing`: this ticket is the source (it blocks / links to `other`). */
+	/**
+	 * For `blocks`, `outgoing` means this ticket blocks `other` and `incoming`
+	 * that `other` blocks it. `relates_to` links are symmetric, so their
+	 * direction only records which side created the link and carries no meaning.
+	 */
 	direction: z.enum(["outgoing", "incoming"]),
 	other: z.string(),
 });
@@ -95,15 +99,18 @@ export const updateTicketRequest = z.strictObject({
 });
 export type UpdateTicketRequest = z.infer<typeof updateTicketRequest>;
 
-export const listTicketsQuery = z.object({
+/** Query objects are strict: an unknown parameter is an error. */
+export const listTicketsQuery = z.strictObject({
+	/** Comma-separated project keys. */
 	project: queryList.optional(),
-	status: ticketStatusSchema.optional(),
+	/** Comma-separated statuses; default `open` (every status with `all`). */
+	status: queryList.pipe(z.array(ticketStatusSchema)).optional(),
 	type: ticketTypeInput.optional(),
 	feature: planRef.optional(),
 	parent: ticketRef.optional(),
 	/** Root of a subtree: the ticket and all its descendants. */
 	tree: ticketRef.optional(),
-	/** Include closed tickets and every project. */
+	/** Include child tickets and every status. */
 	all: queryBoolean.optional(),
 });
 export type ListTicketsQuery = z.infer<typeof listTicketsQuery>;
@@ -120,10 +127,13 @@ export const moveTicketResponse = z.object({
 export type MoveTicketResponse = z.infer<typeof moveTicketResponse>;
 
 /** Place an item directly before or after a sibling; exactly one of the two. */
-export const rankRequest = z.union([
-	z.strictObject({ before: z.string().min(1) }),
-	z.strictObject({ after: z.string().min(1) }),
-]);
+export const rankRequest = z.union(
+	[
+		z.strictObject({ before: z.string().min(1) }),
+		z.strictObject({ after: z.string().min(1) }),
+	],
+	{ error: "exactly one of before/after is required" },
+);
 export type RankRequest = z.infer<typeof rankRequest>;
 
 export const setMetaRequest = z.strictObject({ value: z.string() });
@@ -136,10 +146,16 @@ export const addActivityRequest = z.strictObject({
 });
 export type AddActivityRequest = z.infer<typeof addActivityRequest>;
 
-export const listActivitiesQuery = z.object({
+export const listActivitiesQuery = z.strictObject({
 	author: z.string().min(1).optional(),
 });
 export type ListActivitiesQuery = z.infer<typeof listActivitiesQuery>;
 
-export const ticketListResponse = z.array(ticketSchema);
+/** A list entry; `depth` (0 = the root) is present only for tree listings. */
+export const ticketListItemSchema = ticketSchema.extend({
+	depth: z.number().int().min(0).optional(),
+});
+export type TicketListItem = z.infer<typeof ticketListItemSchema>;
+
+export const ticketListResponse = z.array(ticketListItemSchema);
 export const activityListResponse = z.array(activitySchema);

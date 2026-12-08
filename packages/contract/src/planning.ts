@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { timestamp } from "./envelope.js";
+import { queryList, timestamp } from "./envelope.js";
 import { planRef, TICKET_STATUSES } from "./tickets.js";
 
 /** Mirror of core's `PLAN_STATUSES` (feature and roadmap status). */
@@ -64,9 +64,10 @@ export const updateFeatureRequest = z.strictObject({
 	roadmap: planRef.nullable().optional(),
 });
 export type UpdateFeatureRequest = z.infer<typeof updateFeatureRequest>;
-export const listFeaturesQuery = z.object({
+export const listFeaturesQuery = z.strictObject({
 	roadmap: planRef.optional(),
-	status: planStatusSchema.optional(),
+	/** Comma-separated statuses; absent means every status. */
+	status: queryList.pipe(z.array(planStatusSchema)).optional(),
 });
 export type ListFeaturesQuery = z.infer<typeof listFeaturesQuery>;
 
@@ -80,9 +81,10 @@ export const updateRoadmapRequest = z.strictObject({
 	parent: planRef.nullable().optional(),
 });
 export type UpdateRoadmapRequest = z.infer<typeof updateRoadmapRequest>;
-export const listRoadmapsQuery = z.object({
+export const listRoadmapsQuery = z.strictObject({
 	parent: planRef.optional(),
-	status: planStatusSchema.optional(),
+	/** Comma-separated statuses; absent means every status. */
+	status: queryList.pipe(z.array(planStatusSchema)).optional(),
 });
 export type ListRoadmapsQuery = z.infer<typeof listRoadmapsQuery>;
 

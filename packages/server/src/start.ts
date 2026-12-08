@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import { connect } from "node:net";
 import { dirname } from "node:path";
@@ -6,6 +6,10 @@ import { createAdaptorServer } from "@hono/node-server";
 import { type Db, migrate, openDatabase } from "@uruk/core";
 import { createApp, createManagers } from "./app.js";
 import { loadConfig, type ServerConfig } from "./config.js";
+import { acquireDbLock, releaseDbLock } from "./lock.js";
+
+/** macOS `sun_path` holds 104 bytes including the terminating NUL. */
+const MAX_SOCKET_PATH_BYTES = 103;
 
 export interface RunningServer {
 	socketPath: string;
@@ -19,38 +23,73 @@ export interface StartOptions {
 }
 
 /**
- * Opens and migrates the DB and serves the app on the Unix socket (mode 0600).
- * Refuses to start when a live server answers on the socket; a stale socket
- * left by a crash is replaced.
+ * Takes the DB's single-writer lock, opens and migrates the DB (files 0600)
+ * and serves the app on the Unix socket (mode 0600). Refuses to start when
+ * another live server holds the DB lock or answers on the socket; a stale
+ * lock or socket left by a crash is replaced.
  */
 export async function startServer(
 	config: ServerConfig = loadConfig(),
 	options: StartOptions = {},
 ): Promise<RunningServer> {
+	const { socketPath, dbPath } = config;
+	const socketBytes = Buffer.byteLength(socketPath);
+	if (socketBytes > MAX_SOCKET_PATH_BYTES) {
+		throw new Error(
+			`socket path is ${socketBytes} bytes; Unix sockets allow at most ${MAX_SOCKET_PATH_BYTES}: ${socketPath}`,
+		);
+	}
 	mkdirSync(config.home, { recursive: true, mode: 0o700 });
-	mkdirSync(dirname(config.socketPath), { recursive: true, mode: 0o700 });
-	mkdirSync(dirname(config.dbPath), { recursive: true, mode: 0o700 });
-	await clearStaleSocket(config.socketPath);
+	// uruk's own directory: tighten it even when it already existed.
+	chmodSync(config.home, 0o700);
+	mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
+	mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
 
-	const db = openDatabase(config.dbPath);
-	let server: Server;
+	const lockPath = acquireDbLock(dbPath);
+	let db: Db | undefined;
+	try {
+		await clearStaleSocket(socketPath);
+		db = withUmask(() => openPrivateDatabase(dbPath));
+		const app = createApp(createManagers(db));
+		const server = createAdaptorServer({ fetch: app.fetch }) as Server;
+		await listen(server, socketPath);
+		return running(server, db, lockPath, socketPath, options);
+	} catch (err) {
+		db?.close();
+		releaseDbLock(lockPath);
+		throw err;
+	}
+}
+
+/** Runs `fn` with umask 077 so files it creates are private to this user. */
+function withUmask<T>(fn: () => T, mask = 0o077): T {
+	const previous = process.umask(mask);
+	try {
+		return fn();
+	} finally {
+		process.umask(previous);
+	}
+}
+
+/** Opens and migrates the DB; an existing DB file is made 0600 first so its -wal/-shm inherit that. */
+function openPrivateDatabase(dbPath: string): Db {
+	if (existsSync(dbPath)) chmodSync(dbPath, 0o600);
+	const db = openDatabase(dbPath);
 	try {
 		migrate(db);
-		const app = createApp(createManagers(db));
-		server = createAdaptorServer({ fetch: app.fetch }) as Server;
-		await listen(server, config.socketPath);
 	} catch (err) {
 		db.close();
 		throw err;
 	}
-	return running(server, db, config.socketPath, options.handleSignals ?? true);
+	return db;
 }
 
 function running(
 	server: Server,
 	db: Db,
+	lockPath: string,
 	socketPath: string,
-	handleSignals: boolean,
+	options: StartOptions,
 ): RunningServer {
 	let closing: Promise<void> | undefined;
 	const onSignal = () => {
@@ -66,6 +105,7 @@ function running(
 			server.close((err) => {
 				db.close();
 				rmSync(socketPath, { force: true });
+				releaseDbLock(lockPath);
 				if (err) reject(err);
 				else resolve();
 			});
@@ -73,28 +113,34 @@ function running(
 		});
 		return closing;
 	};
-	if (handleSignals) {
+	if (options.handleSignals ?? true) {
 		process.on("SIGINT", onSignal);
 		process.on("SIGTERM", onSignal);
 	}
 	return { socketPath, close };
 }
 
-/** Listens with umask 0177 so the socket is never briefly open to others, then chmods 0600. */
-function listen(server: Server, socketPath: string): Promise<void> {
+/**
+ * Listens with umask 0177 so the socket is never briefly open to others, then
+ * chmods 0600. EADDRINUSE (another server bound first) is reported as such.
+ */
+export function listen(server: Server, socketPath: string): Promise<void> {
 	return new Promise((resolve, reject) => {
-		const onError = (err: Error) => reject(err);
+		const onError = (err: NodeJS.ErrnoException) => {
+			reject(
+				err.code === "EADDRINUSE"
+					? new Error(`uruk-server is already running at ${socketPath}`)
+					: err,
+			);
+		};
 		server.once("error", onError);
-		const previous = process.umask(0o177);
-		try {
+		withUmask(() => {
 			server.listen(socketPath, () => {
 				server.off("error", onError);
 				chmodSync(socketPath, 0o600);
 				resolve();
 			});
-		} finally {
-			process.umask(previous);
-		}
+		}, 0o177);
 	});
 }
 

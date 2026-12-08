@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { isAbsolute, normalize, resolve, sep } from "node:path";
 import { UrukError } from "./errors.js";
 
@@ -10,6 +11,20 @@ export function absolutePath(value: string, what: string): string {
 		);
 	}
 	return resolve(value);
+}
+
+/**
+ * An absolute path with symlinks resolved when it exists (so `/tmp/x` and
+ * `/private/tmp/x` compare equal), else normalised as given.
+ */
+export function canonicalPath(value: string, what: string): string {
+	const path = absolutePath(value, what);
+	try {
+		return realpathSync(path);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return path;
+		throw err;
+	}
 }
 
 /** A normalised path relative to some root that does not escape it. */

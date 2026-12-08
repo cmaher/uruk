@@ -98,9 +98,15 @@ describe("RoadmapManager", () => {
 			"b",
 			"a",
 		]);
-		expect(roadmaps.list({ status: "planned" }).map((r) => r.id)).toEqual([
+		expect(roadmaps.list({ statuses: ["planned"] }).map((r) => r.id)).toEqual([
 			"R-3",
 		]);
+		expect(
+			roadmaps
+				.list({ statuses: ["planned", "backlog"] })
+				.map((r) => r.id)
+				.sort(),
+		).toEqual(["R-1", "R-2", "R-3"]);
 		expect(roadmaps.list()).toHaveLength(3);
 		expect(code(() => roadmaps.rank("R-2", { after: "R-1" }))).toBe(
 			"invalid_argument",

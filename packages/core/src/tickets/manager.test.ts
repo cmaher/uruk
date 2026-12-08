@@ -372,6 +372,7 @@ describe("TicketManager.list", () => {
 			"a",
 			"c",
 		]);
+		expect(code(() => tickets.list({ feature: "F-9" }))).toBe("not_found");
 	});
 
 	test("tree lists the subtree depth-first with depth and rollups", () => {

@@ -17,8 +17,9 @@ const configFile = z.strictObject({
 });
 
 /**
- * Reads `$URUK_HOME/config.toml` (optional). Both keys are optional; relative
- * paths resolve against the home directory.
+ * Reads `$URUK_HOME/config.toml` (optional). Both keys are optional; `~/`
+ * expands to the user's home and other relative paths resolve against
+ * `$URUK_HOME`.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const home = resolve(env.URUK_HOME || join(homedir(), ".uruk"));
@@ -26,9 +27,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const file = existsSync(path) ? parseConfig(path) : {};
 	return {
 		home,
-		socketPath: resolve(home, file.socket_path ?? "server.sock"),
-		dbPath: resolve(home, file.db_path ?? "uruk.db"),
+		socketPath: configPath(home, file.socket_path ?? "server.sock"),
+		dbPath: configPath(home, file.db_path ?? "uruk.db"),
 	};
+}
+
+/** `~/…` is under the user's home directory; other relative paths are under `home`. */
+function configPath(home: string, value: string): string {
+	if (value === "~" || value.startsWith("~/")) {
+		return join(homedir(), value.slice(1));
+	}
+	return resolve(home, value);
 }
 
 function parseConfig(path: string): z.infer<typeof configFile> {

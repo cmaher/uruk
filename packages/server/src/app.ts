@@ -1,3 +1,4 @@
+import { routes } from "@uruk/contract";
 import {
 	ActivityManager,
 	type Db,
@@ -12,6 +13,7 @@ import {
 } from "@uruk/core";
 import { Hono } from "hono";
 import { handleError, handleNotFound } from "./errors.js";
+import { type MountOptions, mounter } from "./mount.js";
 import { planningRoutes } from "./routes/planning.js";
 import { projectRoutes } from "./routes/projects.js";
 import { ticketGraphRoutes } from "./routes/ticket-graph.js";
@@ -48,14 +50,18 @@ export function createManagers(db: Db): Managers {
 	};
 }
 
-export function createApp(managers: Managers): Hono {
+export function createApp(
+	managers: Managers,
+	options: MountOptions = {},
+): Hono {
 	const app = new Hono();
 	app.onError(handleError);
 	app.notFound(handleNotFound);
-	app.get("/health", (c) => c.json({ data: { status: "ok" } }));
-	projectRoutes(app, managers);
-	ticketRoutes(app, managers);
-	ticketGraphRoutes(app, managers);
-	planningRoutes(app, managers);
+	const mount = mounter(app, options);
+	mount(routes.health, () => ({ status: "ok" as const }));
+	projectRoutes(mount, managers);
+	ticketRoutes(mount, managers);
+	ticketGraphRoutes(mount, managers);
+	planningRoutes(mount, managers);
 	return app;
 }

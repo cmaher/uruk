@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
-import { absolutePath, isWithin, now } from "./paths.js";
+import { canonicalPath, isWithin, now } from "./paths.js";
 import type { Repo, RepoRow } from "./repos.js";
 import { insertAlias } from "./tickets/queries.js";
 
@@ -45,7 +45,7 @@ export class ProjectManager {
 	add(input: CreateProject): Project {
 		const key = validKey(input.key);
 		const rootDir = input.root_dir
-			? absolutePath(input.root_dir, "root_dir")
+			? canonicalPath(input.root_dir, "root_dir")
 			: null;
 		if (this.find(key)) {
 			throw new UrukError("conflict", `project ${key} already exists`);
@@ -105,7 +105,7 @@ export class ProjectManager {
 			rootDir =
 				input.root_dir === null
 					? null
-					: absolutePath(input.root_dir, "root_dir");
+					: canonicalPath(input.root_dir, "root_dir");
 			this.assertRootFree(rootDir, project.id);
 		}
 		this.db
@@ -147,7 +147,7 @@ export class ProjectManager {
 	 * repo whose directory most deeply contains `cwd`; null when none matches.
 	 */
 	resolveCwd(cwd: string): ResolvedCwd | null {
-		const path = absolutePath(cwd, "cwd");
+		const path = canonicalPath(cwd, "cwd");
 		const roots = this.db
 			.prepare("SELECT * FROM project WHERE root_dir IS NOT NULL")
 			.all() as ProjectRow[];

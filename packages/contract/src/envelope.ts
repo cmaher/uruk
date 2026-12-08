@@ -26,5 +26,8 @@ export const queryList = z
 	.string()
 	.transform((v) => v.split(",").filter((item) => item !== ""));
 
+/** `GET /health` data. */
+export const healthResponse = z.object({ status: z.literal("ok") });
+
 /** RFC 3339 UTC timestamp string; only the `Z` suffix is accepted. */
 export const timestamp = z.iso.datetime();

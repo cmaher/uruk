@@ -24,7 +24,7 @@ export interface TestApp {
 /** A fresh app over an in-memory DB, for `app.request()` tests. */
 export function testApp(): TestApp {
 	const m = createManagers(testDb());
-	const app = createApp(m);
+	const app = createApp(m, { checkResponses: true });
 	const send = (
 		route: Route,
 		params: Record<string, string> = {},

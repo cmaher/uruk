@@ -1,18 +1,22 @@
+import { spawnSync } from "node:child_process";
 import {
+	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { request } from "node:http";
+import { createServer as createHttpServer, request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { loadConfig, type ServerConfig } from "./config.js";
-import { type RunningServer, startServer } from "./start.js";
+import { listen, type RunningServer, startServer } from "./start.js";
 
 let home: string;
 let config: ServerConfig;
@@ -59,9 +63,10 @@ test("serves /health over a 0600 socket in a 0700 home", async () => {
 	expect(await get(server.socketPath, "/projects")).toEqual({ data: [] });
 });
 
-test("refuses to start while a live server answers", async () => {
+test("refuses to start while a live server answers on the socket", async () => {
 	await start();
-	await expect(startServer(config, { handleSignals: false })).rejects.toThrow(
+	const otherDb = { ...config, dbPath: join(home, "other.db") };
+	await expect(startServer(otherDb, { handleSignals: false })).rejects.toThrow(
 		`uruk-server is already running at ${config.socketPath}`,
 	);
 });
@@ -81,6 +86,66 @@ test("replaces a stale socket", async () => {
 	expect(await get(server.socketPath, "/health")).toEqual({
 		data: { status: "ok" },
 	});
+});
+
+test("tightens a pre-existing 0755 home and creates the DB files 0600", async () => {
+	mkdirSync(home, { mode: 0o755 });
+	chmodSync(home, 0o755);
+	await start();
+	expect(statSync(home).mode & 0o777).toBe(0o700);
+	for (const suffix of ["", "-wal", "-shm"]) {
+		expect(statSync(config.dbPath + suffix).mode & 0o777).toBe(0o600);
+	}
+});
+
+test("a second server for the same DB is refused even without the socket", async () => {
+	await start();
+	rmSync(config.socketPath);
+	await expect(startServer(config, { handleSignals: false })).rejects.toThrow(
+		`uruk-server already running (pid ${process.pid}) for ${config.dbPath}`,
+	);
+});
+
+test("a second home pointing at the same db_path is refused", async () => {
+	await start();
+	const other = join(home, "..", "other");
+	await expect(
+		startServer(
+			{ home: other, socketPath: join(other, "s.sock"), dbPath: config.dbPath },
+			{ handleSignals: false },
+		),
+	).rejects.toThrow(`already running (pid ${process.pid})`);
+});
+
+test("a stale lock left by a dead pid is taken over and released on close", async () => {
+	const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+	mkdirSync(home);
+	writeFileSync(`${config.dbPath}.lock`, `${dead}\n`);
+	const server = await start();
+	expect(readFileSync(`${config.dbPath}.lock`, "utf8")).toBe(
+		`${process.pid}\n`,
+	);
+	expect(await get(server.socketPath, "/health")).toEqual({
+		data: { status: "ok" },
+	});
+	await started.pop()?.close();
+	expect(existsSync(`${config.dbPath}.lock`)).toBe(false);
+});
+
+test("a socket path over 103 bytes is rejected before listening", async () => {
+	const socketPath = join(home, "x".repeat(110));
+	await expect(
+		startServer({ ...config, socketPath }, { handleSignals: false }),
+	).rejects.toThrow(/socket path is \d+ bytes; Unix sockets allow at most 103/);
+});
+
+test("EADDRINUSE while listening reads as already running", async () => {
+	mkdirSync(home);
+	const path = join(home, "busy.sock");
+	writeFileSync(path, "");
+	await expect(listen(createHttpServer(), path)).rejects.toThrow(
+		`uruk-server is already running at ${path}`,
+	);
 });
 
 test("refuses to replace a non-socket file", async () => {

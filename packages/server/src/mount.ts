@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Route } from "@uruk/contract";
 import { UrukError } from "@uruk/core";
 import type { Context, Hono } from "hono";
@@ -24,26 +25,70 @@ export type RouteHandler<R extends Route> = (
 	input: RouteInput<R>,
 ) => z.input<R["response"]>;
 
-/**
- * Registers `handler` at the contract route's method and path. Query and body
- * are parsed with the route's schemas (failures are `invalid_argument`) and the
- * result is wrapped in the `{data}` envelope.
- */
-export function mount<R extends Route>(
-	app: Hono,
+/** Registers a handler for one contract route. */
+export type Mount = <R extends Route>(
 	route: R,
 	handler: RouteHandler<R>,
-): void {
-	app.on(route.method, route.path, async (c) => {
-		const query = route.query
-			? parse(route.query, c.req.query(), "query")
-			: undefined;
-		const body = route.body
-			? parse(route.body, await readJson(c), "body")
-			: undefined;
-		const input = { params: c.req.param(), query, body } as RouteInput<R>;
-		return c.json({ data: handler(input) });
-	});
+) => void;
+
+export interface MountOptions {
+	/**
+	 * Tests only: check every response against `route.response`, failing on
+	 * extra keys too (zod strips them), so server/contract drift fails tests.
+	 */
+	checkResponses?: boolean;
+}
+
+/**
+ * A `Mount` that registers each handler at the contract route's method and
+ * path. Query and body are parsed with the route's schemas (failures are
+ * `invalid_argument`) and the result is wrapped in the `{data}` envelope.
+ */
+export function mounter(app: Hono, options: MountOptions = {}): Mount {
+	return (route, handler) => {
+		app.on(route.method, route.path, async (c) => {
+			const query = route.query
+				? parse(route.query, singleQuery(c), "query")
+				: undefined;
+			const body = route.body
+				? parse(route.body, await readJson(c), "body")
+				: undefined;
+			const input = { params: c.req.param(), query, body };
+			const data = handler(input as Parameters<typeof handler>[0]);
+			if (options.checkResponses) checkResponse(route, data);
+			return c.json({ data });
+		});
+	};
+}
+
+/** The query as one value per key; a repeated key is an error. */
+function singleQuery(c: Context): Record<string, string> {
+	const query: Record<string, string> = {};
+	for (const [key, values] of Object.entries(c.req.queries())) {
+		if (values.length > 1) {
+			throw new UrukError(
+				"invalid_argument",
+				`query parameter ${key} given more than once; use a comma-separated list`,
+			);
+		}
+		query[key] = values[0] ?? "";
+	}
+	return query;
+}
+
+function checkResponse(route: Route, data: unknown): void {
+	const json: unknown = JSON.parse(JSON.stringify(data) ?? "null");
+	const parsed = route.response.safeParse(json);
+	if (!parsed.success) {
+		throw new Error(
+			`response for ${route.method} ${route.path} breaks the contract: ${parsed.error.message}`,
+		);
+	}
+	if (!isDeepStrictEqual(parsed.data, json)) {
+		throw new Error(
+			`response for ${route.method} ${route.path} has keys the contract does not declare`,
+		);
+	}
 }
 
 function parse(schema: z.ZodType, value: unknown, where: string): unknown {

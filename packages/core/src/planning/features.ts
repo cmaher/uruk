@@ -43,7 +43,8 @@ export interface UpdateFeature extends UpdatePlanItem {
 export interface ListFeatures {
 	/** Only features directly in this roadmap. */
 	roadmap?: string | undefined;
-	status?: Feature["status"] | undefined;
+	/** Only these statuses; empty or absent means every status. */
+	statuses?: Feature["status"][] | undefined;
 }
 
 export class FeatureManager {
@@ -77,11 +78,11 @@ export class FeatureManager {
 		return this.feature(current.id);
 	}
 
-	/** Features by rank, optionally only one roadmap's and one status. */
+	/** Features by rank, optionally only one roadmap's and only some statuses. */
 	list(query: ListFeatures = {}): Feature[] {
 		const roadmap =
 			query.roadmap === undefined ? null : this.roadmaps.resolve(query.roadmap);
-		return listPlanRows(this.db, SCOPE, roadmap, query.status).map((row) =>
+		return listPlanRows(this.db, SCOPE, roadmap, query.statuses).map((row) =>
 			this.toFeature(row),
 		);
 	}

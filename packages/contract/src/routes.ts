@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { healthResponse } from "./envelope.js";
 import { importUrRequest, importUrResponse } from "./import.js";
 import {
 	createFeatureRequest,
@@ -57,6 +58,12 @@ export interface Route {
 }
 
 export const routes = {
+	health: {
+		method: "GET",
+		path: "/health",
+		response: healthResponse,
+	},
+
 	listProjects: {
 		method: "GET",
 		path: "/projects",

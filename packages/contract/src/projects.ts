@@ -45,7 +45,7 @@ export const createRepoRequest = z.strictObject({
 });
 export type CreateRepoRequest = z.infer<typeof createRepoRequest>;
 
-export const resolveCwdQuery = z.object({ cwd: z.string().min(1) });
+export const resolveCwdQuery = z.strictObject({ cwd: z.string().min(1) });
 export type ResolveCwdQuery = z.infer<typeof resolveCwdQuery>;
 
 /** `null` when no project's root_dir contains the cwd. */

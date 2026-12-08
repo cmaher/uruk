@@ -41,6 +41,13 @@ test("config.toml overrides paths; relative ones resolve against home", () => {
 	});
 });
 
+test("~/ in config paths expands to the user's home", () => {
+	writeFileSync(join(home, "config.toml"), 'socket_path = "~/u/s.sock"\n');
+	expect(loadConfig({ URUK_HOME: home }).socketPath).toBe(
+		join(homedir(), "u", "s.sock"),
+	);
+});
+
 test("unknown keys and bad TOML are rejected", () => {
 	writeFileSync(join(home, "config.toml"), 'port = "1"\n');
 	expect(() => loadConfig({ URUK_HOME: home })).toThrow("invalid config");

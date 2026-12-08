@@ -49,7 +49,7 @@ test("create rejects an unknown project and a bad priority", async () => {
 	).toMatchObject({ status: 400, code: "invalid_argument" });
 });
 
-test("list filters by comma-separated projects, status and all", async () => {
+test("list filters by comma-separated project and status lists, and all", async () => {
 	await create("a");
 	await t.ok(routes.createTicket, {}, { body: { project: "ur", title: "b" } });
 	const closed = await create("c");
@@ -68,9 +68,31 @@ test("list filters by comma-separated projects, status and all", async () => {
 		"ur-1",
 	]);
 	expect(await ids({ project: "gs", status: "closed" })).toEqual(["gs-2"]);
+	await t.ok(
+		routes.updateTicket,
+		{ ref: "ur-1" },
+		{ body: { status: "in_progress" } },
+	);
+	expect(await ids({ status: "closed,in_progress" })).toEqual(["gs-2", "ur-1"]);
+	expect(
+		await t.fail(routes.listTickets, {}, { query: { status: "open,bogus" } }),
+	).toMatchObject({ status: 400, code: "invalid_argument" });
+	expect(
+		await t.fail(routes.listTickets, {}, { query: { feature: "F-9" } }),
+	).toMatchObject({ status: 404, code: "not_found" });
 	expect(
 		await t.fail(routes.listTickets, {}, { query: { status: "bogus" } }),
 	).toMatchObject({ status: 400, code: "invalid_argument" });
+});
+
+test("tree listing carries depth", async () => {
+	const root = await create("root");
+	await create("child", { parent: root.id });
+	const tree = await t.ok(routes.listTickets, {}, { query: { tree: root.id } });
+	expect(tree.map((x) => [x.id, x.depth])).toEqual([
+		["gs-1", 0],
+		["gs-2", 1],
+	]);
 });
 
 test("get and update, including not_found and the open-children conflict", async () => {

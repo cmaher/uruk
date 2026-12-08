@@ -1,5 +1,5 @@
 import type { Db } from "../db.js";
-import { UrukError } from "../errors.js";
+import { type ErrorCode, UrukError } from "../errors.js";
 import {
 	DEFAULT_PRIORITY,
 	normalizeTicketType,
@@ -213,7 +213,7 @@ export class TicketManager {
 		if (query.feature !== undefined) {
 			where.push({
 				sql: "t.feature_id = ?",
-				params: [this.featureId(query.feature)],
+				params: [this.featureId(query.feature, "not_found")],
 			});
 		}
 		if (query.tree !== undefined) {
@@ -259,16 +259,18 @@ export class TicketManager {
 		return this.ticket(item.id);
 	}
 
-	/** Internal ID of a feature ref (`F-3`); invalid_argument when it doesn't exist. Internal ids — never serialize. */
-	featureId(ref: string): number {
+	/**
+	 * Internal ID of a feature ref (`F-3`); `code` (default invalid_argument, for
+	 * a ref inside a request body) when it doesn't exist. Internal ids — never serialize.
+	 */
+	featureId(ref: string, code: ErrorCode = "invalid_argument"): number {
 		const match = FEATURE_REF.exec(ref);
 		const row = match
 			? (this.db
 					.prepare("SELECT id FROM feature WHERE seq = ?")
 					.get(Number(match[1])) as { id: number } | undefined)
 			: undefined;
-		if (!row)
-			throw new UrukError("invalid_argument", `feature ${ref} not found`);
+		if (!row) throw new UrukError(code, `feature ${ref} not found`);
 		return row.id;
 	}
 

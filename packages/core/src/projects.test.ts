@@ -1,3 +1,12 @@
+import {
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
@@ -123,6 +132,27 @@ describe("ProjectManager", () => {
 		expect(() => projects.rename("old", "new")).toThrow("boom");
 		expect(aliases(db)).toEqual([]);
 		expect(projects.get("old").key).toBe("old");
+	});
+
+	test("root_dir and cwd compare by real path through symlinks", () => {
+		const base = realpathSync(mkdtempSync(join(tmpdir(), "uruk-real-")));
+		try {
+			const real = join(base, "real");
+			mkdirSync(join(real, "sub"), { recursive: true });
+			const link = join(base, "link");
+			symlinkSync(real, link);
+			const { projects } = setup();
+			expect(projects.add({ key: "gs", root_dir: link }).root_dir).toBe(real);
+			expect(projects.resolveCwd(join(real, "sub"))?.project.key).toBe("gs");
+			expect(projects.resolveCwd(join(link, "sub"))?.project.key).toBe("gs");
+			expect(projects.update("gs", { root_dir: link }).root_dir).toBe(real);
+			// A path that does not exist yet is stored normalised as given.
+			expect(
+				projects.add({ key: "ur", root_dir: `${base}/nope/../gone` }).root_dir,
+			).toBe(join(base, "gone"));
+		} finally {
+			rmSync(base, { recursive: true, force: true });
+		}
 	});
 
 	test("resolveCwd picks the longest project and repo prefix", () => {

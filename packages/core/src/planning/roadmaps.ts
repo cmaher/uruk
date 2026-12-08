@@ -44,7 +44,8 @@ export interface UpdateRoadmap extends UpdatePlanItem {
 export interface ListRoadmaps {
 	/** Direct children of this roadmap; absent lists every roadmap. */
 	parent?: string | undefined;
-	status?: PlanStatus | undefined;
+	/** Only these statuses; empty or absent means every status. */
+	statuses?: PlanStatus[] | undefined;
 }
 
 /** `sub(id)`: the roadmap bound to `?` and all its descendants. */
@@ -87,12 +88,12 @@ export class RoadmapManager {
 		return this.roadmap(current.id);
 	}
 
-	/** Roadmaps by rank, optionally only one parent's children and one status. */
+	/** Roadmaps by rank, optionally only one parent's children and only some statuses. */
 	list(query: ListRoadmaps = {}): Roadmap[] {
 		const parent =
 			query.parent === undefined ? null : this.resolve(query.parent);
-		return listPlanRows(this.db, this.scope, parent, query.status).map((row) =>
-			this.toRoadmap(row),
+		return listPlanRows(this.db, this.scope, parent, query.statuses).map(
+			(row) => this.toRoadmap(row),
 		);
 	}
 
