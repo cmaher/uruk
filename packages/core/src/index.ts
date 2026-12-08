@@ -13,12 +13,27 @@ export {
 	type PlanStatus,
 	PRIORITIES,
 	type Priority,
+	parsePlanStatus,
 	parseTicketStatus,
 	TICKET_STATUSES,
 	TICKET_TYPES,
 	type TicketStatus,
 	type TicketType,
 } from "./model.js";
+export {
+	type CreateFeature,
+	type Feature,
+	FeatureManager,
+	type ListFeatures,
+	type UpdateFeature,
+} from "./planning/features.js";
+export {
+	type CreateRoadmap,
+	type ListRoadmaps,
+	type Roadmap,
+	RoadmapManager,
+	type UpdateRoadmap,
+} from "./planning/roadmaps.js";
 export {
 	type CreateProject,
 	type Project,

@@ -52,6 +52,17 @@ export const PLAN_STATUSES = [
 ] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
+/** Checks that `value` is a feature/roadmap status. */
+export function parsePlanStatus(value: string): PlanStatus {
+	if (!(PLAN_STATUSES as readonly string[]).includes(value)) {
+		throw new UrukError(
+			"invalid_argument",
+			`unknown status: ${value} (expected one of ${PLAN_STATUSES.join(", ")})`,
+		);
+	}
+	return value as PlanStatus;
+}
+
 /** 0 = critical … 4 = backlog. */
 export const PRIORITIES = [0, 1, 2, 3, 4] as const;
 export type Priority = (typeof PRIORITIES)[number];
