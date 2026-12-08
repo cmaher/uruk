@@ -26,10 +26,12 @@ export {
 	type ResolvedCwd,
 	type UpdateProject,
 } from "./projects.js";
+export type { RankTarget } from "./rank.js";
 export { ReadyManager } from "./ready.js";
 export { type CreateRepo, type Repo, RepoManager } from "./repos.js";
 export { testDb } from "./testing.js";
 export { TicketManager } from "./tickets/manager.js";
+export type { MovedTicket } from "./tickets/move.js";
 export type {
 	Activity,
 	CreateTicket,

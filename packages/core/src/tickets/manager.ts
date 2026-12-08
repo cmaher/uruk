@@ -11,7 +11,9 @@ import {
 } from "../model.js";
 import { now } from "../paths.js";
 import type { ProjectManager } from "../projects.js";
+import { type RankTarget, rankAnchor } from "../rank.js";
 import type { RepoManager } from "../repos.js";
+import { type MovedTicket, moveTickets } from "./move.js";
 import {
 	allocateSeq,
 	ancestorIds,
@@ -23,6 +25,7 @@ import {
 	selectTickets,
 	selectTree,
 } from "./queries.js";
+import { rankTicket } from "./rank.js";
 import { CLOSED } from "./rollups.js";
 import type {
 	CreateTicket,
@@ -223,6 +226,35 @@ export class TicketManager {
 			where.push({ sql: "t.parent_id IS NULL", params: [] });
 		}
 		return selectTickets(this.db, where);
+	}
+
+	/**
+	 * Moves the ticket (and by default its descendants in the same project) to
+	 * `projectKey` in one transaction; old IDs keep resolving as aliases.
+	 */
+	move(
+		ref: string,
+		projectKey: string,
+		options: { children?: boolean | undefined } = {},
+	): { moved: MovedTicket[] } {
+		const root = this.row(this.resolve(ref));
+		const target = this.projects.row(projectKey);
+		return {
+			moved: moveTickets(this.db, root, target, options.children ?? true),
+		};
+	}
+
+	/** Places the ticket directly before or after a sibling (same parent). */
+	rank(ref: string, target: RankTarget): Ticket {
+		const item = this.row(this.resolve(ref));
+		const anchor = rankAnchor(target);
+		rankTicket(
+			this.db,
+			item,
+			this.row(this.resolve(anchor.ref)),
+			anchor.before,
+		);
+		return this.ticket(item.id);
 	}
 
 	/** Internal ID of a feature ref (`F-3`); invalid_argument when it doesn't exist. Internal ids — never serialize. */
