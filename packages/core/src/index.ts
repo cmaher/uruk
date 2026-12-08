@@ -11,3 +11,18 @@ export {
 	TICKET_TYPES,
 } from "./model.js";
 export { testManagers } from "./testing.js";
+export {
+	DEFAULT_QUERY_LIMIT,
+	InvalidQueryError,
+	parseTicketQuery,
+	type QueryPage,
+	type QueryResult,
+	ticketQueryFromList,
+} from "./tickets/query.js";
+export {
+	type CreateView,
+	type UpdateView,
+	VIEW_COLUMNS,
+	type View,
+	type ViewColumn,
+} from "./views.js";

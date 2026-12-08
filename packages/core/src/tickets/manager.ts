@@ -1,3 +1,4 @@
+import type { TicketQuery } from "@uruk/contract";
 import type { Db } from "../db.js";
 import { type ErrorCode, UrukError } from "../errors.js";
 import {
@@ -30,6 +31,7 @@ import {
 	selectTickets,
 	selectTree,
 } from "./queries.js";
+import { type QueryPage, type QueryResult, queryTickets } from "./query.js";
 import { CLOSED } from "./rollups.js";
 import type {
 	CreateTicket,
@@ -232,6 +234,15 @@ export class TicketManager {
 			where.push({ sql: "t.parent_id IS NULL", params: [] });
 		}
 		return selectTickets(this.db, where);
+	}
+
+	/** One page of tickets matching a parsed query, plus the total match count. */
+	query(query: TicketQuery, page: QueryPage = {}): QueryResult {
+		return queryTickets(this.db, query, page, {
+			projectId: (key) => this.projects.row(key).id,
+			ticketId: (ref) => this.resolve(ref),
+			featureId: (ref) => this.featureId(ref, "not_found"),
+		});
 	}
 
 	/**

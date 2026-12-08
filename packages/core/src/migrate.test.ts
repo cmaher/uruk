@@ -64,7 +64,7 @@ describe("openDatabase", () => {
 describe("migrate", () => {
 	test("fresh DB gets the latest user_version and every table and index", () => {
 		const db = testDb();
-		expect(db.pragma("user_version", { simple: true })).toBe(3);
+		expect(db.pragma("user_version", { simple: true })).toBe(4);
 		expect(names(db, "table")).toEqual([
 			"activity",
 			"brain",
@@ -82,6 +82,12 @@ describe("migrate", () => {
 			"roadmap",
 			"ticket",
 			"ticket_alias",
+			"ticket_fts",
+			"ticket_fts_config",
+			"ticket_fts_data",
+			"ticket_fts_docsize",
+			"ticket_fts_idx",
+			"view",
 		]);
 		expect(names(db, "index")).toEqual([
 			"idx_edge_target_kind",
@@ -94,7 +100,7 @@ describe("migrate", () => {
 	test("re-running is a no-op", () => {
 		const db = testDb();
 		expect(migrate(db)).toBe(0);
-		expect(db.pragma("user_version", { simple: true })).toBe(3);
+		expect(db.pragma("user_version", { simple: true })).toBe(4);
 	});
 
 	test("a failing migration rolls back its changes and version bump", () => {

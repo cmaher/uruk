@@ -11,6 +11,7 @@ import { ProjectManager } from "./projects.js";
 import { ReadyManager } from "./ready.js";
 import { RepoManager } from "./repos.js";
 import { TicketManager } from "./tickets/manager.js";
+import { ViewManager } from "./views.js";
 
 export interface Managers {
 	brains: BrainManager;
@@ -25,6 +26,7 @@ export interface Managers {
 	features: FeatureManager;
 	roadmaps: RoadmapManager;
 	importer: ImportManager;
+	views: ViewManager;
 }
 
 /** The composition root: wires every manager over one DB handle. */
@@ -47,5 +49,6 @@ export function createManagers(db: Db): Managers {
 		features: new FeatureManager(db, roadmaps),
 		roadmaps,
 		importer: new ImportManager(db, projects, tickets),
+		views: new ViewManager(db),
 	};
 }
