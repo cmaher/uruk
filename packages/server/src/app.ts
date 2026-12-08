@@ -13,6 +13,8 @@ import {
 import { Hono } from "hono";
 import { handleError, handleNotFound } from "./errors.js";
 import { projectRoutes } from "./routes/projects.js";
+import { ticketGraphRoutes } from "./routes/ticket-graph.js";
+import { ticketRoutes } from "./routes/tickets.js";
 
 export interface Managers {
 	projects: ProjectManager;
@@ -51,5 +53,7 @@ export function createApp(managers: Managers): Hono {
 	app.notFound(handleNotFound);
 	app.get("/health", (c) => c.json({ data: { status: "ok" } }));
 	projectRoutes(app, managers);
+	ticketRoutes(app, managers);
+	ticketGraphRoutes(app, managers);
 	return app;
 }
