@@ -5,6 +5,7 @@
 	"type": "module",
 	"dependencies": {
 		"@uruk/contract": "workspace:*",
+		"@uruk/dream": "workspace:*",
 		"@uruk/server": "workspace:*",
 		"commander": "15.1.0",
 		"zod": "4.6.7"

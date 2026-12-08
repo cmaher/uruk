@@ -26,6 +26,9 @@ importers:
       '@uruk/contract':
         specifier: workspace:*
         version: link:../contract
+      '@uruk/dream':
+        specifier: workspace:*
+        version: link:../dream
       '@uruk/server':
         specifier: workspace:*
         version: link:../server

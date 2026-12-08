@@ -5,5 +5,9 @@
 		"outDir": "dist"
 	},
 	"include": ["src"],
-	"references": [{ "path": "../contract" }, { "path": "../server" }]
+	"references": [
+		{ "path": "../contract" },
+		{ "path": "../dream" },
+		{ "path": "../server" }
+	]
 }
