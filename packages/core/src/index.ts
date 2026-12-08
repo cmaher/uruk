@@ -24,3 +24,15 @@ export {
 } from "./projects.js";
 export { type CreateRepo, type Repo, RepoManager } from "./repos.js";
 export { testDb } from "./testing.js";
+export { TicketManager } from "./tickets/manager.js";
+export type {
+	Activity,
+	CreateTicket,
+	EdgeDirection,
+	ListTickets,
+	Ticket,
+	TicketDetail,
+	TicketEdge,
+	TicketListItem,
+	UpdateTicket,
+} from "./tickets/types.js";

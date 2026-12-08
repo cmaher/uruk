@@ -1,0 +1,312 @@
+import { generateKeyBetween } from "fractional-indexing";
+import type { Db } from "../db.js";
+import { UrukError } from "../errors.js";
+import {
+	DEFAULT_PRIORITY,
+	normalizeTicketType,
+	PRIORITIES,
+	type Priority,
+	type TicketStatus,
+} from "../model.js";
+import { now } from "../paths.js";
+import type { ProjectManager } from "../projects.js";
+import type { RepoManager } from "../repos.js";
+import {
+	allocateSeq,
+	ancestorIds,
+	type Condition,
+	lastChildRank,
+	selectActivities,
+	selectEdges,
+	selectMeta,
+	selectTickets,
+	selectTree,
+} from "./queries.js";
+import { CLOSED } from "./rollups.js";
+import type {
+	CreateTicket,
+	ListTickets,
+	Ticket,
+	TicketDetail,
+	TicketListItem,
+	TicketRow,
+	UpdateTicket,
+} from "./types.js";
+
+const OPEN: TicketStatus = "open";
+const FEATURE_REF = /^[Ff]-(\d+)$/;
+
+export class TicketManager {
+	constructor(
+		private readonly db: Db,
+		private readonly projects: ProjectManager,
+		private readonly repos: RepoManager,
+	) {}
+
+	/** Internal ID for a live external ID (`gs-42`) or a retired alias. */
+	resolve(ref: string): number {
+		const dash = ref.lastIndexOf("-");
+		const seq = ref.slice(dash + 1);
+		if (dash > 0 && /^\d+$/.test(seq)) {
+			const live = this.db
+				.prepare(
+					"SELECT t.id FROM ticket t JOIN project p ON p.id = t.project_id WHERE p.key = ? AND t.seq = ?",
+				)
+				.get(ref.slice(0, dash), Number(seq)) as { id: number } | undefined;
+			if (live) return live.id;
+		}
+		const alias = this.db
+			.prepare("SELECT ticket_id AS id FROM ticket_alias WHERE alias = ?")
+			.get(ref) as { id: number } | undefined;
+		if (!alias) throw new UrukError("not_found", `ticket ${ref} not found`);
+		return alias.id;
+	}
+
+	/** The stored row for an internal ID. */
+	row(id: number): TicketRow {
+		const row = this.db.prepare("SELECT * FROM ticket WHERE id = ?").get(id) as
+			| TicketRow
+			| undefined;
+		if (!row) throw new UrukError("not_found", `ticket #${id} not found`);
+		return row;
+	}
+
+	/** The client view of an internal ID. */
+	ticket(id: number): Ticket {
+		const [ticket] = selectTickets(this.db, [
+			{ sql: "t.id = ?", params: [id] },
+		]);
+		if (!ticket) throw new UrukError("not_found", `ticket #${id} not found`);
+		return ticket;
+	}
+
+	create(input: CreateTicket): Ticket {
+		const project = this.projects.row(input.project);
+		const title = requireTitle(input.title);
+		const type = normalizeTicketType(input.type ?? "task");
+		const priority = validPriority(input.priority ?? DEFAULT_PRIORITY);
+		const parentId = input.parent ? this.parentId(input.parent) : null;
+		const repoId = input.repo ? this.repoId(project.id, input.repo) : null;
+		const featureId = input.feature ? this.featureId(input.feature) : null;
+		const id = this.db.transaction(() => {
+			const seq = allocateSeq(this.db, project.id);
+			const rank = generateKeyBetween(lastChildRank(this.db, parentId), null);
+			const at = now();
+			const result = this.db
+				.prepare(
+					`INSERT INTO ticket (project_id, seq, repo_id, feature_id, parent_id, type, priority,
+					  rank, title, body, branch, created_at, updated_at)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				)
+				.run(
+					project.id,
+					seq,
+					repoId,
+					featureId,
+					parentId,
+					type,
+					priority,
+					rank,
+					title,
+					input.body ?? "",
+					input.branch ?? null,
+					at,
+					at,
+				);
+			return Number(result.lastInsertRowid);
+		})();
+		return this.ticket(id);
+	}
+
+	get(ref: string): TicketDetail {
+		const id = this.resolve(ref);
+		return {
+			...this.ticket(id),
+			meta: selectMeta(this.db, id),
+			edges: selectEdges(this.db, id),
+			activities: selectActivities(this.db, id),
+		};
+	}
+
+	update(ref: string, input: UpdateTicket): Ticket {
+		const current = this.row(this.resolve(ref));
+		const next: TicketRow = { ...current };
+		if (input.title !== undefined) next.title = requireTitle(input.title);
+		if (input.body !== undefined) next.body = input.body;
+		if (input.type !== undefined) next.type = normalizeTicketType(input.type);
+		if (input.priority !== undefined) {
+			next.priority = validPriority(input.priority);
+		}
+		if (input.branch !== undefined) next.branch = input.branch;
+		if (input.repo !== undefined) {
+			next.repo_id =
+				input.repo === null
+					? null
+					: this.repoId(current.project_id, input.repo);
+		}
+		if (input.feature !== undefined) {
+			next.feature_id =
+				input.feature === null ? null : this.featureId(input.feature);
+		}
+		if (input.parent !== undefined) {
+			next.parent_id =
+				input.parent === null ? null : this.parentId(input.parent, current.id);
+		}
+		if (input.status !== undefined) {
+			if (
+				input.status === CLOSED &&
+				current.status !== CLOSED &&
+				!input.force
+			) {
+				this.assertNoOpenChildren(current.id, ref);
+			}
+			next.status = input.status;
+		}
+		this.db.transaction(() => {
+			if (next.parent_id !== current.parent_id) {
+				const last = lastChildRank(this.db, next.parent_id, current.id);
+				next.rank = generateKeyBetween(last, null);
+			}
+			this.db
+				.prepare(
+					`UPDATE ticket SET title = ?, body = ?, type = ?, status = ?, priority = ?, branch = ?,
+					  repo_id = ?, feature_id = ?, parent_id = ?, rank = ?, updated_at = ? WHERE id = ?`,
+				)
+				.run(
+					next.title,
+					next.body,
+					next.type,
+					next.status,
+					next.priority,
+					next.branch,
+					next.repo_id,
+					next.feature_id,
+					next.parent_id,
+					next.rank,
+					now(),
+					current.id,
+				);
+		})();
+		return this.ticket(current.id);
+	}
+
+	list(query: ListTickets = {}): TicketListItem[] {
+		const where: Condition[] = [];
+		const projects = query.projects ?? [];
+		if (projects.length) {
+			const ids = projects.map((key) => this.projects.row(key).id);
+			where.push(inList("t.project_id", ids));
+		}
+		const statuses = query.statuses ?? (query.all ? [] : [OPEN]);
+		if (statuses.length) where.push(inList("t.status", statuses));
+		if (query.type !== undefined) {
+			where.push({
+				sql: "t.type = ?",
+				params: [normalizeTicketType(query.type)],
+			});
+		}
+		if (query.feature !== undefined) {
+			where.push({
+				sql: "t.feature_id = ?",
+				params: [this.featureId(query.feature)],
+			});
+		}
+		if (query.tree !== undefined) {
+			return selectTree(this.db, this.resolve(query.tree), where);
+		}
+		if (query.parent !== undefined) {
+			where.push({
+				sql: "t.parent_id = ?",
+				params: [this.resolve(query.parent)],
+			});
+		} else if (!query.all) {
+			where.push({ sql: "t.parent_id IS NULL", params: [] });
+		}
+		return selectTickets(this.db, where);
+	}
+
+	/** Internal ID of a feature ref (`F-3`); invalid_argument when it doesn't exist. */
+	featureId(ref: string): number {
+		const match = FEATURE_REF.exec(ref);
+		const row = match
+			? (this.db
+					.prepare("SELECT id FROM feature WHERE seq = ?")
+					.get(Number(match[1])) as { id: number } | undefined)
+			: undefined;
+		if (!row)
+			throw new UrukError("invalid_argument", `feature ${ref} not found`);
+		return row.id;
+	}
+
+	private parentId(ref: string, childId?: number): number {
+		let id: number;
+		try {
+			id = this.resolve(ref);
+		} catch (err) {
+			if (err instanceof UrukError && err.code === "not_found") {
+				throw new UrukError("invalid_parent", `parent ${ref} not found`);
+			}
+			throw err;
+		}
+		if (
+			childId !== undefined &&
+			(id === childId || ancestorIds(this.db, id).includes(childId))
+		) {
+			throw new UrukError(
+				"cycle",
+				`parent ${ref} would make the ticket its own ancestor`,
+			);
+		}
+		return id;
+	}
+
+	private repoId(projectId: number, name: string): number {
+		const repo = this.repos.find(projectId, name);
+		if (!repo) {
+			const key = this.projects.byId(projectId).key;
+			throw new UrukError(
+				"invalid_argument",
+				`repo ${name} does not belong to project ${key}`,
+			);
+		}
+		return repo.id;
+	}
+
+	private assertNoOpenChildren(id: number, ref: string): void {
+		const open = this.db
+			.prepare(
+				"SELECT count(*) AS n FROM ticket WHERE parent_id = ? AND status != ?",
+			)
+			.get(id, CLOSED) as { n: number };
+		if (open.n > 0) {
+			throw new UrukError(
+				"conflict",
+				`ticket ${ref} has ${open.n} open or in-progress children; close them or pass force`,
+			);
+		}
+	}
+}
+
+function inList(column: string, values: unknown[]): Condition {
+	return {
+		sql: `${column} IN (${values.map(() => "?").join(", ")})`,
+		params: values,
+	};
+}
+
+function requireTitle(title: string): string {
+	if (title.trim().length === 0) {
+		throw new UrukError("invalid_argument", "title must not be empty");
+	}
+	return title;
+}
+
+function validPriority(value: number): Priority {
+	if (!(PRIORITIES as readonly number[]).includes(value)) {
+		throw new UrukError(
+			"invalid_argument",
+			`priority must be one of ${PRIORITIES.join(", ")}: ${value}`,
+		);
+	}
+	return value as Priority;
+}
