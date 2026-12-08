@@ -5,14 +5,13 @@ export const CLOSED: TicketStatus = "closed";
 export const BLOCKS: EdgeKind = "blocks";
 
 /**
- * `blocked(id)`: every ticket downstream of an unclosed ticket along `blocks`
- * edges, i.e. every ticket with at least one unclosed transitive blocker.
+ * `blocked(id)`: tickets with a direct unclosed blocker. Blocking chains stop
+ * at closed tickets, so any chain of unclosed blockers ends in a direct one;
+ * closing a blocker unblocks its targets even if it was itself blocked.
  */
 export const BLOCKED_CTE = `blocked(id) AS (
 	SELECT e.target_id FROM edge e JOIN ticket b ON b.id = e.source_id
 	WHERE e.kind = '${BLOCKS}' AND b.status != '${CLOSED}'
-	UNION
-	SELECT e.target_id FROM blocked JOIN edge e ON e.source_id = blocked.id AND e.kind = '${BLOCKS}'
 )`;
 
 /** SQL for the external ID of the ticket aliased `alias`. */

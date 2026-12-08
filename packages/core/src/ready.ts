@@ -1,7 +1,7 @@
 import type { Db } from "./db.js";
 import type { TicketStatus } from "./model.js";
 import type { TicketManager } from "./tickets/manager.js";
-import { selectTickets } from "./tickets/queries.js";
+import { selectTree } from "./tickets/queries.js";
 import type { Ticket } from "./tickets/types.js";
 
 const OPEN: TicketStatus = "open";
@@ -13,20 +13,20 @@ export class ReadyManager {
 		private readonly tickets: TicketManager,
 	) {}
 
-	/** Open descendants of `parentRef` with no unclosed blocker, by priority then rank. */
+	/**
+	 * Open descendants of `parentRef` with no unclosed blocker, by priority,
+	 * then depth-first tree order (siblings by rank).
+	 */
 	ready(parentRef: string): Ticket[] {
 		const parentId = this.tickets.resolve(parentRef);
-		return selectTickets(this.db, [
-			{
-				sql: `t.id IN (WITH RECURSIVE down(id) AS (
-					SELECT id FROM ticket WHERE parent_id = ?
-					UNION
-					SELECT c.id FROM ticket c JOIN down ON c.parent_id = down.id
-				) SELECT id FROM down)`,
-				params: [parentId],
-			},
+		const tree = selectTree(this.db, parentId, [
+			{ sql: "t.id != ?", params: [parentId] },
 			{ sql: "t.status = ?", params: [OPEN] },
 			{ sql: "t.id NOT IN (SELECT id FROM blocked)", params: [] },
 		]);
+		// Array.prototype.sort is stable, so tree order survives within a priority.
+		return tree
+			.sort((a, b) => a.priority - b.priority)
+			.map(({ depth: _, ...ticket }) => ticket);
 	}
 }

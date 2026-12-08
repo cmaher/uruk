@@ -48,3 +48,12 @@ test("rejects empty author or message", () => {
 		UrukError,
 	);
 });
+
+test("rejects non-string meta values", () => {
+	const { activities, id } = setup();
+	const meta = { count: 3 } as unknown as Record<string, string>;
+	expect(() => activities.add(id, { author: "a", message: "m", meta })).toThrow(
+		/string values/,
+	);
+	expect(activities.list(id)).toEqual([]);
+});

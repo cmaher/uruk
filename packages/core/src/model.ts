@@ -31,6 +31,17 @@ export function normalizeTicketType(value: string): TicketType {
 export const TICKET_STATUSES = ["open", "in_progress", "closed"] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
+/** Checks that `value` is a ticket status. */
+export function parseTicketStatus(value: string): TicketStatus {
+	if (!(TICKET_STATUSES as readonly string[]).includes(value)) {
+		throw new UrukError(
+			"invalid_argument",
+			`unknown ticket status: ${value} (expected one of ${TICKET_STATUSES.join(", ")})`,
+		);
+	}
+	return value as TicketStatus;
+}
+
 /** Status of features and roadmaps. */
 export const PLAN_STATUSES = [
 	"backlog",

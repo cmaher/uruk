@@ -25,11 +25,23 @@ export class ActivityManager {
 				"activity author and message must not be empty",
 			);
 		}
+		const meta = input.meta ?? {};
+		if (
+			typeof meta !== "object" ||
+			meta === null ||
+			Array.isArray(meta) ||
+			Object.values(meta).some((value) => typeof value !== "string")
+		) {
+			throw new UrukError(
+				"invalid_argument",
+				"activity meta must be an object of string values",
+			);
+		}
 		const activity: Activity = {
 			timestamp: now(),
 			author: input.author,
 			message: input.message,
-			meta: input.meta ?? {},
+			meta,
 		};
 		this.db
 			.prepare(

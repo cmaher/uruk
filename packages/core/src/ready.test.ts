@@ -51,3 +51,32 @@ test("ready lists open unblocked descendants by priority then rank", () => {
 	// Ranks compare across levels: nested (first child of sub) sorts before late.
 	expect(titles()).toEqual(["urgent", "sub", "nested", "late"]);
 });
+
+test("ready orders by priority, then depth-first tree order", () => {
+	const db = testDb();
+	const projects = new ProjectManager(db);
+	const tickets = new TicketManager(
+		db,
+		projects,
+		new RepoManager(db, projects),
+	);
+	const ready = new ReadyManager(db, tickets);
+	projects.add({ key: "gs" });
+	const create = (title: string, parent: string, priority = 2) =>
+		tickets.create({ project: "gs", title, parent, priority }).id;
+	const epic = tickets.create({ project: "gs", title: "epic" }).id;
+	const x = create("x", epic);
+	create("z1", x);
+	create("y", epic);
+	create("z2", x);
+	create("z3", x);
+	create("p0", x, 0);
+	expect(ready.ready(epic).map((t) => t.title)).toEqual([
+		"p0",
+		"x",
+		"z1",
+		"z2",
+		"z3",
+		"y",
+	]);
+});

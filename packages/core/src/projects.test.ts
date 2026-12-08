@@ -95,6 +95,23 @@ describe("ProjectManager", () => {
 		expect(aliases(db)).toEqual(["a-1", "b-1"]);
 	});
 
+	test("a retired key cannot be reused while its aliases point elsewhere", () => {
+		const { db, projects } = setup();
+		projects.add({ key: "old" });
+		insertTicket(db, "old", 1);
+		projects.rename("old", "new");
+		expect(code(() => projects.add({ key: "old" }))).toBe("conflict");
+		projects.add({ key: "other" });
+		expect(code(() => projects.rename("other", "old"))).toBe("conflict");
+		// Non-numeric aliases (imported ur IDs) never collide with live IDs.
+		db.prepare(
+			"INSERT INTO ticket_alias (alias, ticket_id) VALUES ('fresh-abcde', 1)",
+		).run();
+		expect(projects.add({ key: "fresh" }).key).toBe("fresh");
+		// Renaming back to the project's own former key is fine.
+		expect(projects.rename("new", "old").key).toBe("old");
+	});
+
 	test("a failure mid-rename leaves nothing changed", () => {
 		const { db, projects } = setup();
 		projects.add({ key: "old" });

@@ -73,6 +73,7 @@ export class RepoManager {
 		})();
 	}
 
+	/** Internal ids — never serialize. */
 	find(projectId: number, name: string): RepoRow | undefined {
 		return this.db
 			.prepare("SELECT * FROM repo WHERE project_id = ? AND name = ?")

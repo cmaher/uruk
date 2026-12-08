@@ -49,6 +49,7 @@ export class ProjectManager {
 		if (this.find(key)) {
 			throw new UrukError("conflict", `project ${key} already exists`);
 		}
+		this.assertKeyNotRetired(key, null);
 		this.assertRootFree(rootDir, null);
 		const at = now();
 		this.db
@@ -70,24 +71,26 @@ export class ProjectManager {
 		return toProject(this.row(key));
 	}
 
-	/** The project's full row, for other managers. Throws not_found. */
+	/** The project's full row, for other managers. Throws not_found. Internal ids — never serialize. */
 	row(key: string): ProjectRow {
 		const row = this.find(key);
 		if (!row) throw new UrukError("not_found", `project ${key} not found`);
 		return row;
 	}
 
+	/** Like `row` but undefined when missing. Internal ids — never serialize. */
 	find(key: string): ProjectRow | undefined {
 		return this.db.prepare("SELECT * FROM project WHERE key = ?").get(key) as
 			| ProjectRow
 			| undefined;
 	}
 
+	/** Internal ids — never serialize. */
 	byId(id: number): ProjectRow {
 		const row = this.db.prepare("SELECT * FROM project WHERE id = ?").get(id) as
 			| ProjectRow
 			| undefined;
-		if (!row) throw new UrukError("not_found", `project #${id} not found`);
+		if (!row) throw new UrukError("not_found", "project not found");
 		return row;
 	}
 
@@ -123,6 +126,7 @@ export class ProjectManager {
 		if (this.find(key)) {
 			throw new UrukError("conflict", `project ${key} already exists`);
 		}
+		this.assertKeyNotRetired(key, project.id);
 		this.db.transaction(() => {
 			// An alias always means the ticket that most recently held that ID.
 			this.db
@@ -167,6 +171,29 @@ export class ProjectManager {
 				? { project: project.key, name: repo.name, path: repo.path }
 				: null,
 		};
+	}
+
+	/**
+	 * Refuses `key` while aliases `<key>-<n>` point at tickets outside project
+	 * `selfId`: live IDs win over aliases, so reusing the key would hijack them.
+	 */
+	private assertKeyNotRetired(key: string, selfId: number | null): void {
+		const prefix = `${key}-`;
+		const rows = this.db
+			.prepare(
+				`SELECT a.alias FROM ticket_alias a JOIN ticket t ON t.id = a.ticket_id
+				 WHERE substr(a.alias, 1, ?) = ? AND t.project_id IS NOT ?`,
+			)
+			.all(prefix.length, prefix, selfId) as { alias: string }[];
+		const taken = rows.filter((row) =>
+			/^\d+$/.test(row.alias.slice(prefix.length)),
+		);
+		if (taken.length > 0) {
+			throw new UrukError(
+				"conflict",
+				`project key ${key} is retired: ${taken.length} alias(es) such as ${taken[0]?.alias} still refer to other tickets`,
+			);
+		}
 	}
 
 	private assertRootFree(rootDir: string | null, selfId: number | null): void {

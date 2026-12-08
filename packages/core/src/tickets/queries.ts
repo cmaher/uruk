@@ -66,7 +66,7 @@ export function selectTree(
 	return rows.map(toTicket);
 }
 
-/** Internal IDs of `id`'s ancestors, nearest first. */
+/** Internal IDs of `id`'s ancestors, nearest first. Internal ids — never serialize. */
 export function ancestorIds(db: Db, id: number): number[] {
 	const rows = db
 		.prepare(

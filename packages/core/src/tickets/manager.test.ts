@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
+import type { TicketStatus } from "../model.js";
 import { ProjectManager } from "../projects.js";
 import { RepoManager } from "../repos.js";
 import { testDb } from "../testing.js";
@@ -289,18 +290,51 @@ describe("TicketManager.get", () => {
 		]);
 	});
 
-	test("blocked follows transitive blockers until all are closed", () => {
+	test("a closed blocker ends a blocking chain", () => {
 		const { db, tickets } = setup();
-		const [a, b, c] = ["a", "b", "c"].map(
+		const [b, a, t] = ["b", "a", "t"].map(
 			(title) => tickets.create({ project: "gs", title }).id,
+		) as [string, string, string];
+		block(db, tickets, b, a); // b blocks a
+		block(db, tickets, a, t); // a blocks t
+		expect(tickets.get(t).blocked).toBe(true);
+		tickets.update(a, { status: "closed" });
+		expect(tickets.get(a).blocked).toBe(true);
+		expect(tickets.get(t).blocked).toBe(false);
+	});
+});
+
+describe("TicketManager validation", () => {
+	test("rejects unknown statuses", () => {
+		const { tickets } = setup();
+		const t = tickets.create({ project: "gs", title: "t" });
+		const bogus = "done" as TicketStatus;
+		expect(code(() => tickets.update(t.id, { status: bogus }))).toBe(
+			"invalid_argument",
 		);
-		block(db, tickets, a as string, b as string);
-		block(db, tickets, b as string, c as string);
-		tickets.update(b as string, { status: "closed" });
-		expect(tickets.get(c as string).blocked).toBe(true);
-		tickets.update(a as string, { status: "closed" });
-		expect(tickets.get(c as string).blocked).toBe(false);
-		expect(tickets.get(a as string).blocked).toBe(false);
+		expect(code(() => tickets.list({ statuses: [bogus] }))).toBe(
+			"invalid_argument",
+		);
+		expect(tickets.get(t.id).status).toBe("open");
+	});
+
+	test("not_found messages never expose internal ids", () => {
+		const { projects, tickets } = setup();
+		expect(() => tickets.row(424242)).toThrow(UrukError);
+		expect(() => tickets.row(424242)).not.toThrow(/424242/);
+		expect(() => tickets.ticket(424242)).not.toThrow(/424242/);
+		expect(() => projects.byId(424242)).not.toThrow(/424242/);
+	});
+
+	test("a create that fails inside its transaction keeps the seq", () => {
+		const { db, tickets } = setup();
+		db.exec(
+			`CREATE TRIGGER fail_insert BEFORE INSERT ON ticket
+			 BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+		);
+		expect(() => tickets.create({ project: "gs", title: "x" })).toThrow("boom");
+		db.exec("DROP TRIGGER fail_insert");
+		expect(tickets.create({ project: "gs", title: "y" }).id).toBe("gs-1");
 	});
 });
 

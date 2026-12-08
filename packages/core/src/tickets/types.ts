@@ -21,7 +21,7 @@ export interface Ticket {
 	updated_at: string;
 	children_total: number;
 	children_closed: number;
-	/** True when any transitive blocker is not closed. */
+	/** True when a chain of unclosed blockers leads to this ticket. */
 	blocked: boolean;
 }
 

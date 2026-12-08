@@ -6,6 +6,7 @@ import {
 	normalizeTicketType,
 	PRIORITIES,
 	type Priority,
+	parseTicketStatus,
 	type TicketStatus,
 } from "../model.js";
 import { now } from "../paths.js";
@@ -43,7 +44,7 @@ export class TicketManager {
 		private readonly repos: RepoManager,
 	) {}
 
-	/** Internal ID for a live external ID (`gs-42`) or a retired alias. */
+	/** Internal ID for a live external ID (`gs-42`) or a retired alias. Internal ids — never serialize. */
 	resolve(ref: string): number {
 		const dash = ref.lastIndexOf("-");
 		const seq = ref.slice(dash + 1);
@@ -62,12 +63,12 @@ export class TicketManager {
 		return alias.id;
 	}
 
-	/** The stored row for an internal ID. */
+	/** The stored row for an internal ID. Internal ids — never serialize. */
 	row(id: number): TicketRow {
 		const row = this.db.prepare("SELECT * FROM ticket WHERE id = ?").get(id) as
 			| TicketRow
 			| undefined;
-		if (!row) throw new UrukError("not_found", `ticket #${id} not found`);
+		if (!row) throw new UrukError("not_found", "ticket not found");
 		return row;
 	}
 
@@ -76,7 +77,7 @@ export class TicketManager {
 		const [ticket] = selectTickets(this.db, [
 			{ sql: "t.id = ?", params: [id] },
 		]);
-		if (!ticket) throw new UrukError("not_found", `ticket #${id} not found`);
+		if (!ticket) throw new UrukError("not_found", "ticket not found");
 		return ticket;
 	}
 
@@ -153,14 +154,11 @@ export class TicketManager {
 				input.parent === null ? null : this.parentId(input.parent, current.id);
 		}
 		if (input.status !== undefined) {
-			if (
-				input.status === CLOSED &&
-				current.status !== CLOSED &&
-				!input.force
-			) {
+			const status = parseTicketStatus(input.status);
+			if (status === CLOSED && current.status !== CLOSED && !input.force) {
 				this.assertNoOpenChildren(current.id, ref);
 			}
-			next.status = input.status;
+			next.status = status;
 		}
 		this.db.transaction(() => {
 			if (next.parent_id !== current.parent_id) {
@@ -197,7 +195,9 @@ export class TicketManager {
 			const ids = projects.map((key) => this.projects.row(key).id);
 			where.push(inList("t.project_id", ids));
 		}
-		const statuses = query.statuses ?? (query.all ? [] : [OPEN]);
+		const statuses = (query.statuses ?? (query.all ? [] : [OPEN])).map(
+			parseTicketStatus,
+		);
 		if (statuses.length) where.push(inList("t.status", statuses));
 		if (query.type !== undefined) {
 			where.push({
@@ -225,7 +225,7 @@ export class TicketManager {
 		return selectTickets(this.db, where);
 	}
 
-	/** Internal ID of a feature ref (`F-3`); invalid_argument when it doesn't exist. */
+	/** Internal ID of a feature ref (`F-3`); invalid_argument when it doesn't exist. Internal ids — never serialize. */
 	featureId(ref: string): number {
 		const match = FEATURE_REF.exec(ref);
 		const row = match

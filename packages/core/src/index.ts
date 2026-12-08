@@ -13,6 +13,7 @@ export {
 	type PlanStatus,
 	PRIORITIES,
 	type Priority,
+	parseTicketStatus,
 	TICKET_STATUSES,
 	TICKET_TYPES,
 	type TicketStatus,
