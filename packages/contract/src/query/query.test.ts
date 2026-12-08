@@ -95,13 +95,23 @@ describe("parseQuery keys", () => {
 			"F-1",
 		]);
 		expect(spanOf("feature:R-1")).toEqual(["R-1"]);
+		expect(spanOf("feature:F-1234567890123456789012")).toEqual([
+			"F-1234567890123456789012",
+		]);
+		expect(filter("feature:F-9007199254740991").values).toEqual([
+			"F-9007199254740991",
+		]);
 	});
 
 	it("parent refs and none; under refs only", () => {
-		expect(filter("parent:GS-42,none").values).toEqual(["gs-42", null]);
+		expect(filter("parent:GS-42,aquarium-ald8o,none").values).toEqual([
+			"GS-42",
+			"aquarium-ald8o",
+			null,
+		]);
+		expect(filter("under:x7").values).toEqual(["x7"]);
 		expect(filter("under:uruk-18").values).toEqual(["uruk-18"]);
 		expect(spanOf("under:none")).toEqual(["none"]);
-		expect(spanOf("parent:gs")).toEqual(["gs"]);
 	});
 
 	it("repo names, quoted, and none", () => {
@@ -146,6 +156,9 @@ describe("parseQuery keys", () => {
 		expect(spanOf("created:>=2026-02-30")).toEqual([">=2026-02-30"]);
 		expect(spanOf("created:7d")).toEqual(["7d"]);
 		expect(spanOf("created:<7w")).toEqual(["<7w"]);
+		expect(spanOf("created:<1234567890123456789012d")).toEqual([
+			"<1234567890123456789012d",
+		]);
 	});
 
 	it("sort with direction", () => {
@@ -205,9 +218,16 @@ describe("parseQuery error spans", () => {
 		expect(spanOf('" "')).toEqual(['" "']);
 	});
 
-	it("empty values span the term", () => {
-		expect(spanOf("type:")).toEqual(["type:"]);
-		expect(spanOf("x status:open,,closed")).toEqual(["status:open,,closed"]);
+	it("empty values span the empty slot", () => {
+		expect(errs("type:")).toEqual([
+			{ message: "empty value for type", start: 5, end: 5 },
+		]);
+		expect(errs("x status:open,,closed").map((e) => [e.start, e.end])).toEqual([
+			[14, 14],
+		]);
+		expect(errs("status:open,").map((e) => [e.start, e.end])).toEqual([
+			[12, 12],
+		]);
 	});
 
 	it("reports every error", () => {
@@ -241,6 +261,24 @@ describe("formatQuery", () => {
 		expect(formatQuery(ok(s))).toBe(
 			'prio:1,<2 type:task repo:"x y",none meta:"k=v w" feature:F-1 word "a phrase" sort:-created',
 		);
+	});
+
+	it("quotes hand-built words that would not lex back as words", () => {
+		const q: TicketQuery = {
+			filters: [],
+			text: [
+				{ value: "a b", phrase: false },
+				{ value: "status:open", phrase: false },
+				{ value: "-is:top", phrase: false },
+				{ value: "-flaky", phrase: false },
+				{ value: "1:2", phrase: false },
+			],
+			sort: null,
+		};
+		const s = formatQuery(q);
+		expect(s).toBe('"a b" "status:open" "-is:top" -flaky 1:2');
+		expect(ok(s).text.map((t) => t.value)).toEqual(q.text.map((t) => t.value));
+		expect(ok(s).filters).toEqual([]);
 	});
 
 	it("round-trips a generated corpus", () => {

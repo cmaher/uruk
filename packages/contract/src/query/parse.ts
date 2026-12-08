@@ -31,7 +31,6 @@ type ValueParser<T> = (text: string) => T | { error: string };
 
 const NONE = "none";
 const PROJECT_KEY = /^[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
-const TICKET_REF = /^[a-z](?:[a-z0-9-]*[a-z0-9])?-\d+$/;
 const FEATURE_REF = /^f-(\d+)$/;
 const COMPARATOR = /^([<>=!]+)(.*)$/;
 const RELATIVE_DATE = /^(\d+)([dh])$/;
@@ -62,14 +61,20 @@ const parseProject: ValueParser<string> = (text) => {
 	return PROJECT_KEY.test(v) ? v : fail(`bad project key: ${text}`);
 };
 
-const parseTicketRef: ValueParser<string> = (text) => {
-	const v = text.toLowerCase();
-	return TICKET_REF.test(v) ? v : fail(`bad ticket ref: ${text}`);
-};
+/** Any ref, kept verbatim: retired aliases vary in shape and core resolves them exactly. */
+const parseTicketRef: ValueParser<string> = (text) => text;
+
+/** A decimal integer that survives `String(Number(digits))` unchanged. */
+function safeInteger(digits: string): number | null {
+	const n = Number(digits);
+	return Number.isSafeInteger(n) ? n : null;
+}
 
 const parseFeature: ValueParser<string> = (text) => {
 	const m = FEATURE_REF.exec(text.toLowerCase());
-	return m ? `F-${Number(m[1])}` : fail(`bad feature ref: ${text}`);
+	if (!m) return fail(`bad feature ref: ${text}`);
+	const n = safeInteger(m[1] ?? "");
+	return n === null ? fail(`feature number too large: ${text}`) : `F-${n}`;
 };
 
 const parseType: ValueParser<TicketType> = (text) => {
@@ -117,10 +122,12 @@ const parseDate: ValueParser<DateValue> = (text) => {
 		if (op !== "<" && op !== ">") {
 			return fail(`bad comparator: ${op} (relative dates take < or >)`);
 		}
+		const amount = safeInteger(rel[1] ?? "");
+		if (amount === null) return fail(`amount too large: ${rel[1]}`);
 		return {
 			kind: "relative",
 			op,
-			amount: Number(rel[1]),
+			amount,
 			unit: rel[2] as "d" | "h",
 		};
 	}
@@ -159,7 +166,10 @@ const FILTER_PARSERS: { [K in FilterKey]: ValueParser<unknown> } = {
 	prio: parsePrio,
 	feature: orNone(parseFeature),
 	parent: orNone(parseTicketRef),
-	under: parseTicketRef,
+	under: (text) =>
+		text.toLowerCase() === NONE
+			? fail("under takes a ticket ref, not none")
+			: parseTicketRef(text),
 	repo: orNone(parseRepo),
 	meta: parseMeta,
 	is: parseIs,
@@ -213,10 +223,15 @@ function parseKeyTerm(
 		});
 		return;
 	}
-	if (term.values.some((v) => v.text === "")) {
-		termError(`empty value for ${key}`);
-		return;
+	const empty = term.values.filter((v) => v.text === "");
+	for (const v of empty) {
+		errors.push({
+			message: `empty value for ${key}`,
+			start: v.start,
+			end: v.end,
+		});
 	}
+	if (empty.length > 0) return;
 	if (key === "sort") {
 		const sort = parseSort(term, query, termError);
 		if (sort) query.sort = sort;

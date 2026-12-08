@@ -7,6 +7,8 @@ import type {
 } from "./types.js";
 
 const NEEDS_QUOTES = /[\s,]/;
+/** Words that would not lex back as one free-text word. */
+const NOT_A_WORD = /^$|\s|^-?[A-Za-z_]+:/;
 
 function quote(value: string): string {
 	return NEEDS_QUOTES.test(value) ? `"${value}"` : value;
@@ -44,12 +46,19 @@ function formatFilter(filter: QueryFilter): string {
 
 /**
  * Canonical text for a query: filters in order, then free text, then sort.
- * `parseQuery(formatQuery(q))` yields `q` for any parsed query. Values must
- * not contain `"`, which the grammar cannot express.
+ * `parseQuery(formatQuery(q))` yields `q` for any parsed query. For a
+ * hand-built query, a text word that would not lex back as a word
+ * (containing whitespace, or shaped like a `[-]key:` term) is emitted as a
+ * phrase, so it re-parses as that phrase rather than as other terms; an
+ * empty word is emitted as `""`, which fails to parse. Values
+ * must not contain `"`, which the grammar cannot express.
  */
 export function formatQuery(q: TicketQuery): string {
 	const parts = q.filters.map(formatFilter);
-	for (const t of q.text) parts.push(t.phrase ? `"${t.value}"` : t.value);
+	for (const t of q.text) {
+		const phrase = t.phrase || NOT_A_WORD.test(t.value);
+		parts.push(phrase ? `"${t.value}"` : t.value);
+	}
 	if (q.sort) parts.push(`sort:${q.sort.desc ? "-" : ""}${q.sort.field}`);
 	return parts.join(" ");
 }
