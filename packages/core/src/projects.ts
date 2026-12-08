@@ -3,6 +3,7 @@ import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import { absolutePath, isWithin, now } from "./paths.js";
 import type { Repo, RepoRow } from "./repos.js";
+import { insertAlias } from "./tickets/queries.js";
 
 /** Lowercase letters, digits and inner dashes (mirrors `@uruk/contract`'s projectKey). */
 const PROJECT_KEY = /^[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -128,14 +129,12 @@ export class ProjectManager {
 		}
 		this.assertKeyNotRetired(key, project.id);
 		this.db.transaction(() => {
-			// An alias always means the ticket that most recently held that ID.
-			this.db
-				.prepare(
-					`INSERT INTO ticket_alias (alias, ticket_id)
-					 SELECT ? || '-' || seq, id FROM ticket WHERE project_id = ?
-					 ON CONFLICT (alias) DO UPDATE SET ticket_id = excluded.ticket_id`,
-				)
-				.run(project.key, project.id);
+			const tickets = this.db
+				.prepare("SELECT id, seq FROM ticket WHERE project_id = ?")
+				.all(project.id) as { id: number; seq: number }[];
+			for (const ticket of tickets) {
+				insertAlias(this.db, `${project.key}-${ticket.seq}`, ticket.id);
+			}
 			this.db
 				.prepare("UPDATE project SET key = ?, updated_at = ? WHERE id = ?")
 				.run(key, now(), project.id);
@@ -174,20 +173,29 @@ export class ProjectManager {
 	}
 
 	/**
-	 * Refuses `key` while aliases `<key>-<n>` point at tickets outside project
-	 * `selfId`: live IDs win over aliases, so reusing the key would hijack them.
+	 * Refuses `key` unless every alias `<key>-<n>` is the former ID of a ticket
+	 * in project `selfId` whose seq is still `n` (so adopting the key makes that
+	 * ID live again for the same ticket). Otherwise a live ID would shadow an
+	 * alias naming a different ticket, and an issued ID would change meaning.
 	 */
 	private assertKeyNotRetired(key: string, selfId: number | null): void {
 		const prefix = `${key}-`;
 		const rows = this.db
 			.prepare(
-				`SELECT a.alias FROM ticket_alias a JOIN ticket t ON t.id = a.ticket_id
-				 WHERE substr(a.alias, 1, ?) = ? AND t.project_id IS NOT ?`,
+				`SELECT a.alias, t.project_id, t.seq FROM ticket_alias a JOIN ticket t ON t.id = a.ticket_id
+				 WHERE substr(a.alias, 1, ?) = ?`,
 			)
-			.all(prefix.length, prefix, selfId) as { alias: string }[];
-		const taken = rows.filter((row) =>
-			/^\d+$/.test(row.alias.slice(prefix.length)),
-		);
+			.all(prefix.length, prefix) as {
+			alias: string;
+			project_id: number;
+			seq: number;
+		}[];
+		const taken = rows.filter((row) => {
+			const n = row.alias.slice(prefix.length);
+			return (
+				/^\d+$/.test(n) && !(row.project_id === selfId && row.seq === Number(n))
+			);
+		});
 		if (taken.length > 0) {
 			throw new UrukError(
 				"conflict",

@@ -2,7 +2,7 @@ import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import { now } from "../paths.js";
 import type { ProjectRow } from "../projects.js";
-import { allocateSeq } from "./queries.js";
+import { allocateSeq, insertAlias } from "./queries.js";
 import type { TicketRow } from "./types.js";
 
 /** One re-keyed ticket: its retired external ID and its new one. */
@@ -31,10 +31,6 @@ export function moveTickets(
 			`ticket is already in project ${target.key}`,
 		);
 	}
-	const upsertAlias = db.prepare(
-		`INSERT INTO ticket_alias (alias, ticket_id) VALUES (?, ?)
-		 ON CONFLICT (alias) DO UPDATE SET ticket_id = excluded.ticket_id`,
-	);
 	const rekey = db.prepare(
 		"UPDATE ticket SET project_id = ?, seq = ?, repo_id = NULL, updated_at = ? WHERE id = ?",
 	);
@@ -45,9 +41,7 @@ export function moveTickets(
 		const at = now();
 		return movedIds(db, root, children).map(({ id, seq }) => {
 			const from = `${source.key}-${seq}`;
-			// Same rule as project rename: an alias means the ticket that most
-			// recently held that ID.
-			upsertAlias.run(from, id);
+			insertAlias(db, from, id);
 			const next = allocateSeq(db, target.id);
 			rekey.run(target.id, next, at, id);
 			return { from, to: `${target.key}-${next}` };

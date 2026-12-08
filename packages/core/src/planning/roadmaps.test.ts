@@ -121,4 +121,29 @@ describe("RoadmapManager", () => {
 		expect(moved).toMatchObject({ title: "y", body: "b", status: "canceled" });
 		expect(moved.rank > roadmaps.get("R-2").rank).toBe(true);
 	});
+
+	test("reparenting appends after the new parent's existing children", () => {
+		const { roadmaps } = setup();
+		roadmaps.create({ title: "old" });
+		roadmaps.create({ title: "new" });
+		roadmaps.create({ title: "moving", parent: "R-1" });
+		for (const title of ["k1", "k2", "k3"]) {
+			roadmaps.create({ title, parent: "R-2" });
+		}
+		roadmaps.update("R-3", { parent: "R-2" });
+		const kids = roadmaps.list({ parent: "R-2" });
+		expect(kids.map((r) => r.title)).toEqual(["k1", "k2", "k3", "moving"]);
+		expect(new Set(kids.map((r) => r.rank)).size).toBe(4);
+	});
+
+	test("an empty parent ref is rejected on create, as on update", () => {
+		const { roadmaps } = setup();
+		roadmaps.create({ title: "a" });
+		expect(code(() => roadmaps.create({ title: "b", parent: "" }))).toBe(
+			"invalid_parent",
+		);
+		expect(code(() => roadmaps.update("R-1", { parent: "" }))).toBe(
+			"invalid_parent",
+		);
+	});
 });

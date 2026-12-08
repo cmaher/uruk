@@ -1,4 +1,3 @@
-import { generateKeyBetween } from "fractional-indexing";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import {
@@ -11,21 +10,20 @@ import {
 } from "../model.js";
 import { now } from "../paths.js";
 import type { ProjectManager } from "../projects.js";
-import { type RankTarget, rankAnchor } from "../rank.js";
+import { appendRank, type RankTarget, rankAnchor } from "../rank.js";
 import type { RepoManager } from "../repos.js";
 import { type MovedTicket, moveTickets } from "./move.js";
 import {
 	allocateSeq,
 	ancestorIds,
 	type Condition,
-	lastChildRank,
 	selectActivities,
 	selectEdges,
 	selectMeta,
 	selectTickets,
 	selectTree,
 } from "./queries.js";
-import { rankTicket } from "./rank.js";
+import { rankTicket, TICKET_RANK_SCOPE } from "./rank.js";
 import { CLOSED } from "./rollups.js";
 import type {
 	CreateTicket,
@@ -94,7 +92,7 @@ export class TicketManager {
 		const featureId = input.feature ? this.featureId(input.feature) : null;
 		const id = this.db.transaction(() => {
 			const seq = allocateSeq(this.db, project.id);
-			const rank = generateKeyBetween(lastChildRank(this.db, parentId), null);
+			const rank = appendRank(this.db, TICKET_RANK_SCOPE, parentId);
 			const at = now();
 			const result = this.db
 				.prepare(
@@ -165,8 +163,12 @@ export class TicketManager {
 		}
 		this.db.transaction(() => {
 			if (next.parent_id !== current.parent_id) {
-				const last = lastChildRank(this.db, next.parent_id, current.id);
-				next.rank = generateKeyBetween(last, null);
+				next.rank = appendRank(
+					this.db,
+					TICKET_RANK_SCOPE,
+					next.parent_id,
+					current.id,
+				);
 			}
 			this.db
 				.prepare(

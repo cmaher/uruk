@@ -1,4 +1,5 @@
 import type { Db } from "../db.js";
+import { UrukError } from "../errors.js";
 import type { EdgeKind } from "../model.js";
 import {
 	BLOCKED_CTE,
@@ -90,18 +91,26 @@ export function allocateSeq(db: Db, projectId: number): number {
 	return row.seq;
 }
 
-/** The greatest rank among children of `parentId` (top-level when null). */
-export function lastChildRank(
-	db: Db,
-	parentId: number | null,
-	excludeId: number | null = null,
-): string | null {
-	const row = db
-		.prepare(
-			"SELECT max(rank) AS rank FROM ticket WHERE parent_id IS ? AND id IS NOT ?",
-		)
-		.get(parentId, excludeId) as { rank: string | null };
-	return row.rank;
+/**
+ * Records `alias` as a retired ID of `ticketId`. Re-recording the same pair is
+ * a no-op; an alias already naming a different ticket is an invariant
+ * violation (an issued ID must never change meaning) and throws `internal`.
+ */
+export function insertAlias(db: Db, alias: string, ticketId: number): void {
+	const existing = db
+		.prepare("SELECT ticket_id FROM ticket_alias WHERE alias = ?")
+		.get(alias) as { ticket_id: number } | undefined;
+	if (existing === undefined) {
+		db.prepare("INSERT INTO ticket_alias (alias, ticket_id) VALUES (?, ?)").run(
+			alias,
+			ticketId,
+		);
+	} else if (existing.ticket_id !== ticketId) {
+		throw new UrukError(
+			"internal",
+			`alias ${alias} already names a different ticket`,
+		);
+	}
 }
 
 export function selectMeta(db: Db, id: number): Record<string, string> {

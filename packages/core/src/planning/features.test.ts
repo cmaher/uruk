@@ -61,6 +61,9 @@ describe("FeatureManager", () => {
 		expect(code(() => features.create({ title: "a", roadmap: "R-9" }))).toBe(
 			"invalid_argument",
 		);
+		expect(code(() => features.create({ title: "a", roadmap: "" }))).toBe(
+			"invalid_argument",
+		);
 		expect(code(() => features.get("F-9"))).toBe("not_found");
 		expect(code(() => features.get("gs-1"))).toBe("not_found");
 	});

@@ -75,4 +75,16 @@ describe("TicketManager.rank", () => {
 			"not_found",
 		);
 	});
+
+	test("ranks into the middle of many siblings", () => {
+		const { tickets } = setup();
+		const parent = tickets.create({ project: "ur", title: "p" });
+		for (const title of ["a", "b", "c", "d", "e"]) {
+			tickets.create({ project: "ur", title, parent: parent.id });
+		}
+		tickets.rank("ur-6", { before: "ur-5" });
+		expect(order(tickets, parent.id)).toEqual(["a", "b", "c", "e", "d"]);
+		tickets.rank("ur-2", { after: "ur-3" });
+		expect(order(tickets, parent.id)).toEqual(["b", "a", "c", "e", "d"]);
+	});
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { ActivityManager } from "../activities.js";
 import { UrukError } from "../errors.js";
 import { GraphManager } from "../graph.js";
@@ -7,6 +7,7 @@ import { ProjectManager } from "../projects.js";
 import { RepoManager } from "../repos.js";
 import { testDb } from "../testing.js";
 import { TicketManager } from "./manager.js";
+import { insertAlias } from "./queries.js";
 
 function setup() {
 	const db = testDb();
@@ -31,6 +32,33 @@ function code(fn: () => unknown): string {
 }
 
 describe("TicketManager.move", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	test("moved tickets get a new updated_at", () => {
+		const { tickets } = setup();
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+		const parent = tickets.create({ project: "gs", title: "p" });
+		tickets.create({ project: "gs", title: "c", parent: parent.id });
+		vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+		tickets.move(parent.id, "ur");
+		expect(tickets.get("ur-1").updated_at).toBe("2026-02-01T00:00:00.000Z");
+		expect(tickets.get("ur-2").updated_at).toBe("2026-02-01T00:00:00.000Z");
+	});
+
+	test("a key whose aliases name moved tickets cannot be adopted", () => {
+		const { tickets, projects } = setup();
+		tickets.create({ project: "ur", title: "V" });
+		tickets.create({ project: "gs", title: "T" });
+		tickets.move("gs-1", "ur");
+		projects.rename("gs", "gx");
+		// T is in ur now (as ur-2): adopting "gs" would make gs-1 name nothing
+		// live while its alias still names T at a different seq.
+		expect(code(() => projects.rename("ur", "gs"))).toBe("conflict");
+		expect(tickets.get("gs-1").title).toBe("T");
+	});
 	test("moves a parent with its children, keeping every reference attached", () => {
 		const { tickets, graph, meta, activities, repos } = setup();
 		repos.add("gs", { name: "app", path: "app" });
@@ -110,7 +138,7 @@ describe("TicketManager.move", () => {
 		expect(tickets.get("gs-2").id).toBe("ox-2");
 	});
 
-	test("an alias always names the ticket that most recently held the ID", () => {
+	test("aliases from moves and renames all keep naming the ticket", () => {
 		const { tickets, projects } = setup();
 		tickets.create({ project: "gs", title: "a" });
 		tickets.move("gs-1", "ur");
@@ -218,5 +246,20 @@ describe("TicketManager.move", () => {
 		tickets.move("gs-1", "ur");
 		projects.rename("gs", "gx");
 		expect(code(() => projects.add({ key: "gs" }))).toBe("conflict");
+	});
+});
+
+describe("insertAlias", () => {
+	test("is a no-op for the same ticket and refuses a different one", () => {
+		const { db, tickets } = setup();
+		tickets.create({ project: "gs", title: "a" });
+		tickets.create({ project: "gs", title: "b" });
+		const a = tickets.resolve("gs-1");
+		const b = tickets.resolve("gs-2");
+		insertAlias(db, "old-1", a);
+		insertAlias(db, "old-1", a);
+		expect(tickets.resolve("old-1")).toBe(a);
+		expect(code(() => insertAlias(db, "old-1", b))).toBe("internal");
+		expect(tickets.resolve("old-1")).toBe(a);
 	});
 });
