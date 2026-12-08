@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { type Project, routes } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
+import { clearable } from "../options.js";
 import { emit, fields, table } from "../output.js";
 import { projectKey } from "../resolve.js";
 
@@ -65,12 +66,7 @@ export function registerProject(program: Command, ctx: Ctx): void {
 					params: { key },
 					body: {
 						name: opts.name,
-						root_dir:
-							opts.root === false
-								? null
-								: opts.root === undefined
-									? undefined
-									: absolute(ctx, opts.root),
+						root_dir: clearable(opts.root && absolute(ctx, opts.root)),
 					},
 				});
 				emit(ctx.format(), reply, (p) => `Updated project ${p.key}`);

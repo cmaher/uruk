@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, type RunningServer, startServer } from "@uruk/server";
-import { afterEach, beforeEach, expect } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 
 const BIN = fileURLToPath(new URL("../../dist/main.js", import.meta.url));
 
@@ -39,6 +39,8 @@ export interface E2e {
  * runner that spawns the compiled bin with that home. Returns a getter.
  */
 export function useE2e(): () => E2e {
+	// Each step spawns a node process (~0.1-0.3s), so scenarios need more than the 5s default.
+	vi.setConfig({ testTimeout: 60_000 });
 	let current: E2e | undefined;
 	let server: RunningServer | undefined;
 	let root = "";

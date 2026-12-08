@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { loadConfig } from "@uruk/server";
+import { loadConfig } from "@uruk/server/config";
 import { Command, CommanderError, Option } from "commander";
 import { Client } from "./client.js";
 import { registerProject } from "./commands/project.js";
 import { registerRepo } from "./commands/repo.js";
 import { registerServer } from "./commands/server.js";
+import { registerTicket } from "./commands/ticket/index.js";
 import type { Ctx } from "./context.js";
 import { describe, describeTarget } from "./describe.js";
 import { EXIT, ServerError, UnreachableError, UsageError } from "./errors.js";
@@ -27,6 +28,7 @@ function buildProgram(ctx: Ctx): Command {
 	registerServer(program);
 	registerProject(program, ctx);
 	registerRepo(program, ctx);
+	registerTicket(program, ctx);
 	return program;
 }
 
