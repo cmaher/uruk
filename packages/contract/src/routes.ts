@@ -55,10 +55,12 @@ import {
 	listTicketsQuery,
 	moveTicketRequest,
 	moveTicketResponse,
+	queryTicketsQuery,
 	rankRequest,
 	setMetaRequest,
 	ticketDetailSchema,
 	ticketListResponse,
+	ticketQueryResponse,
 	updateTicketRequest,
 } from "./tickets.js";
 import {
@@ -286,6 +288,13 @@ export const routes = {
 		path: "/api/tickets",
 		query: listTicketsQuery,
 		response: ticketListResponse,
+	},
+	/** Registered before `getTicket`, so `query` is never read as a ticket ref. */
+	queryTickets: {
+		method: "GET",
+		path: "/api/tickets/query",
+		query: queryTicketsQuery,
+		response: ticketQueryResponse,
 	},
 	getTicket: {
 		method: "GET",

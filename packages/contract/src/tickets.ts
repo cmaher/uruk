@@ -114,9 +114,13 @@ export const listTicketsQuery = z.strictObject({
 	tree: ticketRef.optional(),
 	/** Include child tickets and every status. */
 	all: queryBoolean.optional(),
-	/** Query-language text; cannot be combined with the parameters above. */
+});
+
+/** `GET /api/tickets/query`: one page of a query-language search. */
+export const queryTicketsQuery = z.strictObject({
+	/** Query-language text; empty or absent = open and in-progress tickets. */
 	q: z.string().optional(),
-	/** Page size, 1..MAX_TICKET_PAGE; default 200. Not with `tree`. */
+	/** Page size, 1..MAX_TICKET_PAGE; default 200. */
 	limit: z.coerce.number().int().min(1).max(MAX_TICKET_PAGE).optional(),
 	offset: z.coerce.number().int().min(0).optional(),
 });
@@ -159,4 +163,10 @@ export const ticketListItemSchema = ticketSchema.extend({
 export type TicketListItem = z.infer<typeof ticketListItemSchema>;
 
 export const ticketListResponse = z.array(ticketListItemSchema);
+
+/** One page of matches plus how many match in all. */
+export const ticketQueryResponse = z.object({
+	tickets: z.array(ticketSchema),
+	total: z.number().int().min(0),
+});
 export const activityListResponse = z.array(activitySchema);

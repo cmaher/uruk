@@ -297,6 +297,7 @@ describe("routes", () => {
 			"GET /api/tickets/:ref",
 			"GET /api/tickets/:ref/activities",
 			"GET /api/tickets/:ref/ready",
+			"GET /api/tickets/query",
 			"GET /api/views",
 			"GET /api/views/:ref",
 			"PATCH /api/brains/:name",

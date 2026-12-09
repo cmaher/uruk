@@ -1,10 +1,5 @@
 import { routes } from "@uruk/contract";
-import {
-	type Managers,
-	parseTicketQuery,
-	ticketQueryFromList,
-	UrukError,
-} from "@uruk/core";
+import { type Managers, parseTicketQuery } from "@uruk/core";
 import { event, lineages, ticketEvent } from "../emits.js";
 import type { Mount } from "../mount.js";
 
@@ -14,21 +9,10 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 		({ body }) => m.tickets.get(m.tickets.create(body).id),
 		() => (data) => ticketEvent(m, data.id),
 	);
-	mount(routes.listTickets, ({ query }) => {
-		const { q, limit, offset, ...legacy } = query;
-		if (q === undefined && limit === undefined && offset === undefined) {
-			return m.tickets.list(legacy);
-		}
-		if (q !== undefined && Object.keys(legacy).length > 0) {
-			throw new UrukError(
-				"invalid_argument",
-				`q cannot be combined with ${Object.keys(legacy).join(", ")}`,
-			);
-		}
-		const parsed =
-			q === undefined ? ticketQueryFromList(legacy) : parseTicketQuery(q);
-		return m.tickets.query(parsed, { limit, offset }).tickets;
-	});
+	mount(routes.listTickets, ({ query }) => m.tickets.list(query));
+	mount(routes.queryTickets, ({ query: { q, limit, offset } }) =>
+		m.tickets.query(parseTicketQuery(q ?? ""), { limit, offset }),
+	);
 	mount(routes.getTicket, ({ params }) => m.tickets.get(params.ref));
 	mount(
 		routes.updateTicket,
