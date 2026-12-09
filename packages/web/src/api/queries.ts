@@ -12,7 +12,7 @@ import type { z } from "zod";
 import type { ApiClient, CallInput } from "./client.js";
 
 export type RouteName = keyof typeof routes;
-type RouteOf<N extends RouteName> = (typeof routes)[N];
+export type RouteOf<N extends RouteName> = (typeof routes)[N];
 export type ResponseOf<N extends RouteName> = z.output<RouteOf<N>["response"]>;
 
 export const ApiClientContext = createContext<ApiClient | null>(null);
@@ -119,11 +119,13 @@ const AFFECTS: Readonly<
 	view: { items: ["getView"], lists: ["listViews"] },
 };
 
-/** What each mutating route changes; an unlisted mutation invalidates everything. */
+/**
+ * What each mutating route changes; an unlisted mutation invalidates
+ * everything (e.g. `renameProject`, which re-keys every ticket ID).
+ */
 const MUTATION_KIND: Readonly<Partial<Record<CacheRouteName, ChangeKind>>> = {
 	createProject: "project",
 	updateProject: "project",
-	renameProject: "project",
 	createRepo: "project",
 	deleteRepo: "project",
 	createTicket: "ticket",

@@ -1,0 +1,116 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, vi } from "vitest";
+import { ApiClient } from "../api/client.js";
+import { ApiClientContext } from "../api/queries.js";
+import { createQueryClient } from "../app.js";
+import { Toaster, ToastStore } from "../toast.js";
+
+// No vitest globals, so Testing Library cannot register its own cleanup.
+afterEach(cleanup);
+
+export interface FakeRequest {
+	method: string;
+	path: string;
+	search: URLSearchParams;
+	body: unknown;
+}
+
+/** A handler returns envelope data, or a Response for errors/delays. */
+export type Handler = (req: FakeRequest) => unknown;
+
+/** Fake fetch keyed by `"METHOD /api/path"` (no query string); unknown routes are 404s. */
+export function fakeApi(handlers: Record<string, Handler>) {
+	const requests: FakeRequest[] = [];
+	const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+		const url = new URL(String(input), "http://uruk.test");
+		const req: FakeRequest = {
+			method: init?.method ?? "GET",
+			path: url.pathname,
+			search: url.searchParams,
+			body: init?.body ? JSON.parse(String(init.body)) : undefined,
+		};
+		requests.push(req);
+		const handler = handlers[`${req.method} ${req.path}`];
+		if (!handler) {
+			return new Response(
+				JSON.stringify({
+					error: {
+						code: "not_found",
+						message: `no fake for ${req.method} ${req.path}`,
+					},
+				}),
+				{ status: 404 },
+			);
+		}
+		const out = await handler(req);
+		return out instanceof Response
+			? out
+			: new Response(JSON.stringify({ data: out }));
+	});
+	/** Requests other than GETs, in order. */
+	const mutations = () => requests.filter((r) => r.method !== "GET");
+	return { fetchImpl, requests, mutations };
+}
+
+export function errorResponse(status: number, code: string, message: string) {
+	return new Response(JSON.stringify({ error: { code, message } }), { status });
+}
+
+/** Renders `element` at `path` under a memory router with the real QueryClient and a fake API. */
+export function renderAt(
+	routes: { path: string; element: ReactNode }[],
+	path: string,
+	fetchImpl: typeof fetch,
+): {
+	router: ReturnType<typeof createMemoryRouter>;
+	queryClient: QueryClient;
+	toasts: () => string[];
+} {
+	const store = new ToastStore();
+	const queryClient = createQueryClient(store);
+	queryClient.setDefaultOptions({ queries: { retry: false } });
+	const client = new ApiClient(() => {}, fetchImpl);
+	const router = createMemoryRouter(routes, { initialEntries: [path] });
+	render(
+		<QueryClientProvider client={queryClient}>
+			<ApiClientContext value={client}>
+				<RouterProvider router={router} />
+				<Toaster store={store} />
+			</ApiClientContext>
+		</QueryClientProvider>,
+	);
+	const toasts = () => store.snapshot().map((t) => t.text);
+	return { router, queryClient, toasts };
+}
+
+export const NOW = "2026-12-01T00:00:00.000Z";
+
+export function ticket(id: string, extra: Record<string, unknown> = {}) {
+	return {
+		id,
+		project: id.split("-")[0],
+		repo: null,
+		feature: null,
+		parent: null,
+		type: "task",
+		status: "open",
+		priority: 2,
+		rank: "a0",
+		title: `title of ${id}`,
+		body: "",
+		branch: null,
+		created_at: NOW,
+		updated_at: NOW,
+		children_total: 0,
+		children_closed: 0,
+		blocked: false,
+		meta: {},
+		edges: [],
+		activities: [],
+		...extra,
+	};
+}

@@ -7,15 +7,12 @@ import {
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { ApiClient, ApiError, formatError, isAbort } from "./api/client.js";
 import { ApiClientContext } from "./api/queries.js";
-import {
-	FeaturePage,
-	LoginHelpPage,
-	ProjectsPage,
-	RoadmapsPage,
-	TicketPage,
-	ViewPage,
-} from "./pages/Pages.js";
+import { LoginHelpPage, ViewPage } from "./pages/Pages.js";
+import { FeaturePage } from "./planning/FeaturePage.js";
+import { RoadmapsPage } from "./planning/RoadmapsPage.js";
+import { ProjectsPage } from "./projects/ProjectsPage.js";
 import { Layout } from "./shell/Layout.js";
+import { TicketPage } from "./ticket/TicketPage.js";
 import { Toaster, type ToastStore } from "./toast.js";
 
 export const LOGIN_HELP_PATH = "/login-help";
