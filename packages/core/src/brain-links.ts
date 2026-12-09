@@ -31,6 +31,31 @@ const SECTION_ROOT_RE = /^(?:shared|projects\/[a-z][a-z0-9-]*)$/;
 const SCHEME_RE = /^[A-Za-z][\w+.-]*:/;
 const HEADING_RE = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t#]*$/;
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+
+/** The lines of markdown `text` outside ``` / ~~~ fenced code blocks (fence lines excluded). */
+export function unfencedLines(text: string): string[] {
+	const out: string[] = [];
+	let fence: string | null = null;
+	for (const line of text.split(/\r?\n/)) {
+		const marker = FENCE_RE.exec(line)?.[1];
+		if (fence !== null) {
+			if (
+				marker !== undefined &&
+				marker[0] === fence[0] &&
+				marker.length >= fence.length
+			) {
+				fence = null;
+			}
+			continue;
+		}
+		if (marker) {
+			fence = marker;
+			continue;
+		}
+		out.push(line);
+	}
+	return out;
+}
 /** Index files share titles in every section ("Reference", "Working"): never duplicates. */
 const INDEX_FILES = new Set(["CLAUDE.md", "README.md"]);
 
@@ -84,23 +109,7 @@ export function crossSectionLinks(
  */
 export function inlineLinks(body: string): { target: string; text: string }[] {
 	const out: { target: string; text: string }[] = [];
-	let fence: string | null = null;
-	for (const line of body.split(/\r?\n/)) {
-		const marker = FENCE_RE.exec(line)?.[1];
-		if (fence !== null) {
-			if (
-				marker !== undefined &&
-				marker[0] === fence[0] &&
-				marker.length >= fence.length
-			) {
-				fence = null;
-			}
-			continue;
-		}
-		if (marker) {
-			fence = marker;
-			continue;
-		}
+	for (const line of unfencedLines(body)) {
 		// Code spans become spaces of the same length, so offsets stay put.
 		const text = line.replace(/(`+)[^`]*?\1/g, (m) => " ".repeat(m.length));
 		for (let i = text.indexOf("["); i >= 0; i = text.indexOf("[", i + 1)) {
@@ -340,23 +349,7 @@ export function normalizeTitle(text: string): string {
 /** ATX headings outside fenced code blocks. */
 function headings(body: string): string[] {
 	const out: string[] = [];
-	let fence: string | null = null;
-	for (const line of body.split(/\r?\n/)) {
-		const marker = FENCE_RE.exec(line)?.[1];
-		if (fence !== null) {
-			if (
-				marker !== undefined &&
-				marker[0] === fence[0] &&
-				marker.length >= fence.length
-			) {
-				fence = null;
-			}
-			continue;
-		}
-		if (marker) {
-			fence = marker;
-			continue;
-		}
+	for (const line of unfencedLines(body)) {
 		const h = HEADING_RE.exec(line)?.[1];
 		if (h) out.push(h);
 	}

@@ -14,7 +14,7 @@ import {
 } from "@uruk/contract";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
-import { normalizeTicketType, type TicketStatus } from "../model.js";
+import type { TicketStatus } from "../model.js";
 import { type Condition, inList, whereClause } from "../sql.js";
 import {
 	BLOCKED_CTE,
@@ -22,7 +22,7 @@ import {
 	type TicketQueryRow,
 	toTicket,
 } from "./rollups.js";
-import type { ListTickets, Ticket } from "./types.js";
+import type { Ticket } from "./types.js";
 
 export const DEFAULT_QUERY_LIMIT = 200;
 
@@ -93,44 +93,6 @@ export function parseTicketQuery(text: string): TicketQuery {
 	const result = parseQuery(text);
 	if (!result.ok) throw new InvalidQueryError(result.errors);
 	return result.query;
-}
-
-/**
- * The legacy list parameters as a query: status defaults to open (every status
- * with `all`), and only top-level tickets unless `parent` or `all` is given.
- * `tree` has no query form and is rejected.
- */
-export function ticketQueryFromList(params: ListTickets): TicketQuery {
-	if (params.tree !== undefined) {
-		throw new UrukError("invalid_argument", "tree has no query form");
-	}
-	const filters: QueryFilter[] = [];
-	const negated = false;
-	if (params.project?.length) {
-		filters.push({ key: "project", negated, values: [...params.project] });
-	}
-	const status: (TicketStatus | typeof STATUS_ALL)[] = params.status?.length
-		? [...params.status]
-		: params.all
-			? [STATUS_ALL]
-			: [OPEN];
-	filters.push({ key: "status", negated, values: status });
-	if (params.type !== undefined) {
-		filters.push({
-			key: "type",
-			negated,
-			values: [normalizeTicketType(params.type)],
-		});
-	}
-	if (params.feature !== undefined) {
-		filters.push({ key: "feature", negated, values: [params.feature] });
-	}
-	if (params.parent !== undefined) {
-		filters.push({ key: "parent", negated, values: [params.parent] });
-	} else if (!params.all) {
-		filters.push({ key: "is", negated, values: ["top"] });
-	}
-	return { filters, text: [], sort: null };
 }
 
 /** Tickets matching `query`, one page of them plus the total match count. */

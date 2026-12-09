@@ -6,6 +6,7 @@ import {
 	statSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { unfencedLines } from "./brain-links.js";
 
 /** Files larger than this are skipped (and counted), never read. */
 export const MAX_DOC_BYTES = 1024 * 1024;
@@ -115,23 +116,7 @@ function frontmatterScalar(value: string): string {
 
 /** The first ATX `# ` heading outside ``` / ~~~ fences. */
 function firstHeading(text: string): string {
-	let fence: string | null = null;
-	for (const line of text.split(/\r?\n/)) {
-		const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-		if (fence !== null) {
-			if (
-				marker !== undefined &&
-				marker[0] === fence[0] &&
-				marker.length >= fence.length
-			) {
-				fence = null;
-			}
-			continue;
-		}
-		if (marker) {
-			fence = marker;
-			continue;
-		}
+	for (const line of unfencedLines(text)) {
 		const heading = /^#[ \t]+(.+?)[ \t#]*$/.exec(line)?.[1];
 		if (heading) return heading;
 	}

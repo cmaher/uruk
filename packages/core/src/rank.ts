@@ -6,10 +6,18 @@ import { now } from "./paths.js";
 /** Place an item directly before or after a sibling (an external ref). */
 export type RankTarget = { before: string } | { after: string };
 
-/** A ranked table and the column whose equal values make rows siblings. */
+/**
+ * A ranked table and the column whose equal values make rows siblings; with
+ * no `parentColumn` every row is a sibling of every other.
+ */
 export interface RankScope {
-	table: "ticket" | "feature" | "roadmap";
-	parentColumn: "parent_id" | "roadmap_id";
+	table: "ticket" | "feature" | "roadmap" | "view";
+	parentColumn: "parent_id" | "roadmap_id" | null;
+}
+
+/** The sibling column as SQL: `NULL` (one flat list) without a parent column. */
+function parentSql(scope: RankScope): string {
+	return scope.parentColumn ?? "NULL";
 }
 
 /** A rank after every sibling under `parent` other than `excludeId`. */
@@ -21,7 +29,7 @@ export function appendRank(
 ): string {
 	const row = db
 		.prepare(
-			`SELECT max(rank) AS rank FROM ${scope.table} WHERE ${scope.parentColumn} IS ? AND id IS NOT ?`,
+			`SELECT max(rank) AS rank FROM ${scope.table} WHERE ${parentSql(scope)} IS ? AND id IS NOT ?`,
 		)
 		.get(parent, excludeId) as { rank: string | null };
 	return generateKeyBetween(row.rank, null);
@@ -39,7 +47,8 @@ export function rankNextTo(
 	target: RankTarget,
 	resolve: (ref: string) => number,
 ): number {
-	const { table, parentColumn } = scope;
+	const { table } = scope;
+	const parentColumn = parentSql(scope);
 	const before = "before" in target;
 	const row = (id: number) =>
 		db

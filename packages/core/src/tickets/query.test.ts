@@ -12,12 +12,7 @@ import { openDatabase } from "../db.js";
 import { createManagers } from "../managers.js";
 import { MIGRATIONS_DIR, migrate } from "../migrate.js";
 import { errorCode, testManagers } from "../testing.js";
-import {
-	ftsMatch,
-	InvalidQueryError,
-	parseTicketQuery,
-	ticketQueryFromList,
-} from "./query.js";
+import { ftsMatch, InvalidQueryError, parseTicketQuery } from "./query.js";
 
 /**
  * Two projects: gs-1 epic (p1) > gs-2 child (p0, repo api, F-1, meta pr=12)
@@ -323,28 +318,29 @@ describe("parseTicketQuery", () => {
 	});
 });
 
-describe("ticketQueryFromList", () => {
-	test("matches the old list defaults and filters", () => {
+describe("query text for the old list filters", () => {
+	test("matches tickets.list for each legacy parameter set", () => {
 		const { tickets } = fixture();
-		const ids = (params: Parameters<typeof ticketQueryFromList>[0]) =>
-			tickets.query(ticketQueryFromList(params)).tickets.map((t) => t.id);
+		const ids = (text: string) =>
+			tickets.query(parseTicketQuery(text)).tickets.map((t) => t.id);
 		const old = (params: Parameters<typeof tickets.list>[0]) =>
 			tickets.list(params).map((t) => t.id);
-		for (const params of [
-			{},
-			{ all: true },
-			{ project: ["gs"] },
-			{ status: ["closed" as const] },
-			{ parent: "gs-1" },
-			{ feature: "F-1", all: true },
-			{ type: "code", project: ["ur"] },
-			{ status: ["in_progress" as const], all: true },
-		]) {
-			expect(ids(params)).toEqual(old(params));
+		const cases: [Parameters<typeof tickets.list>[0], string][] = [
+			[{}, "status:open is:top"],
+			[{ all: true }, "status:all"],
+			[{ project: ["gs"] }, "project:gs status:open is:top"],
+			[{ status: ["closed" as const] }, "status:closed is:top"],
+			[{ parent: "gs-1" }, "parent:gs-1 status:open"],
+			[{ feature: "F-1", all: true }, "feature:F-1 status:all"],
+			[
+				{ type: "code", project: ["ur"] },
+				"type:code project:ur status:open is:top",
+			],
+			[{ status: ["in_progress" as const], all: true }, "status:in_progress"],
+		];
+		for (const [params, text] of cases) {
+			expect(ids(text)).toEqual(old(params));
 		}
-		expect(errorCode(() => ticketQueryFromList({ tree: "gs-1" }))).toBe(
-			"invalid_argument",
-		);
 	});
 });
 

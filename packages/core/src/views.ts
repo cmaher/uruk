@@ -1,8 +1,12 @@
-import { generateKeyBetween } from "fractional-indexing";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import { now } from "./paths.js";
-import type { RankTarget } from "./rank.js";
+import {
+	appendRank,
+	type RankScope,
+	type RankTarget,
+	rankNextTo,
+} from "./rank.js";
 import type { SettingsManager } from "./settings.js";
 import { parseTicketQuery } from "./tickets/query.js";
 
@@ -72,6 +76,8 @@ export const DEFAULT_VIEWS: readonly CreateView[] = [
 	},
 ];
 
+const RANK_SCOPE: RankScope = { table: "view", parentColumn: null };
+
 /** Only the canonical form is an ID: `V-03` is not `V-3`. */
 const VIEW_REF = /^V-([1-9]\d*)$/i;
 /** Names never look like IDs, canonical or not. */
@@ -108,9 +114,6 @@ export class ViewManager {
 					"UPDATE view_seq SET next = next + 1 RETURNING next - 1 AS seq",
 				)
 				.get() as { seq: number };
-			const { rank } = this.db
-				.prepare("SELECT max(rank) AS rank FROM view")
-				.get() as { rank: string | null };
 			const at = now();
 			return Number(
 				this.db
@@ -123,7 +126,7 @@ export class ViewManager {
 						name,
 						query,
 						JSON.stringify(columns),
-						generateKeyBetween(rank, null),
+						appendRank(this.db, RANK_SCOPE, null),
 						at,
 						at,
 					).lastInsertRowid,
@@ -159,30 +162,14 @@ export class ViewManager {
 
 	/** Places the view directly before or after another view. */
 	rank(ref: string, target: RankTarget): View {
-		const before = "before" in target;
-		const item = this.row(ref);
-		const anchor = this.row(before ? target.before : target.after);
-		if (anchor.id === item.id) {
-			throw new UrukError(
-				"invalid_argument",
-				"cannot rank a view next to itself",
-			);
-		}
-		this.db.transaction(() => {
-			const neighbour = this.db
-				.prepare(
-					`SELECT ${before ? "max" : "min"}(rank) AS rank FROM view
-					 WHERE id != ? AND rank ${before ? "<" : ">"} ?`,
-				)
-				.get(item.id, anchor.rank) as { rank: string | null };
-			const rank = before
-				? generateKeyBetween(neighbour.rank, anchor.rank)
-				: generateKeyBetween(anchor.rank, neighbour.rank);
-			this.db
-				.prepare("UPDATE view SET rank = ?, updated_at = ? WHERE id = ?")
-				.run(rank, now(), item.id);
-		})();
-		return toView(this.rowById(item.id));
+		const id = rankNextTo(
+			this.db,
+			RANK_SCOPE,
+			this.row(ref).id,
+			target,
+			(anchor) => this.row(anchor).id,
+		);
+		return toView(this.rowById(id));
 	}
 
 	/**
