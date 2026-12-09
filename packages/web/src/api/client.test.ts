@@ -1,0 +1,146 @@
+// @vitest-environment happy-dom
+import { routes } from "@uruk/contract";
+import { createMemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import {
+	createQueryClient,
+	LOGIN_HELP_PATH,
+	loginHelpRedirect,
+} from "../app.js";
+import { ToastStore } from "../toast.js";
+import { ApiClient, ApiError, apiPath, formatError } from "./client.js";
+
+function reply(status: number, body: unknown): typeof fetch {
+	return vi.fn(
+		async () =>
+			new Response(typeof body === "string" ? body : JSON.stringify(body), {
+				status,
+			}),
+	);
+}
+
+const unauthenticated = {
+	error: { code: "unauthenticated", message: "open the link from uruk web" },
+};
+
+describe("ApiClient", () => {
+	it("sends same-origin requests under /api with params, query and JSON body", async () => {
+		const fetchImpl = reply(200, { data: { id: "ur-1" } });
+		const client = new ApiClient(() => {}, fetchImpl);
+		await client.call(routes.updateTicket, {
+			params: { ref: "ur-1" },
+			body: { title: "x" },
+		});
+		await client.call(routes.listTickets, { query: { project: "ur" } });
+		expect(fetchImpl).toHaveBeenNthCalledWith(
+			1,
+			"/api/tickets/ur-1",
+			expect.objectContaining({
+				method: "PATCH",
+				credentials: "same-origin",
+				body: '{"title":"x"}',
+			}),
+		);
+		expect(fetchImpl).toHaveBeenNthCalledWith(
+			2,
+			"/api/tickets?project=ur",
+			expect.objectContaining({ method: "GET" }),
+		);
+	});
+
+	it("returns the envelope data", async () => {
+		const client = new ApiClient(
+			() => {},
+			reply(200, { data: [{ key: "ur" }] }),
+		);
+		await expect(client.call(routes.listProjects)).resolves.toEqual([
+			{ key: "ur" },
+		]);
+	});
+
+	it("throws ApiError with the envelope code and message", async () => {
+		const client = new ApiClient(
+			() => {},
+			reply(404, { error: { code: "not_found", message: "no ticket ur-9" } }),
+		);
+		const err = await client
+			.call(routes.getTicket, { params: { ref: "ur-9" } })
+			.catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(ApiError);
+		expect(formatError(err)).toBe("error[not_found]: no ticket ur-9");
+	});
+
+	it("reports non-envelope failures and network errors", async () => {
+		const bad = new ApiClient(() => {}, reply(502, "Bad Gateway"));
+		await expect(bad.call(routes.health)).rejects.toMatchObject({
+			code: "malformed",
+			message: "HTTP 502: Bad Gateway",
+		});
+		const down = new ApiClient(
+			() => {},
+			() => Promise.reject(new TypeError("Failed to fetch")),
+		);
+		await expect(down.call(routes.health)).rejects.toMatchObject({
+			code: "unreachable",
+		});
+	});
+
+	it("navigates to login help on 401", async () => {
+		const router = createMemoryRouter([{ path: "*", element: null }], {
+			initialEntries: ["/projects"],
+		});
+		const client = new ApiClient(
+			loginHelpRedirect(router),
+			reply(401, unauthenticated),
+		);
+		await expect(client.call(routes.listProjects)).rejects.toMatchObject({
+			code: "unauthenticated",
+			status: 401,
+		});
+		expect(router.state.location.pathname).toBe(LOGIN_HELP_PATH);
+	});
+
+	it("keeps an existing /api prefix", () => {
+		expect(apiPath("/api/tickets")).toBe("/api/tickets");
+		expect(apiPath("/tickets")).toBe("/api/tickets");
+	});
+});
+
+describe("createQueryClient", () => {
+	it("toasts failed queries and mutations as error[code]: message", async () => {
+		const store = new ToastStore();
+		const qc = createQueryClient(store);
+		await qc
+			.fetchQuery({
+				queryKey: ["getTicket"],
+				queryFn: () =>
+					Promise.reject(new ApiError("not_found", "no ticket ur-9", 404)),
+			})
+			.catch(() => {});
+		await qc
+			.getMutationCache()
+			.build(qc, {
+				mutationFn: () =>
+					Promise.reject(new ApiError("conflict", "rank clash", 409)),
+			})
+			.execute(undefined)
+			.catch(() => {});
+		expect(store.snapshot().map((t) => t.text)).toEqual([
+			"error[not_found]: no ticket ur-9",
+			"error[conflict]: rank clash",
+		]);
+	});
+
+	it("does not toast a 401", async () => {
+		const store = new ToastStore();
+		const qc = createQueryClient(store);
+		await qc
+			.fetchQuery({
+				queryKey: ["listProjects"],
+				queryFn: () =>
+					Promise.reject(new ApiError("unauthenticated", "x", 401)),
+			})
+			.catch(() => {});
+		expect(store.snapshot()).toEqual([]);
+	});
+});

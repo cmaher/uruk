@@ -17,6 +17,7 @@ NODE := $(shell node -p process.execPath)
 build:
 	pnpm install --frozen-lockfile
 	pnpm typecheck
+	pnpm --filter @uruk/web build
 
 check:
 	pnpm check

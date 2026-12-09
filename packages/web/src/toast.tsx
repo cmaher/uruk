@@ -1,0 +1,60 @@
+import { useSyncExternalStore } from "react";
+
+export interface Toast {
+	id: number;
+	text: string;
+}
+
+const DISMISS_MS = 8_000;
+
+/** Module-level store so the QueryClient's caches can toast outside React. */
+export class ToastStore {
+	private toasts: readonly Toast[] = [];
+	private nextId = 1;
+	private readonly listeners = new Set<() => void>();
+
+	readonly subscribe = (listener: () => void): (() => void) => {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	};
+
+	readonly snapshot = (): readonly Toast[] => this.toasts;
+
+	error(text: string): void {
+		const id = this.nextId++;
+		this.set([...this.toasts, { id, text }]);
+		setTimeout(() => this.dismiss(id), DISMISS_MS);
+	}
+
+	dismiss(id: number): void {
+		this.set(this.toasts.filter((t) => t.id !== id));
+	}
+
+	private set(toasts: readonly Toast[]): void {
+		this.toasts = toasts;
+		for (const listener of this.listeners) listener();
+	}
+}
+
+export const toasts = new ToastStore();
+
+export function Toaster({ store = toasts }: { store?: ToastStore }) {
+	const list = useSyncExternalStore(store.subscribe, store.snapshot);
+	if (list.length === 0) return null;
+	return (
+		<div className="toast toast-end z-50">
+			{list.map((t) => (
+				<div key={t.id} role="alert" className="alert alert-error">
+					<span className="font-mono text-sm">{t.text}</span>
+					<button
+						type="button"
+						className="btn btn-ghost btn-xs"
+						onClick={() => store.dismiss(t.id)}
+					>
+						✕
+					</button>
+				</div>
+			))}
+		</div>
+	);
+}

@@ -1,0 +1,5 @@
+@import "tailwindcss";
+/* Every daisyUI theme. Without a data-theme on <html>, light/dark follow the OS. */
+@plugin "daisyui" {
+	themes: all;
+}
