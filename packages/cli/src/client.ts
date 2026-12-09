@@ -1,7 +1,7 @@
-import { request } from "node:http";
 import { buildPath, errorEnvelopeSchema, type Route } from "@uruk/contract";
 import type { z } from "zod";
 import { ServerError, UnreachableError } from "./errors.js";
+import type { Transport } from "./transport.js";
 
 type QueryOf<R extends Route> = R extends { query: infer Q extends z.ZodType }
 	? z.input<Q>
@@ -24,12 +24,17 @@ export interface Reply<T> {
 	raw: string;
 }
 
-/** HTTP/JSON client for the contract routes over the server's Unix socket. */
+/** HTTP/JSON client for the contract routes, over the local socket or a remote URL. */
 export class Client {
 	constructor(
-		readonly socketPath: string,
+		readonly transport: Transport,
 		readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
 	) {}
+
+	/** The same server with a different timeout. */
+	withTimeout(timeoutMs: number): Client {
+		return new Client(this.transport, timeoutMs);
+	}
 
 	async call<R extends Route>(
 		route: R,
@@ -42,11 +47,14 @@ export class Client {
 				: route.contentType === "text/plain"
 					? String(input.body)
 					: JSON.stringify(input.body);
-		const { status, text } = await this.send(
-			route.method,
-			path,
-			payload,
-			route.contentType ?? "application/json",
+		const { status, text } = await this.transport.send(
+			{
+				method: route.method,
+				path,
+				payload,
+				contentType: route.contentType ?? "application/json",
+			},
+			this.timeoutMs,
 		);
 		const json = parseJson(text);
 		if (status !== 200) {
@@ -67,56 +75,7 @@ export class Client {
 
 	private malformed(text: string): UnreachableError {
 		return new UnreachableError(
-			`malformed response from ${this.socketPath}: ${text.trim().slice(0, 200)}`,
-		);
-	}
-
-	private send(
-		method: string,
-		path: string,
-		payload: string | undefined,
-		contentType: string,
-	): Promise<{ status: number; text: string }> {
-		return new Promise((resolve, reject) => {
-			const headers: Record<string, string | number> = {};
-			if (payload !== undefined) {
-				headers["content-type"] = contentType;
-				headers["content-length"] = Buffer.byteLength(payload);
-			}
-			const req = request(
-				{ socketPath: this.socketPath, path, method, headers },
-				(res) => {
-					let text = "";
-					res.setEncoding("utf8");
-					res.on("data", (chunk: string) => {
-						text += chunk;
-					});
-					res.on("end", () => resolve({ status: res.statusCode ?? 0, text }));
-					res.on("error", (err) => reject(this.unreachable(err)));
-				},
-			);
-			req.setTimeout(this.timeoutMs, () => {
-				req.destroy(
-					new UnreachableError(
-						`uruk-server did not respond within ${this.timeoutMs / 1000}s at ${this.socketPath}`,
-					),
-				);
-			});
-			req.on("error", (err) => reject(this.unreachable(err)));
-			req.end(payload);
-		});
-	}
-
-	/** Every transport failure is exit 3; the reason stays in the message. */
-	private unreachable(err: NodeJS.ErrnoException): UnreachableError {
-		if (err instanceof UnreachableError) return err;
-		if (err.code === "ENOENT" || err.code === "ECONNREFUSED") {
-			return new UnreachableError(
-				`uruk-server not running at ${this.socketPath}; start it with \`uruk server\``,
-			);
-		}
-		return new UnreachableError(
-			`uruk-server not reachable at ${this.socketPath}: ${err.message}`,
+			`malformed response from ${this.transport.label}: ${text.trim().slice(0, 200)}`,
 		);
 	}
 }

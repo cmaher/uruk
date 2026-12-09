@@ -91,7 +91,7 @@ export function useE2e(): () => E2e {
 	};
 }
 
-function spawnBin(
+export function spawnBin(
 	args: string[],
 	opts: RunOpts & { cwd: string; env: NodeJS.ProcessEnv },
 ): Promise<Run> {

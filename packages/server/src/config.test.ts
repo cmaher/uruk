@@ -89,3 +89,14 @@ test.each(["0", "70000", '"7477"', "74.5"])(
 		expect(() => loadConfig({ URUK_HOME: home })).toThrow("invalid config");
 	},
 );
+
+test("[remote] (for the CLI) is parsed and must have exactly url and token", () => {
+	const path = join(home, "config.toml");
+	writeFileSync(path, '[remote]\nurl = "https://h:7477"\ntoken = "t"\n');
+	expect(loadConfig({ URUK_HOME: home }).remote).toEqual({
+		url: "https://h:7477",
+		token: "t",
+	});
+	writeFileSync(path, '[remote]\nurl = "https://h:7477"\n');
+	expect(() => loadConfig({ URUK_HOME: home })).toThrow("invalid config");
+});

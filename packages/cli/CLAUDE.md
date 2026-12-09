@@ -11,6 +11,10 @@ Exit codes (`src/errors.ts`):
 - 2 usage or local setup error: bad args, empty IDs, no-op updates, set/clear flag conflicts, no project for the cwd, bad `config.toml`, bad `OUTPUT_FORMAT` / `URUK_TIMEOUT_MS`
 - 3 server not reachable: connection refused/missing socket (with the `uruk server` hint), EACCES, resets, a non-envelope reply, or no answer within `URUK_TIMEOUT_MS` (default 30000)
 
+Remote mode: `URUK_URL` + `URUK_TOKEN` (both or neither) or `[remote] url, token` in config.toml (which must then have no group/other permission bits) make the client `fetch` `<url>/api/...` with `Authorization: Bearer` (`src/transport.ts`; redirects refused). Commands that touch this machine's files (`brain clone|sections|sync|import-ur`, `project init`, `dream`, `web`, `token`) refuse in remote mode (exit 2, `isLocalOnly` in `src/remote.ts`, checked in a `preAction` hook); `uruk server` refuses unless `--local`.
+
+`uruk web` prints the login link(s); `uruk token show|rotate` reads/atomically replaces `$URUK_HOME/token` (the server re-reads it per request). `src/tailnet.ts` + `src/tailnet-cli.ts` back `scripts/tailnet.sh` (`make tailnet` / `tailnet-off`): only ever adds or removes the exact handler `/ → http://127.0.0.1:<http_port>` on HTTPS port `http_port`, refusing on anything else; the tailscale CLI is `$TAILSCALE`, else on PATH, else the macOS app.
+
 Config is loaded lazily, so `--help` and `--describe` work without a server or a valid config.
 
 Tests are e2e: start `startServer` on a temp `URUK_HOME`, spawn the built binary, assert on JSON output and exit codes.

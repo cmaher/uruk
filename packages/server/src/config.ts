@@ -16,6 +16,8 @@ export interface ServerConfig {
 	httpPort?: number;
 	/** Loopback address the TCP listener binds (`http_host`, default 127.0.0.1). */
 	httpHost: string;
+	/** `[remote]`: the CLI talks to this server instead of the local one; uruk-server ignores it. */
+	remote?: { url: string; token: string };
 }
 
 const configFile = z.strictObject({
@@ -23,6 +25,9 @@ const configFile = z.strictObject({
 	db_path: z.string().min(1).optional(),
 	http_port: z.int().min(1).max(65535).optional(),
 	http_host: z.string().min(1).optional(),
+	remote: z
+		.strictObject({ url: z.string().min(1), token: z.string().min(1) })
+		.optional(),
 });
 
 /**
@@ -43,6 +48,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		tokenPath: join(home, "token"),
 		...(file.http_port === undefined ? {} : { httpPort: file.http_port }),
 		httpHost,
+		...(file.remote === undefined ? {} : { remote: file.remote }),
 	};
 }
 

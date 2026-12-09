@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { type ImportUrResponse, routes } from "@uruk/contract";
 import type { Command } from "commander";
-import { Client } from "../client.js";
 import type { Ctx } from "../context.js";
 import { UsageError } from "../errors.js";
 import { emit, table } from "../output.js";
@@ -21,10 +20,9 @@ export function registerImport(program: Command, ctx: Ctx): void {
 		.argument("<file>", "export file (from `ur ticket export <file>`)")
 		.action(async (file: string) => {
 			const text = await readExport(resolve(ctx.cwd, file));
-			const base = ctx.client;
 			const client = process.env.URUK_TIMEOUT_MS
-				? base
-				: new Client(base.socketPath, IMPORT_TIMEOUT_MS);
+				? ctx.client
+				: ctx.client.withTimeout(IMPORT_TIMEOUT_MS);
 			const reply = await client.call(routes.importUr, { body: text });
 			emit(ctx.format(), reply, formatCounts);
 		});

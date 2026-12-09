@@ -12,7 +12,7 @@ DOMAIN := gui/$(shell id -u)
 # Re-run `make service` after upgrading node.
 NODE := $(shell node -p process.execPath)
 
-.PHONY: build check install uninstall service service-uninstall service-restart service-status
+.PHONY: build check install uninstall service service-uninstall service-restart service-status tailnet tailnet-off
 
 build:
 	pnpm install --frozen-lockfile
@@ -54,3 +54,11 @@ service-restart:
 
 service-status:
 	launchctl print $(DOMAIN)/$(LABEL) | grep -E 'state|pid|last exit' || true
+
+# Serve uruk on the tailnet over HTTPS on http_port; refuses if anything else uses that port.
+tailnet:
+	scripts/tailnet.sh on
+
+# Remove uruk's tailnet handler; refuses unless the handler on http_port is uruk's.
+tailnet-off:
+	scripts/tailnet.sh off

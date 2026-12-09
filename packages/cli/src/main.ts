@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { loadConfig } from "@uruk/server/config";
 import { Command, CommanderError, Option } from "commander";
 import { Client, DEFAULT_TIMEOUT_MS } from "./client.js";
 import { registerBrain } from "./commands/brain/index.js";
@@ -11,6 +10,8 @@ import { registerRepo } from "./commands/repo.js";
 import { registerRoadmap } from "./commands/roadmap.js";
 import { registerServer } from "./commands/server.js";
 import { registerTicket } from "./commands/ticket/index.js";
+import { registerToken } from "./commands/token.js";
+import { registerWeb } from "./commands/web.js";
 import type { Ctx } from "./context.js";
 import { describe, describeTarget } from "./describe.js";
 import {
@@ -22,6 +23,8 @@ import {
 } from "./errors.js";
 import { nonEmpty } from "./options.js";
 import { exitQuietlyOnEpipe, OUTPUT_FORMATS, outputFormat } from "./output.js";
+import { isLocalOnly, resolveTarget, type Target } from "./remote.js";
+import { HttpTransport, SocketTransport } from "./transport.js";
 
 function buildProgram(ctx: Ctx): Command {
 	const program = new Command("uruk")
@@ -42,7 +45,15 @@ function buildProgram(ctx: Ctx): Command {
 		const format = outputFormat(program.opts<{ output?: string }>().output);
 		ctx.format = () => format;
 	});
-	registerServer(program);
+	program.hook("preAction", (_program, action) => {
+		const path = commandPath(action);
+		if (isLocalOnly(path) && ctx.target().kind === "remote") {
+			throw new UsageError(
+				`\`uruk ${path}\` works on this machine's files and is not available in remote mode (URUK_URL or [remote] in config.toml is set)`,
+			);
+		}
+	});
+	registerServer(program, ctx);
 	registerProject(program, ctx);
 	registerRepo(program, ctx);
 	registerBrain(program, ctx);
@@ -51,6 +62,8 @@ function buildProgram(ctx: Ctx): Command {
 	registerFeature(program, ctx);
 	registerRoadmap(program, ctx);
 	registerImport(program, ctx);
+	registerWeb(program, ctx);
+	registerToken(program, ctx);
 	requireNonEmptyArgs(program);
 	return program;
 }
@@ -69,18 +82,33 @@ function requireNonEmptyArgs(cmd: Command): void {
 	for (const sub of cmd.commands) requireNonEmptyArgs(sub);
 }
 
-/** The socket client, created on first use so `--help`/`--describe` never read config. */
-function lazyClient(): () => Client {
-	let client: Client | undefined;
+/** `brain sync` for the action command `sync` under `brain`. */
+function commandPath(cmd: Command): string {
+	const names: string[] = [];
+	for (let c: Command | null = cmd; c?.parent; c = c.parent) {
+		names.unshift(c.name());
+	}
+	return names.join(" ");
+}
+
+/** Created on first use so `--help`/`--describe` never read config. */
+function lazy<T>(make: () => T): () => T {
+	let value: { v: T } | undefined;
 	return () => {
-		if (client) return client;
-		// A bad config.toml throws a plain Error: reported as a setup error (exit 2).
-		client = new Client(
-			loadConfig().socketPath,
-			timeoutMs(process.env.URUK_TIMEOUT_MS),
-		);
-		return client;
+		value ??= { v: make() };
+		return value.v;
 	};
+}
+
+/** A bad config.toml throws a plain Error: reported as a setup error (exit 2). */
+function clientFor(target: Target): Client {
+	const timeout = timeoutMs(process.env.URUK_TIMEOUT_MS);
+	return target.kind === "local"
+		? new Client(new SocketTransport(target.config.socketPath), timeout)
+		: new Client(
+				new HttpTransport(target.remote.url, target.remote.token),
+				timeout,
+			);
 }
 
 function timeoutMs(value: string | undefined): number {
@@ -95,11 +123,13 @@ function timeoutMs(value: string | undefined): number {
 
 async function main(argv: readonly string[]): Promise<number> {
 	exitQuietlyOnEpipe();
-	const client = lazyClient();
+	const target = lazy(() => resolveTarget());
+	const client = lazy(() => clientFor(target()));
 	const ctx: Ctx = {
 		get client() {
 			return client();
 		},
+		target,
 		format: () => "text",
 		cwd: process.cwd(),
 	};
