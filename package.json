@@ -13,7 +13,8 @@
 		"lint:fix": "biome check --write .",
 		"test": "vitest run",
 		"audit": "pnpm audit --audit-level high",
-		"check": "pnpm typecheck && pnpm lint && pnpm test && pnpm audit"
+		"check": "pnpm typecheck && pnpm lint && pnpm test && pnpm e2e && pnpm audit",
+		"e2e": "pnpm --filter @uruk/web e2e"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
