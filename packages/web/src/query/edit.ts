@@ -4,6 +4,7 @@ import {
 	QUERY_KEY_ALIASES,
 	type QueryError,
 	type QueryTerm,
+	quote,
 } from "@uruk/contract";
 
 export type Canonical =
@@ -23,8 +24,6 @@ export function resolveKey(key: string): string {
 	return QUERY_KEY_ALIASES[key] ?? key;
 }
 
-const NEEDS_QUOTES = /[\s,]/;
-
 /** `[-]key:v1,v2`, quoting values with spaces or commas; "" when there are no values. */
 export function termText(
 	negated: boolean,
@@ -33,8 +32,7 @@ export function termText(
 ): string {
 	const parts = values.filter((v) => v !== "");
 	if (parts.length === 0) return "";
-	const quoted = parts.map((v) => (NEEDS_QUOTES.test(v) ? `"${v}"` : v));
-	return `${negated ? "-" : ""}${key}:${quoted.join(",")}`;
+	return `${negated ? "-" : ""}${key}:${parts.map(quote).join(",")}`;
 }
 
 /** `text` with `term`'s span replaced (an empty replacement removes the term). */
