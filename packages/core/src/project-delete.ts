@@ -53,7 +53,8 @@ export function previewDeletion(db: Db, project: ProjectRow): ProjectDeletion {
  * Deletes an archived project and everything it owns in one transaction:
  * tickets with their edges (both directions), activities, meta and aliases,
  * plus `<key>-<n>` aliases (so the key can be reused) and its repo rows.
- * Children in other projects are kept and moved to the top level. Features,
+ * Children in other projects are kept, moved to the top level and get an
+ * activity naming the deleted parent. Features,
  * roadmaps, brains, views and files on disk are untouched.
  */
 export function deleteProject(db: Db, project: ProjectRow): ProjectDeletion {
@@ -65,8 +66,16 @@ export function deleteProject(db: Db, project: ProjectRow): ProjectDeletion {
 		const detach = db.prepare(
 			"UPDATE ticket SET parent_id = NULL, rank = ?, updated_at = ? WHERE id = ?",
 		);
+		const note = db.prepare(
+			"INSERT INTO activity (ticket_id, timestamp, author, message) VALUES (?, ?, 'uruk', ?)",
+		);
 		for (const child of foreignChildren(db, id)) {
-			detach.run(appendRank(db, scope, null, child), at, child);
+			detach.run(appendRank(db, scope, null, child.id), at, child.id);
+			note.run(
+				child.id,
+				at,
+				`parent ${project.key}-${child.parentSeq} removed: project ${project.key} was deleted`,
+			);
 		}
 		const removeAlias = db.prepare("DELETE FROM ticket_alias WHERE alias = ?");
 		for (const alias of keyAliases(db, project)) removeAlias.run(alias);
@@ -92,15 +101,17 @@ function assertArchived(project: ProjectRow): void {
 	}
 }
 
-/** Ids of tickets in other projects whose parent is in project `id`. */
-function foreignChildren(db: Db, id: number): number[] {
-	const rows = db
+/** Tickets in other projects whose parent is in project `id`, with that parent's seq. */
+function foreignChildren(
+	db: Db,
+	id: number,
+): { id: number; parentSeq: number }[] {
+	return db
 		.prepare(
-			`SELECT c.id FROM ticket c JOIN ticket p ON p.id = c.parent_id
+			`SELECT c.id, p.seq AS parentSeq FROM ticket c JOIN ticket p ON p.id = c.parent_id
 			 WHERE p.project_id = ? AND c.project_id != ? ORDER BY c.rank, c.id`,
 		)
-		.all(id, id) as { id: number }[];
-	return rows.map((row) => row.id);
+		.all(id, id) as { id: number; parentSeq: number }[];
 }
 
 /**

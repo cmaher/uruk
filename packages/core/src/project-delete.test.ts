@@ -110,6 +110,15 @@ describe("project delete", () => {
 		expect(after.ticket.filter((t) => t.id !== ur2)).toEqual(
 			before.ticket.filter((t) => !isOwn(t.id) && t.id !== ur2),
 		);
+		// The detached child gets one activity naming its deleted parent.
+		const notes = after.activity.filter((a) => a.author === "uruk");
+		expect(notes).toEqual([
+			expect.objectContaining({
+				ticket_id: ur2,
+				message: "parent gs-1 removed: project gs was deleted",
+			}),
+		]);
+		after.activity = after.activity.filter((a) => a.author !== "uruk");
 		expect(after).toEqual({
 			...before,
 			ticket: after.ticket,
