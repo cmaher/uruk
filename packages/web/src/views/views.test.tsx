@@ -207,11 +207,16 @@ describe("view tabs", () => {
 		// Working state survives a tab switch.
 		fireEvent.keyDown(document.body, { key: "1" });
 		fireEvent.keyDown(document.body, { key: "2" });
+		await screen.findByRole("tab", { name: /Open/, selected: true });
 		await waitFor(() => expect(projectSelect().value).toBe("ur"));
-		fireEvent.click(screen.getByRole("button", { name: "Revert" }));
-		expect(screen.queryByRole("img", { name: "modified" })).toBeNull();
+		fireEvent.click(await screen.findByRole("button", { name: "Revert" }));
+		await waitFor(() =>
+			expect(screen.queryByRole("img", { name: "modified" })).toBeNull(),
+		);
 		expect(projectSelect().value).toBe("");
-		expect(queries(requests).at(-1)).toBe("status:open,in_progress");
+		await waitFor(() =>
+			expect(queries(requests).at(-1)).toBe("status:open,in_progress"),
+		);
 	});
 
 	it("Save as creates a view from the working state and leaves the original saved", async () => {
@@ -257,12 +262,14 @@ describe("view tabs", () => {
 			query: "status:open,in_progress",
 		});
 
+		// The menu acts on the active tab: wait until the new view is it.
+		await screen.findByRole("tab", { name: "Bugs", selected: true });
 		fireEvent.click(screen.getByRole("button", { name: "Rename…" }));
-		const name = screen.getByRole("textbox", { name: "view name" });
-		expect((name as HTMLInputElement).value).toBe("Bugs");
+		const name = await screen.findByRole("textbox", { name: "view name" });
+		await waitFor(() => expect((name as HTMLInputElement).value).toBe("Bugs"));
 		fireEvent.change(name, { target: { value: "Defects" } });
 		fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-		await waitFor(() => expect(tabs()).toContain("Defects"));
+		await screen.findByRole("tab", { name: "Defects", selected: true });
 		expect(mutations().at(-1)).toMatchObject({
 			method: "PATCH",
 			path: "/api/views/V-3",
@@ -270,6 +277,8 @@ describe("view tabs", () => {
 		});
 
 		fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+		// Nothing is deleted until the confirm.
+		await screen.findByRole("dialog", { name: "Delete view Defects?" });
 		expect(mutations().at(-1)?.method).toBe("PATCH");
 		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 		await waitFor(() => expect(router.state.location.pathname).toBe("/v/V-2"));
