@@ -89,3 +89,24 @@ test("create, list and delete repos", async () => {
 		await t.fail(routes.deleteRepo, { key: "gs", name: "web" }),
 	).toMatchObject({ status: 404, code: "not_found" });
 });
+
+test("archive and unarchive through update; list keeps archived projects", async () => {
+	const t = testApp();
+	await t.ok(routes.createProject, {}, { body: { key: "gs" } });
+	const archived = await t.ok(
+		routes.updateProject,
+		{ key: "gs" },
+		{ body: { archived: true } },
+	);
+	expect(archived.archived_at).toEqual(expect.any(String));
+	expect(await t.ok(routes.listProjects)).toEqual([
+		expect.objectContaining({ key: "gs", archived_at: archived.archived_at }),
+	]);
+	expect(
+		await t.ok(
+			routes.updateProject,
+			{ key: "gs" },
+			{ body: { archived: false } },
+		),
+	).toMatchObject({ archived_at: null });
+});

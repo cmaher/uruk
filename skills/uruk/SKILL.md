@@ -108,6 +108,7 @@ Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features 
 | `uruk project init <key> [--root <dir>] [--brain <name>] [--github] [--name <n>]` | One idempotent setup: git init, private GitHub repo (`--github`), registration, brain section. Root defaults to cwd; prefer the `project:new` skill |
 | `uruk project show [key] --output json` | Project (default: cwd's) incl. `brain`, `brain_section` (default `projects/<key>`) and absolute `brain_dir` |
 | `uruk project update <key> --brain <name> [--section <rel>]` / `--no-brain` | Set or clear the project's brain section |
+| `uruk project archive <key>` / `unarchive <key>` | Hide a project from the web UI's pickers (or restore it); its tickets, IDs and queries keep working. `project list` shows every project with an ARCHIVED date; JSON has `archived_at` |
 
 ## Brain
 

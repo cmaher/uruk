@@ -44,8 +44,31 @@ test("project list, update, rename and text output", async () => {
 	expect(renamed).toMatchObject({ key: "gx", name: "G" });
 
 	const list = await run(["project", "list"]);
-	expect(list.stdout).toMatch(/^KEY +NAME +ROOT$/m);
+	expect(list.stdout).toMatch(/^KEY +NAME +ROOT +ARCHIVED$/m);
 	expect(list.stdout).toMatch(/^gx +G$/m);
+});
+
+test("project archive and unarchive; list shows every project", async () => {
+	const { json, run } = e2e();
+	await json(["project", "add", "gs"]);
+	await json(["project", "add", "ur"]);
+	const archived = await json<Project>(["project", "archive", "gs"]);
+	expect(archived.archived_at).toEqual(expect.any(String));
+	const listed = await json<Project[]>(["project", "list"]);
+	expect(listed.map((p) => [p.key, p.archived_at])).toEqual([
+		["gs", archived.archived_at],
+		["ur", null],
+	]);
+	const text = await run(["project", "list"]);
+	expect(text.stdout).toMatch(
+		new RegExp(`^gs +gs +${archived.archived_at?.slice(0, 10)}$`, "m"),
+	);
+	expect(text.stdout).toMatch(/^ur +ur$/m);
+	const shown = await run(["project", "unarchive", "gs"]);
+	expect(shown.stdout).toBe("Unarchived project gs\n");
+	expect(
+		(await json<Project>(["project", "show", "gs"])).archived_at,
+	).toBeNull();
 });
 
 test("repo add/list/remove default the project from the cwd", async () => {

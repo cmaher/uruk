@@ -69,6 +69,28 @@ describe("ProjectManager", () => {
 		expect(projects.get("gs").name).toBe("Game");
 	});
 
+	test("archive sets archived_at once, keeps tickets, unarchive clears it", () => {
+		const { db, projects } = setup();
+		projects.add({ key: "gs" });
+		insertTicket(db, "gs", 1);
+		expect(projects.get("gs").archived_at).toBeNull();
+		const archived = projects.update("gs", { archived: true });
+		expect(archived.archived_at).toEqual(expect.any(String));
+		expect(projects.update("gs", { archived: true }).archived_at).toBe(
+			archived.archived_at,
+		);
+		expect(projects.update("gs", { name: "G" }).archived_at).toBe(
+			archived.archived_at,
+		);
+		expect(projects.list().map((p) => [p.key, p.archived_at])).toEqual([
+			["gs", archived.archived_at],
+		]);
+		expect(db.prepare("SELECT COUNT(*) AS n FROM ticket").get()).toEqual({
+			n: 1,
+		});
+		expect(projects.update("gs", { archived: false }).archived_at).toBeNull();
+	});
+
 	test("rename aliases every ticket and changes the key", () => {
 		const { db, projects } = setup();
 		projects.add({ key: "old" });

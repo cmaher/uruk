@@ -38,8 +38,13 @@ export function registerProject(program: Command, ctx: Ctx): void {
 				projects.length === 0
 					? "No projects found."
 					: table(
-							["KEY", "NAME", "ROOT"],
-							projects.map((p) => [p.key, p.name, p.root_dir ?? ""]),
+							["KEY", "NAME", "ROOT", "ARCHIVED"],
+							projects.map((p) => [
+								p.key,
+								p.name,
+								p.root_dir ?? "",
+								p.archived_at?.slice(0, 10) ?? "",
+							]),
 						),
 			);
 		});
@@ -92,6 +97,31 @@ export function registerProject(program: Command, ctx: Ctx): void {
 		},
 	);
 
+	for (const [name, archived] of [
+		["archive", true],
+		["unarchive", false],
+	] as const) {
+		project
+			.command(name)
+			.description(
+				archived
+					? "Archive a project: hidden from the web UI's pickers; tickets keep working"
+					: "Unarchive a project",
+			)
+			.argument("<key>", "project key")
+			.action(async (key: string) => {
+				const reply = await ctx.client.call(routes.updateProject, {
+					params: { key },
+					body: { archived },
+				});
+				emit(
+					ctx.format(),
+					reply,
+					(p) => `${archived ? "Archived" : "Unarchived"} project ${p.key}`,
+				);
+			});
+	}
+
 	project
 		.command("rename")
 		.description("Change a project's key; old ticket IDs keep resolving")
@@ -114,6 +144,7 @@ function formatProject(p: Project): string {
 		["Brain", p.brain],
 		["Section", p.brain_section],
 		["Brain dir", p.brain_dir],
+		["Archived", p.archived_at],
 		["Created", p.created_at],
 		["Updated", p.updated_at],
 	]);

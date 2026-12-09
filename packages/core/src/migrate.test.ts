@@ -64,7 +64,7 @@ describe("openDatabase", () => {
 describe("migrate", () => {
 	test("fresh DB gets the latest user_version and every table and index", () => {
 		const db = testDb();
-		expect(db.pragma("user_version", { simple: true })).toBe(6);
+		expect(db.pragma("user_version", { simple: true })).toBe(7);
 		expect(names(db, "table")).toEqual([
 			"activity",
 			"brain",
@@ -105,7 +105,7 @@ describe("migrate", () => {
 	test("re-running is a no-op", () => {
 		const db = testDb();
 		expect(migrate(db)).toBe(0);
-		expect(db.pragma("user_version", { simple: true })).toBe(6);
+		expect(db.pragma("user_version", { simple: true })).toBe(7);
 	});
 
 	test("a failing migration rolls back its changes and version bump", () => {
@@ -272,12 +272,40 @@ describe("schema constraints", () => {
 		migrate(db, dir);
 		expect(db.pragma("user_version", { simple: true })).toBe(5);
 		insertProject(db);
-		expect(migrate(db)).toBe(1);
-		expect(db.pragma("user_version", { simple: true })).toBe(6);
+		expect(migrate(db)).toBe(2);
+		expect(db.pragma("user_version", { simple: true })).toBe(7);
 		expect(names(db, "table")).toContain("ui_setting");
 		expect(db.prepare("SELECT key FROM project").all()).toEqual([
 			{ key: "gs" },
 		]);
+		db.close();
+	});
+
+	test("007 adds a null archived_at to every existing project", () => {
+		const dir = tempDir();
+		for (const file of [
+			"001_initial.sql",
+			"002_brain.sql",
+			"003_brain_index.sql",
+			"004_query_views.sql",
+			"005_dream.sql",
+			"006_ui_settings.sql",
+		]) {
+			copyFileSync(join(MIGRATIONS_DIR, file), join(dir, file));
+		}
+		const db = openDatabase(join(dir, "uruk.db"));
+		migrate(db, dir);
+		expect(db.pragma("user_version", { simple: true })).toBe(6);
+		const projectId = insertProject(db);
+		insertTicket(db, projectId, 1);
+		expect(migrate(db)).toBe(1);
+		expect(db.pragma("user_version", { simple: true })).toBe(7);
+		expect(db.prepare("SELECT key, archived_at FROM project").all()).toEqual([
+			{ key: "gs", archived_at: null },
+		]);
+		expect(db.prepare("SELECT COUNT(*) AS n FROM ticket").get()).toEqual({
+			n: 1,
+		});
 		db.close();
 	});
 });

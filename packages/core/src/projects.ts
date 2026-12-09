@@ -19,6 +19,8 @@ export interface Project {
 	brain_section: string | null;
 	/** Absolute `<brain.path>/<brain_section>`, or null without a brain. */
 	brain_dir: string | null;
+	/** When it was archived (hidden from the web UI's pickers); null while active. */
+	archived_at: string | null;
 	created_at: string | null;
 	updated_at: string | null;
 }
@@ -35,6 +37,7 @@ export interface ProjectRow {
 	brain_section: string | null;
 	brain_name: string | null;
 	brain_path: string | null;
+	archived_at: string | null;
 	created_at: string | null;
 	updated_at: string | null;
 }
@@ -57,6 +60,8 @@ export interface UpdateProject {
 	brain?: string | null | undefined;
 	/** Relative to the brain; `null` resets it to `projects/<key>`. */
 	brain_section?: string | null | undefined;
+	/** Archive (keeping an earlier archived_at) or unarchive. */
+	archived?: boolean | undefined;
 }
 
 export interface ResolvedCwd {
@@ -128,16 +133,24 @@ export class ProjectManager {
 			this.assertRootFree(rootDir, project.id);
 		}
 		const brain = this.brainFields(project, input);
+		const at = now();
+		const archivedAt =
+			input.archived === undefined
+				? project.archived_at
+				: input.archived
+					? (project.archived_at ?? at)
+					: null;
 		this.db
 			.prepare(
-				"UPDATE project SET name = ?, root_dir = ?, brain_id = ?, brain_section = ?, updated_at = ? WHERE id = ?",
+				"UPDATE project SET name = ?, root_dir = ?, brain_id = ?, brain_section = ?, archived_at = ?, updated_at = ? WHERE id = ?",
 			)
 			.run(
 				input.name ?? project.name,
 				rootDir,
 				brain.id,
 				brain.section,
-				now(),
+				archivedAt,
+				at,
 				project.id,
 			);
 		return this.get(key);
@@ -312,6 +325,7 @@ function toProject(row: ProjectRow): Project {
 			row.brain_path === null || section === null
 				? null
 				: join(row.brain_path, section),
+		archived_at: row.archived_at,
 		created_at: row.created_at,
 		updated_at: row.updated_at,
 	};

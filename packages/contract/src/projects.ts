@@ -16,6 +16,8 @@ export const projectSchema = z.object({
 	brain_section: z.string().nullable(),
 	/** Absolute `<brain path>/<brain_section>`. */
 	brain_dir: z.string().nullable(),
+	/** Archived projects drop out of the web UI's pickers; null while active. */
+	archived_at: timestamp.nullable(),
 	created_at: timestamp.nullable(),
 	updated_at: timestamp.nullable(),
 });
@@ -34,6 +36,8 @@ export const updateProjectRequest = z.strictObject({
 	brain: brainName.nullable().optional(),
 	/** `null` resets it to `projects/<key>`. */
 	brain_section: z.string().min(1).nullable().optional(),
+	/** Archive (an already archived project keeps its archived_at) or unarchive. */
+	archived: z.boolean().optional(),
 });
 
 export const renameProjectRequest = z.strictObject({ new_key: projectKey });
