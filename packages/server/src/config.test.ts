@@ -100,3 +100,18 @@ test("[remote] (for the CLI) is parsed and must have exactly url and token", () 
 	writeFileSync(path, '[remote]\nurl = "https://h:7477"\n');
 	expect(() => loadConfig({ URUK_HOME: home })).toThrow("invalid config");
 });
+
+test.each([
+	["unquoted", "[remote]\ntoken = SECRET-abc123\n"],
+	["unterminated", '[remote]\ntoken = "SECRET-abc123\n'],
+])("a %s [remote] token never appears in the parse error", (_name, text) => {
+	writeFileSync(join(home, "config.toml"), text);
+	let message = "";
+	try {
+		loadConfig({ URUK_HOME: home });
+	} catch (err) {
+		message = (err as Error).message;
+	}
+	expect(message).toMatch(/^invalid config .*: .+ at line 2, column \d+$/);
+	expect(message).not.toContain("SECRET");
+});

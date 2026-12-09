@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import {
 	chmodSync,
 	mkdirSync,
@@ -8,14 +9,18 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadConfig, type RunningServer, startServer } from "@uruk/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Run, spawnBin } from "./harness.js";
 
 vi.setConfig({ testTimeout: 60_000 });
+
+const BIN = fileURLToPath(new URL("../../dist/main.js", import.meta.url));
 
 let root: string;
 let home: string;
@@ -257,6 +262,179 @@ function listening(srv: Server): Promise<Server> {
 	);
 }
 
-function portOf(srv: Server): number {
+function portOf(srv: { address(): unknown }): number {
 	return (srv.address() as { port: number }).port;
 }
+
+const OURS_STATUS = () =>
+	JSON.stringify({
+		TCP: { [port]: { HTTPS: true } },
+		Web: {
+			[`box.tail.ts.net:${port}`]: {
+				Handlers: { "/": { Proxy: `http://127.0.0.1:${port}` } },
+			},
+		},
+	});
+
+function stub(name: string, body: string): string {
+	const path = join(bin, name);
+	writeFileSync(path, `#!/bin/sh\n${body}\n`);
+	chmodSync(path, 0o755);
+	return path;
+}
+
+describe("uruk web hardening", () => {
+	test("no tailnet link unless http_host is 127.0.0.1", async () => {
+		writeFileSync(join(root, "status.json"), OURS_STATUS());
+		writeFileSync(
+			join(home, "config.toml"),
+			`http_port = ${port}\nhttp_host = "::1"\n`,
+		);
+		const res = await run(["web"]);
+		expect(res.code).toBe(0);
+		expect(res.stdout).toBe(
+			`local:   http://[::1]:${port}/login#token=${token()}\n`,
+		);
+		expect(res.stderr).toContain("no tailnet link: http_host is ::1");
+	});
+
+	test("a hung tailscale costs only the tailnet link, after the local one prints", async () => {
+		const hang = stub("tailscale-hang", "exec sleep 30");
+		const started = Date.now();
+		let firstOutput = 0;
+		const res = await new Promise<Run>((resolve, reject) => {
+			const child = spawn(process.execPath, [BIN, "web"], {
+				cwd: root,
+				env: { ...process.env, URUK_HOME: home, TAILSCALE: hang },
+			});
+			let stdout = "";
+			let stderr = "";
+			child.stdout.on("data", (c: Buffer) => {
+				firstOutput ||= Date.now();
+				stdout += c;
+			});
+			child.stderr.on("data", (c: Buffer) => (stderr += c));
+			child.on("error", reject);
+			child.on("close", (code) =>
+				resolve({ code: code ?? -1, stdout, stderr }),
+			);
+		});
+		const finished = Date.now();
+		expect(res.code).toBe(0);
+		expect(res.stdout).toBe(
+			`local:   http://127.0.0.1:${port}/login#token=${token()}\n`,
+		);
+		expect(res.stderr).toContain("no answer within 5s");
+		expect(finished - started).toBeLessThan(15_000);
+		expect(finished - firstOutput).toBeGreaterThan(3_000);
+	});
+
+	test("a failing opener's error never shows the token", async () => {
+		stub("open", 'echo "cannot open $1 ($1)" >&2; exit 1');
+		stub("xdg-open", 'echo "cannot open $1 ($1)" >&2; exit 1');
+		const res = await run(["--output", "json", "web", "--open"]);
+		expect(res.code).toBe(1);
+		expect(res.stderr).toContain("<login link>");
+		expect(res.stderr).not.toContain(token());
+	});
+});
+
+describe("remote mode hardening", () => {
+	const remoteHome = () => {
+		const dir = join(root, "remote-home");
+		mkdirSync(dir, { recursive: true });
+		return dir;
+	};
+	const remote = (env: NodeJS.ProcessEnv) =>
+		run(["--output", "json", "project", "list"], {
+			URUK_HOME: remoteHome(),
+			URUK_URL: httpUrl,
+			URUK_TOKEN: token(),
+			...env,
+		});
+
+	test("a config.toml syntax error never echoes a [remote] token", async () => {
+		writeFileSync(
+			join(remoteHome(), "config.toml"),
+			'[remote]\nurl = "https://h.ts.net:7477"\ntoken = SECRET-abc123\n',
+			{ mode: 0o600 },
+		);
+		const res = await run(["project", "list"], { URUK_HOME: remoteHome() });
+		expect(res.code).toBe(2);
+		expect(res.stderr).toContain("at line 3, column");
+		expect(res.stderr).not.toContain("SECRET");
+	});
+
+	test("a world-readable [remote] config is refused even when the env overrides it", async () => {
+		const config = join(remoteHome(), "config.toml");
+		writeFileSync(
+			config,
+			'[remote]\nurl = "https://h.ts.net:7477"\ntoken = "t"\n',
+		);
+		chmodSync(config, 0o644);
+		const res = await remote({});
+		expect(res.code).toBe(2);
+		expect(res.stderr).toContain("readable by others");
+	});
+
+	test("http:// to a loopback host is allowed", async () => {
+		const res = await remote({ URUK_URL: `http://localhost:${port}` });
+		expect(res).toMatchObject({ code: 0, stdout: '{"data":[]}\n' });
+	});
+
+	test("http:// to a non-loopback host is refused", async () => {
+		const res = await remote({ URUK_URL: "http://box.tail.ts.net:7477" });
+		expect(res.code).toBe(2);
+		expect(res.stderr).toContain("in the clear");
+	});
+
+	test.each([
+		["user name", "http://u@127.0.0.1:1"],
+		["password", "http://:p@127.0.0.1:1"],
+		["path", "http://127.0.0.1:1/base"],
+		["query", "http://127.0.0.1:1/?q=1"],
+		["fragment", "http://127.0.0.1:1/#h"],
+		["scheme", "ftp://127.0.0.1:1"],
+	])("a URL with a %s is refused", async (_name, url) => {
+		const res = await remote({ URUK_URL: url });
+		expect(res.code).toBe(2);
+		expect(res.stderr).toContain("must be an http(s) origin");
+	});
+
+	test.each([
+		["LF", "abc\nX-Injected: 1"],
+		["CR", "abc\rX-Injected: 1"],
+		["space", "abc def"],
+	])("a token with %s is refused without echoing it", async (_name, bad) => {
+		const res = await remote({ URUK_TOKEN: bad });
+		expect(res.code).toBe(2);
+		expect(res.stderr).toContain("printable ASCII");
+		expect(res.stderr).not.toContain("Injected");
+	});
+
+	test("a redirect is refused and never followed", async () => {
+		let followed = 0;
+		const target = createHttpServer((_req, res) => {
+			followed++;
+			res.setHeader("content-type", "application/json");
+			res.end('{"data":[]}');
+		});
+		await new Promise<void>((r) => target.listen(0, "127.0.0.1", r));
+		const redirector = createHttpServer((req, res) => {
+			res.statusCode = 302;
+			res.setHeader("location", `http://127.0.0.1:${portOf(target)}${req.url}`);
+			res.end();
+		});
+		await new Promise<void>((r) => redirector.listen(0, "127.0.0.1", r));
+		try {
+			const res = await remote({
+				URUK_URL: `http://127.0.0.1:${portOf(redirector)}`,
+			});
+			expect(res.code).toBe(3);
+			expect(followed).toBe(0);
+		} finally {
+			target.close();
+			redirector.close();
+		}
+	});
+});

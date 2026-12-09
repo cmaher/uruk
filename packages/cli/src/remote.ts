@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { isIPv4 } from "node:net";
 import { join } from "node:path";
 import { loadConfig, type ServerConfig } from "@uruk/server/config";
 import { UsageError } from "./errors.js";
@@ -19,6 +20,9 @@ export type Target =
  * config.toml, which must then be private to the user (no group/other bits).
  */
 export function resolveTarget(env: NodeJS.ProcessEnv = process.env): Target {
+	const config = loadConfig(env);
+	// A token in config.toml must be private even when the env overrides it.
+	if (config.remote !== undefined) assertPrivate(config.home);
 	const { URUK_URL: url, URUK_TOKEN: token } = env;
 	if (url || token) {
 		if (!url || !token) {
@@ -28,19 +32,24 @@ export function resolveTarget(env: NodeJS.ProcessEnv = process.env): Target {
 		}
 		return { kind: "remote", remote: validRemote(url, token, "URUK_URL") };
 	}
-	const config = loadConfig(env);
 	if (config.remote === undefined) return { kind: "local", config };
-	const path = join(config.home, "config.toml");
+	return {
+		kind: "remote",
+		remote: validRemote(
+			config.remote.url,
+			config.remote.token,
+			`[remote] url in ${join(config.home, "config.toml")}`,
+		),
+	};
+}
+
+function assertPrivate(home: string): void {
+	const path = join(home, "config.toml");
 	if ((statSync(path).mode & 0o077) !== 0) {
 		throw new UsageError(
 			`${path} holds a [remote] token but is readable by others; run \`chmod 600 ${path}\``,
 		);
 	}
-	const { url: configUrl, token: configToken } = config.remote;
-	return {
-		kind: "remote",
-		remote: validRemote(configUrl, configToken, `[remote] url in ${path}`),
-	};
 }
 
 /** The local config, or a usage error naming `what` when remote mode is configured. */
@@ -67,7 +76,10 @@ export function isLocalOnly(path: string): boolean {
 	return LOCAL_ONLY.some((p) => path === p || path.startsWith(`${p} `));
 }
 
-/** The URL must be a bare http(s) origin; the token is never echoed. */
+/**
+ * The URL must be a bare https origin, or http to a loopback host (plain http
+ * elsewhere would send the token in the clear); the token is never echoed.
+ */
 function validRemote(url: string, token: string, source: string): Remote {
 	const parsed = URL.canParse(url) ? new URL(url) : undefined;
 	if (
@@ -83,10 +95,24 @@ function validRemote(url: string, token: string, source: string): Remote {
 			`${source} must be an http(s) origin such as https://host.example.ts.net:7477`,
 		);
 	}
+	if (parsed.protocol === "http:" && !isLoopback(parsed.hostname)) {
+		throw new UsageError(
+			`${source} uses http:// to a non-loopback host, which would send the token in the clear; use https://`,
+		);
+	}
 	if (!/^[\x21-\x7e]+$/.test(token)) {
 		throw new UsageError(
 			"the remote token must be printable ASCII without spaces",
 		);
 	}
 	return { url: parsed.origin, token };
+}
+
+/** `localhost`, 127.0.0.0/8 or `[::1]` (URL hostnames keep IPv6 brackets). */
+function isLoopback(hostname: string): boolean {
+	return (
+		hostname === "localhost" ||
+		hostname === "[::1]" ||
+		(isIPv4(hostname) && hostname.startsWith("127."))
+	);
 }

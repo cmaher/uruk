@@ -230,3 +230,30 @@ test("bad action: exit 2", async () => {
 	expect(res.code).toBe(2);
 	expect(calls()).toEqual([]);
 });
+
+test.each([
+	[
+		"http_host ::1",
+		`http_port = ${PORT}\nhttp_host = "::1"\n`,
+		"http_host is ::1",
+	],
+	["http_port 443", "http_port = 443\n", "http_port 443"],
+])("%s: exit 2 without calling tailscale", async (_name, config, message) => {
+	writeFileSync(join(home, "config.toml"), config);
+	status(OURS);
+	for (const action of ["on", "off", "status"]) {
+		const res = await tailnet(action);
+		expect(res.code).toBe(2);
+		expect(res.stderr).toContain(message);
+	}
+	expect(calls()).toEqual([]);
+});
+
+test("a hung tailscale fails after 5s with exit 1", async () => {
+	writeFileSync(join(root, "tailscale"), "#!/bin/sh\nexec sleep 30\n");
+	const started = Date.now();
+	const res = await tailnet("on");
+	expect(res.code).toBe(1);
+	expect(res.stderr).toContain("no answer within 5s");
+	expect(Date.now() - started).toBeLessThan(15_000);
+}, 60_000);

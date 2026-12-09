@@ -4,6 +4,8 @@
 #   on      add `/ -> http://127.0.0.1:<port>` on that port only if it is free
 #   off     remove it only if it is exactly uruk's handler
 #   status  print the tailnet URL if uruk's handler is installed
+# Accepted risk: serve status is read, then changed, in separate tailscale
+# calls (no compare-and-set), so another change in between is not detected.
 # The logic lives in packages/cli/src/tailnet-cli.ts (needs `make build`).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)

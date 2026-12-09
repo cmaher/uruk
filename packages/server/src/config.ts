@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { parse } from "smol-toml";
+import { parse, TomlError } from "smol-toml";
 import { z } from "zod";
 
 export interface ServerConfig {
@@ -77,15 +77,28 @@ function configPath(home: string, value: string): string {
 }
 
 function parseConfig(path: string): z.infer<typeof configFile> {
+	const text = readFileSync(path, "utf8");
 	let raw: unknown;
 	try {
-		raw = parse(readFileSync(path, "utf8"));
+		raw = parse(text);
 	} catch (err) {
-		throw new Error(`invalid config ${path}: ${(err as Error).message}`);
+		throw new Error(`invalid config ${path}: ${syntaxError(err)}`);
 	}
 	const result = configFile.safeParse(raw);
 	if (!result.success) {
 		throw new Error(`invalid config ${path}: ${z.prettifyError(result.error)}`);
 	}
 	return result.data;
+}
+
+/**
+ * The TOML error's reason and position only: its message carries a code frame
+ * quoting the file, which may hold a `[remote]` token.
+ */
+function syntaxError(err: unknown): string {
+	if (!(err instanceof TomlError)) return "not valid TOML";
+	const reason = err.message
+		.split("\n", 1)[0]
+		?.replace(/^Invalid TOML document: /, "");
+	return `${reason} at line ${err.line}, column ${err.column}`;
 }

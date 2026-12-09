@@ -3,14 +3,16 @@
  * `scripts/tailnet.sh on|off|status`: exposes uruk's TCP listener on the
  * tailnet with `tailscale serve` on HTTPS port `http_port`, never touching a
  * handler it did not install, another port, or the rest of the serve config.
+ * See tailnet.ts for the accepted read-then-write (TOCTOU) window.
  */
-import { loadConfig } from "@uruk/server/config";
+import { loadConfig, type ServerConfig } from "@uruk/server/config";
 import { EXIT, FailedError, UsageError } from "./errors.js";
 import {
 	type Entry,
 	findTailscale,
 	proxyTarget,
 	serveState,
+	tailnetPort,
 	tailscale,
 } from "./tailnet.js";
 
@@ -65,20 +67,15 @@ async function main(args: string[]): Promise<number> {
 	return EXIT.ok;
 }
 
-/** `http_port` from `$URUK_HOME/config.toml`; required. */
+/** `tailnetPort` of `$URUK_HOME/config.toml`; a bad config is a usage error. */
 function httpPort(): number {
-	let port: number | undefined;
+	let config: ServerConfig;
 	try {
-		port = loadConfig().httpPort;
+		config = loadConfig();
 	} catch (err) {
 		throw new UsageError((err as Error).message);
 	}
-	if (port === undefined) {
-		throw new UsageError(
-			"http_port is not set in config.toml; uruk has no TCP listener to expose",
-		);
-	}
-	return port;
+	return tailnetPort(config);
 }
 
 function refuse(port: number, entries: Entry[]): FailedError {

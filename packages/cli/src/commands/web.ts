@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { ServerConfig } from "@uruk/server/config";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
 import { FailedError, UsageError } from "../errors.js";
 import { emitLocal } from "../output.js";
 import { localConfig } from "../remote.js";
-import { findTailscale, serveState } from "../tailnet.js";
+import { findTailscale, serveState, tailnetPort } from "../tailnet.js";
 import { currentToken } from "./token.js";
 
 const run = promisify(execFile);
@@ -37,14 +38,15 @@ export function registerWeb(program: Command, ctx: Ctx): void {
 			const links: Links = {
 				local: `http://${host}:${config.httpPort}${login}`,
 			};
-			const tailnet = await tailnetUrl(config.httpPort);
+			const text = ctx.format() === "text";
+			// The local link never waits on tailscale.
+			if (text) process.stdout.write(`local:   ${links.local}\n`);
+			const tailnet = await tailnetUrl(config);
 			if (tailnet !== undefined) links.tailnet = `${tailnet}${login}`;
-			emitLocal(ctx.format(), links, (l) =>
-				[
-					`local:   ${l.local}`,
-					...(l.tailnet ? [`tailnet: ${l.tailnet}`] : []),
-				].join("\n"),
-			);
+			if (text && links.tailnet) {
+				process.stdout.write(`tailnet: ${links.tailnet}\n`);
+			}
+			if (!text) emitLocal("json", links, () => "");
 			if (opts.open) await openUrl(links.local);
 		});
 }
@@ -53,11 +55,11 @@ export function registerWeb(program: Command, ctx: Ctx): void {
  * The tailnet origin when uruk's own serve handler is installed. A failing
  * tailscale only costs the tailnet link: it is reported, the local one still prints.
  */
-async function tailnetUrl(port: number): Promise<string | undefined> {
+async function tailnetUrl(config: ServerConfig): Promise<string | undefined> {
 	const bin = findTailscale();
 	if (bin === undefined) return undefined;
 	try {
-		const state = await serveState(bin, port);
+		const state = await serveState(bin, tailnetPort(config));
 		return state.kind === "ours" ? state.url : undefined;
 	} catch (err) {
 		process.stderr.write(
@@ -73,7 +75,7 @@ async function openUrl(url: string): Promise<void> {
 		await run(opener, [url]);
 	} catch (err) {
 		throw new FailedError(
-			`${opener} failed: ${(err as Error).message.replace(url, "<login link>")}`,
+			`${opener} failed: ${(err as Error).message.replaceAll(url, "<login link>")}`,
 		);
 	}
 }
