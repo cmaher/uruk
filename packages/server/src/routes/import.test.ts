@@ -42,7 +42,7 @@ test("a body over the size limit is rejected before parsing", async () => {
 	const res = await t.request(routes.importUr.path, {
 		method: "POST",
 		headers: {
-			"content-type": "text/plain",
+			"content-type": "application/x-ndjson",
 			"content-length": String(IMPORT_MAX_BYTES + 1),
 		},
 		body: "x",

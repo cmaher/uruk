@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** `POST /import/ur` takes ur's `ur ticket export` JSONL as a text/plain body. */
+/** `POST /import/ur` takes ur's `ur ticket export` JSONL as an application/x-ndjson body (not text/plain, which the TCP guard refuses as a cross-site "simple" type). */
 export const importUrRequest = z.string().min(1);
 
 const count = z.number().int().min(0);

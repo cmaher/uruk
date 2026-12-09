@@ -64,7 +64,7 @@ export class ApiClient {
 		const init: RequestInit = {
 			method: route.method,
 			// Every write declares its type, body or not: the server refuses
-			// a non-JSON write over TCP (cross-site "simple" requests).
+			// a write with no or a CORS-safelisted type over TCP.
 			headers:
 				route.method === "GET"
 					? { accept: "application/json" }
@@ -75,7 +75,7 @@ export class ApiClient {
 		};
 		if (input.body !== undefined) {
 			init.body =
-				contentType === "text/plain"
+				contentType === "application/x-ndjson"
 					? String(input.body)
 					: JSON.stringify(input.body);
 		}

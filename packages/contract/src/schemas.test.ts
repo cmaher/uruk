@@ -330,13 +330,13 @@ describe("routes", () => {
 		]);
 	});
 
-	test("import takes a text/plain body; everything else defaults to JSON", () => {
+	test("import takes an application/x-ndjson body; everything else defaults to JSON", () => {
 		const types = Object.entries(routes).map(([name, route]) => [
 			name,
 			"contentType" in route ? route.contentType : "application/json",
 		]);
 		expect(types.filter(([, type]) => type !== "application/json")).toEqual([
-			["importUr", "text/plain"],
+			["importUr", "application/x-ndjson"],
 		]);
 	});
 

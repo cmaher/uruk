@@ -82,7 +82,7 @@ export interface Route {
 	query?: z.ZodType;
 	body?: z.ZodType;
 	/** Request body encoding; `application/json` when absent. */
-	contentType?: "application/json" | "text/plain";
+	contentType?: "application/json" | "application/x-ndjson";
 	/**
 	 * Response encoding; `application/json` (the `{data}` envelope) when absent.
 	 * For `text/event-stream`, `response` validates each event's `data:` JSON.
@@ -432,7 +432,7 @@ export const routes = {
 		method: "POST",
 		path: "/api/import/ur",
 		body: importUrRequest,
-		contentType: "text/plain",
+		contentType: "application/x-ndjson",
 		response: importUrResponse,
 	},
 } as const satisfies Record<string, Route>;

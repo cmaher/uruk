@@ -62,7 +62,7 @@ export interface MountOptions {
 
 /**
  * A `Mount` that registers each handler at the contract route's method and
- * path. Query and body (JSON, or raw text for `text/plain` routes) are parsed
+ * path. Query and body (JSON, or raw text for `application/x-ndjson` routes) are parsed
  * with the route's schemas (failures are `invalid_argument`) and the result is
  * wrapped in the `{data}` envelope. A mutating route's events are published
  * only after its handler returned.
@@ -82,7 +82,7 @@ export function mounter(app: Hono<AppEnv>, options: MountOptions): Mount {
 			const body = route.body
 				? parse(
 						route.body,
-						route.contentType === "text/plain"
+						route.contentType === "application/x-ndjson"
 							? await c.req.text()
 							: await readJson(c),
 						"body",

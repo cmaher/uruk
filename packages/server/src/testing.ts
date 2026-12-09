@@ -55,7 +55,7 @@ export function testApp(): TestApp {
 				? {}
 				: {
 						body:
-							route.contentType === "text/plain"
+							route.contentType === "application/x-ndjson"
 								? String(init.body)
 								: JSON.stringify(init.body),
 						headers: {

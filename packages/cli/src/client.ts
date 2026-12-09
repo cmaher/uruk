@@ -36,7 +36,7 @@ export class Client {
 		const payload =
 			input.body === undefined
 				? undefined
-				: route.contentType === "text/plain"
+				: route.contentType === "application/x-ndjson"
 					? String(input.body)
 					: JSON.stringify(input.body);
 		const { status, text } = await this.transport.send(

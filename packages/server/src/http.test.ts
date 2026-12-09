@@ -124,7 +124,7 @@ test.each([
 	"localhost:PORT",
 	"LOCALHOST:PORT",
 	"mini.tail1234.ts.net",
-	"mini.tail1234.ts.net:7477",
+	"mini.tail1234.ts.net:PORT",
 ])("Host %s is served", async (host) => {
 	const res = await raw("/api/health", {
 		headers: { host: host.replace("PORT", port) },
@@ -139,6 +139,8 @@ test.each([
 	"127.0.0.1:1",
 	"localhost:1",
 	"ts.net",
+	"mini.tail1234.ts.net:1",
+	"mini.tail1234.ts.net:443",
 	"evil.ts.net.example.com:PORT",
 ])(
 	"Host %s (DNS rebinding, another port) is a 403 on every path",
@@ -164,7 +166,7 @@ test("a same-origin JSON POST works, with or without Origin", async () => {
 			})
 		).status,
 	).toBe(200);
-	// Through `tailscale serve`: https on the tailnet name.
+	// Through `tailscale serve` with the Host preserved: https on the tailnet name.
 	expect(
 		(
 			await createProject({
@@ -176,11 +178,25 @@ test("a same-origin JSON POST works, with or without Origin", async () => {
 });
 
 test.each([
+	"https://mini.tail1234.ts.net",
+	"https://mini.tail1234.ts.net:PORT",
+])(
+	"through `tailscale serve` with a loopback Host, Origin %s is allowed",
+	async (origin) => {
+		const res = await createProject({ origin: origin.replace("PORT", port) });
+		expect(res.status).toBe(200);
+	},
+);
+
+test.each([
 	"http://evil.example",
 	"null",
 	`http://localhost:${"PORT"}`,
 	"http://127.0.0.1:1",
-	"https://other.tail1234.ts.net",
+	"http://mini.tail1234.ts.net",
+	"https://mini.tail1234.ts.net:1",
+	"https://ts.net",
+	"https://mini.tail1234.ts.net.evil.example",
 ])("a POST from Origin %s is a 403", async (origin) => {
 	const res = await createProject({ origin: origin.replace("PORT", port) });
 	expect(res.status).toBe(403);
@@ -200,6 +216,11 @@ test.each([
 		expect(code(res)).toBe("forbidden");
 	},
 );
+
+test("a non-safelisted type such as application/x-ndjson passes the guard", async () => {
+	const res = await createProject({ "content-type": "application/x-ndjson" });
+	expect(res.status).toBe(200);
+});
 
 test("a body without Content-Type is a 403; no body at all passes the guard", async () => {
 	const untyped = await raw("/api/projects", {

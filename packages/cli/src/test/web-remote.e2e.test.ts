@@ -19,6 +19,9 @@ import { type Run, spawnBin, spawnProgram } from "./harness.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 
+const UR_EXPORT = fileURLToPath(
+	new URL("../../../core/test/fixtures/ur-export.jsonl", import.meta.url),
+);
 const BIN = fileURLToPath(new URL("../../dist/main.js", import.meta.url));
 
 let root: string;
@@ -193,6 +196,15 @@ describe("remote mode", () => {
 			stderr: "",
 			stdout: '{"data":[]}\n',
 		});
+	});
+
+	test("import ur works over TCP: its body passes the drive-by guard", async () => {
+		const res = await remote(["--output", "json", "import", "ur", UR_EXPORT]);
+		expect(res).toMatchObject({ code: 0, stderr: "" });
+		const { data } = JSON.parse(res.stdout) as {
+			data: { imported: { tickets: number } };
+		};
+		expect(data.imported.tickets).toBeGreaterThan(0);
 	});
 
 	test("[remote] url in config.toml works", async () => {
