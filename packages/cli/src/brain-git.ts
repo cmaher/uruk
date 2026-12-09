@@ -112,9 +112,26 @@ async function subdirs(dir: string, parent: string): Promise<string[]> {
 	return lines(await git(dir, ...args));
 }
 
+/** Whether `section` is a directory at HEAD. */
+export async function isSection(
+	dir: string,
+	section: string,
+): Promise<boolean> {
+	const type = await gitMaybe(dir, "cat-file", "-t", `HEAD:${section}`);
+	return type?.trim() === "tree";
+}
+
+/** Whether `parent` has files of its own (not in subdirectories) at HEAD. */
+async function hasOwnFiles(dir: string, parent: string): Promise<boolean> {
+	const entries = lines(await git(dir, "ls-tree", "HEAD", "--", `${parent}/`));
+	return entries.some((e) => !e.split(/\s+/, 3)[1]?.startsWith("tree"));
+}
+
 /**
  * The set without `section`. An ancestor in the set is replaced by its
- * subdirectories down to the section's parent, so its siblings stay.
+ * subdirectories down to the section's parent, so its siblings stay. Cone mode
+ * keeps a directory's own files only while one of its subdirectories is in
+ * the set, so removing the only subdirectory of a directory with files refuses.
  */
 export async function withoutSection(
 	dir: string,
@@ -131,7 +148,13 @@ export async function withoutSection(
 	for (const part of section.slice(ancestor.length + 1).split("/")) {
 		const children = await subdirs(dir, parent);
 		const child = parent === "" ? part : `${parent}/${part}`;
-		next = [...next, ...children.filter((c) => c !== child)];
+		const siblings = children.filter((c) => c !== child);
+		if (siblings.length === 0 && (await hasOwnFiles(dir, parent))) {
+			throw new UsageError(
+				`cannot remove ${section}: it is the only subdirectory of ${parent}, and cone mode cannot keep ${parent}'s own files without it; remove ${parent} instead`,
+			);
+		}
+		next = [...next, ...siblings];
 		parent = child;
 	}
 	return next;
@@ -179,4 +202,9 @@ export async function hasChanges(
 		...paths,
 	);
 	return status.trim() !== "";
+}
+
+/** Whether `path` differs from HEAD (staged, unstaged or untracked). */
+export async function isDirty(dir: string, path: string): Promise<boolean> {
+	return hasChanges(dir, [path]);
 }

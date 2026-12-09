@@ -1,4 +1,6 @@
-import { routes } from "@uruk/contract";
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { createBrainRequest, routes } from "@uruk/contract";
 import type { Command } from "commander";
 import { clone } from "../../brain-git.js";
 import type { Ctx } from "../../context.js";
@@ -22,15 +24,38 @@ export function registerBrainClone(brain: Command, ctx: Ctx): void {
 				name: string,
 				opts: { remote: string; path: string; sections?: string },
 			) => {
-				await assertUnregistered(ctx, name);
 				const path = absoluteDir(ctx, opts.path);
-				await clone(opts.remote, path, sectionList(opts.sections));
-				const reply = await ctx.client.call(routes.createBrain, {
-					body: { name, path, remote: opts.remote },
+				const body = createBrainRequest.safeParse({
+					name,
+					path,
+					remote: opts.remote,
 				});
+				if (!body.success) {
+					throw new UsageError(
+						body.error.issues.map((i) => i.message).join("; "),
+					);
+				}
+				await assertUnregistered(ctx, name);
+				const existed = existsSync(path);
+				await clone(opts.remote, path, sectionList(opts.sections));
+				const reply = await ctx.client
+					.call(routes.createBrain, { body: body.data })
+					.catch((err: unknown) => {
+						removeClone(path, existed);
+						throw err;
+					});
 				emit(ctx.format(), reply, (b) => `Cloned brain ${b.name} into ${path}`);
 			},
 		);
+}
+
+/** Undoes this run's clone: the dir was absent or empty before it. */
+function removeClone(path: string, existed: boolean): void {
+	const targets = existed
+		? readdirSync(path).map((entry) => join(path, entry))
+		: [path];
+	for (const target of targets)
+		rmSync(target, { recursive: true, force: true });
 }
 
 /** Fail before cloning when the name is taken, so a clone is never left unregistered. */

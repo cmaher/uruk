@@ -3,6 +3,7 @@ import { type Command, InvalidArgumentError } from "commander";
 import {
 	allSections,
 	covers,
+	isSection,
 	sections,
 	setSections,
 	withoutSection,
@@ -35,6 +36,11 @@ export function registerBrainSections(brain: Command, ctx: Ctx): void {
 				const wanted = (list ?? []).map((s) => s.replace(/\/+$/, ""));
 				if (act !== undefined && wanted.length === 0) {
 					throw new UsageError(`sections ${act} needs at least one section`);
+				}
+				for (const section of wanted) {
+					if (!(await isSection(b.path, section))) {
+						throw new UsageError(`${section} is not a directory in ${name}`);
+					}
 				}
 				if (act === "add") await add(b.path, wanted);
 				if (act === "remove") await remove(b.path, wanted);

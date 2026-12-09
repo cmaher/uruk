@@ -11,6 +11,7 @@ const SEED = {
 	"CLAUDE.md": "# brain\n",
 	"shared/a.md": "# A\nshared note\n",
 	"projects/gs/x.md": "# X\ngs note\n",
+	"projects/gs/ref/r.md": "# R\nref note\n",
 	"projects/hy/y.md": "# Y\nhy note\n",
 };
 
@@ -68,6 +69,26 @@ test("clone with sections, then add and remove sections", async () => {
 
 	const notIn = await run(["brain", "sections", "a", "remove", "nope"]);
 	expect(notIn.code).toBe(2);
+	// Paths that are not directories at HEAD are refused and change nothing.
+	for (const [act, section] of [
+		["remove", "projects/gs/nope"],
+		["add", "projects/zzz"],
+		["add", "projects/gs/x.md"],
+	]) {
+		const res = await run([
+			"brain",
+			"sections",
+			"a",
+			act as string,
+			section as string,
+		]);
+		expect(res.code, `${act} ${section}`).toBe(2);
+		expect(res.stderr).toMatch(/is not a directory in a/);
+	}
+	expect(sectionsOf(await json(["brain", "sections", "a"]))).toEqual([
+		"projects/gs",
+		"projects/hy",
+	]);
 	expect((await run(["brain", "sections", "a", "drop", "x"])).code).toBe(2);
 	expect((await run(["brain", "sections", "a", "add"])).code).toBe(2);
 });
@@ -93,6 +114,22 @@ test("full clone: sections is all; remove starts cone mode without it", async ()
 	expect(sectionsOf(data)).toEqual(["projects/gs", "shared"]);
 	expect(existsSync(join(b, "projects/hy"))).toBe(false);
 	expect(existsSync(join(b, "projects/gs/x.md"))).toBe(true);
+
+	// projects/gs has its own file and ref is its only subdirectory: cone mode
+	// cannot drop ref and keep x.md, so it refuses instead of narrowing.
+	const only = await run([
+		"brain",
+		"sections",
+		"b",
+		"remove",
+		"projects/gs/ref",
+	]);
+	expect(only.code).toBe(2);
+	expect(only.stderr).toMatch(
+		/only subdirectory of projects\/gs.*remove projects\/gs instead/,
+	);
+	expect(existsSync(join(b, "projects/gs/x.md"))).toBe(true);
+	expect(existsSync(join(b, "projects/gs/ref/r.md"))).toBe(true);
 });
 
 test("clone refuses a non-empty path, a taken name, and surfaces git errors", async () => {
@@ -123,6 +160,36 @@ test("clone refuses a non-empty path, a taken name, and surfaces git errors", as
 	expect(taken.code).toBe(2);
 	expect(existsSync(join(dir, "t"))).toBe(false);
 
+	const badName = await run([
+		"brain",
+		"clone",
+		"Bad_Name",
+		"--remote",
+		remote,
+		"--path",
+		"bn",
+	]);
+	expect(badName.code).toBe(2);
+	expect(badName.stderr).toMatch(/brain name must be lowercase/);
+	expect(existsSync(join(dir, "bn"))).toBe(false);
+
+	// Registration fails after the clone (path owned by another brain): the clone is removed.
+	await json(["brain", "add", "owner", "--path", "owned"]);
+	const owned = await run([
+		"brain",
+		"clone",
+		"new",
+		"--remote",
+		remote,
+		"--path",
+		"owned",
+	]);
+	expect(owned.code).toBe(1);
+	expect(owned.stderr).toMatch(
+		/^error\[conflict\]: path .*owned already belongs to brain owner/,
+	);
+	expect(existsSync(join(dir, "owned"))).toBe(false);
+
 	const bad = await run([
 		"brain",
 		"clone",
@@ -135,6 +202,7 @@ test("clone refuses a non-empty path, a taken name, and surfaces git errors", as
 	expect(bad.code).toBe(1);
 	expect(bad.stderr).toMatch(/^error: git clone failed: .+/);
 	expect((await json<Brain[]>(["brain", "list"])).map((b) => b.name)).toEqual([
+		"owner",
 		"taken",
 	]);
 });

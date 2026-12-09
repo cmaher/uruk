@@ -150,7 +150,47 @@ test("init never overwrites existing section files and moves a changed root", as
 	expect((await json<Project>(["project", "show", "gs"])).root_dir).toBe(
 		join(dir, "new"),
 	);
-	expect(git(brain, "status", "--porcelain")).toBe("");
+	// The user's own pre-existing file is never committed by init.
+	expect(git(brain, "status", "--porcelain")).toBe(
+		"?? projects/gs/CLAUDE.md\n",
+	);
+});
+
+test("init never commits the user's unrelated edits", async () => {
+	const { dir, env, run, json, git } = setup();
+	const remote = bareRemote(dir, env, { "CLAUDE.md": "# brain\n" });
+	const brain = join(dir, "brain");
+	await json(["brain", "clone", "main", "--remote", remote, "--path", brain]);
+	await json(["project", "init", "app", "--root", "app", "--brain", "main"]);
+	const head = git(brain, "rev-parse", "HEAD");
+
+	write(
+		join(brain, "CLAUDE.md"),
+		"# brain, edited\n- [app](projects/app/CLAUDE.md)\n",
+	);
+	write(join(brain, "projects/app/reference/CLAUDE.md"), "my notes\n");
+	const again = await json<Step[]>(["project", "init", "app", "--root", "app"]);
+	expect(new Set(again.map((s) => s.status))).toEqual(
+		new Set(["already done"]),
+	);
+	expect(git(brain, "rev-parse", "HEAD")).toBe(head);
+	expect(git(brain, "status", "--porcelain")).toBe(
+		" M CLAUDE.md\n M projects/app/reference/CLAUDE.md\n",
+	);
+
+	const other = await run([
+		"project",
+		"init",
+		"b",
+		"--root",
+		"b",
+		"--brain",
+		"main",
+	]);
+	expect(other.code).toBe(2);
+	expect(other.stderr).toMatch(/CLAUDE\.md has uncommitted changes/);
+	expect(existsSync(join(brain, "projects/b"))).toBe(false);
+	expect(git(brain, "rev-parse", "HEAD")).toBe(head);
 });
 
 test("--github runs gh once with the repo name; no brain is a skipped step", async () => {
@@ -163,7 +203,8 @@ test("--github runs gh once with the repo name; no brain is a skipped step", asy
 	);
 	chmodSync(join(bin, "gh"), 0o755);
 	const { dir, run } = setup({ PATH: `${bin}:${process.env.PATH}` });
-	const root = join(dir, "gh1");
+	// A dir named like a flag must reach gh as the repo name.
+	const root = join(dir, "-gh1");
 
 	const first = await run([
 		"project",
@@ -184,7 +225,7 @@ test("--github runs gh once with the repo name; no brain is a skipped step", asy
 		].join("\n"),
 	);
 	expect(readFileSync(ghLog, "utf8")).toBe(
-		`${root} repo create gh1 --private --source ${root}\n`,
+		`${root} repo create --private --source ${root} -- -gh1\n`,
 	);
 
 	const again = await run([
@@ -217,6 +258,9 @@ test("a failed brain push is reported after the local steps and exits 1", async 
 	]);
 	expect(res.code).toBe(1);
 	expect(res.stdout).toMatch(/^brain commit: done$/m);
-	expect(res.stdout).toMatch(/^brain push: failed \(git push failed: .+/m);
-	expect(res.stderr).toMatch(/^error: brain push: git push failed/);
+	expect(res.stdout).toMatch(
+		/^brain push: failed \(retry with `uruk brain sync main`\)$/m,
+	);
+	expect(res.stderr).toMatch(/^error: git push failed: /);
+	expect(`${res.stdout}${res.stderr}`.split("git push failed")).toHaveLength(2);
 });
