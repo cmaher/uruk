@@ -5,7 +5,7 @@ import { ERROR_CODES, httpStatusFor } from "./errors.js";
 import { importUrResponse } from "./import.js";
 import { featureSchema, roadmapSchema } from "./planning.js";
 import { createProjectRequest, resolveCwdResponse } from "./projects.js";
-import { buildPath, type Route, routes } from "./routes.js";
+import { buildPath, type Route, routes, routeUrl } from "./routes.js";
 import {
 	createTicketRequest,
 	listTicketsQuery,
@@ -350,6 +350,18 @@ describe("routes", () => {
 			)
 			.map(([name]) => name);
 		expect(streams).toEqual(["events"]);
+	});
+
+	test("routeUrl adds the defined query entries to the built path", () => {
+		expect(routeUrl(routes.getTicket, { params: { ref: "gs-1" } })).toBe(
+			"/api/tickets/gs-1",
+		);
+		expect(
+			routeUrl(routes.queryTickets, {
+				query: { q: "is:ready a&b", limit: 5, offset: undefined },
+			}),
+		).toBe("/api/tickets/query?q=is%3Aready+a%26b&limit=5");
+		expect(routeUrl(routes.listTickets, { query: {} })).toBe("/api/tickets");
 	});
 
 	test("buildPath encodes params and rejects missing ones", () => {

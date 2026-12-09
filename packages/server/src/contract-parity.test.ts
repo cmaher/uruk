@@ -13,6 +13,7 @@ test.each([
 	["DREAM_OUTCOMES", contract.DREAM_OUTCOMES, core.DREAM_OUTCOMES],
 	["LINK_KINDS", contract.LINK_KINDS, core.LINK_KINDS],
 	["VIEW_COLUMNS", contract.VIEW_COLUMNS, core.VIEW_COLUMNS],
+	["PRIORITIES", contract.PRIORITIES, core.PRIORITIES],
 	[
 		"settings keys",
 		Object.keys(contract.uiSettingsSchema.shape),

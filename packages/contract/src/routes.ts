@@ -449,3 +449,42 @@ export function buildPath(
 		return encodeURIComponent(value);
 	});
 }
+
+/** A route's query object, as callers write it (before zod parsing). */
+export type QueryOf<R extends Route> = R extends {
+	query: infer Q extends z.ZodType;
+}
+	? z.input<Q>
+	: never;
+/** A route's request body, as callers write it (before zod parsing). */
+export type BodyOf<R extends Route> = R extends {
+	body: infer B extends z.ZodType;
+}
+	? z.input<B>
+	: never;
+
+/** What a client passes to call `route`: path params, query and body. */
+export interface CallInput<R extends Route> {
+	params?: Record<string, string>;
+	query?: QueryOf<R>;
+	body?: BodyOf<R>;
+}
+
+/**
+ * The request path for `route`: `buildPath` plus `?k=v&…` from the query's
+ * defined entries (lists are already comma-joined strings).
+ */
+export function routeUrl<R extends Route>(
+	route: R,
+	input: Pick<CallInput<R>, "params" | "query"> = {},
+): string {
+	const path = buildPath(route.path, input.params);
+	const query = input.query as Record<string, unknown> | undefined;
+	if (typeof query !== "object" || query === null) return path;
+	const params = new URLSearchParams();
+	for (const [key, value] of Object.entries(query)) {
+		if (value !== undefined) params.set(key, String(value));
+	}
+	const text = params.toString();
+	return text ? `${path}?${text}` : path;
+}

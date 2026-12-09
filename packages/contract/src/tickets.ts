@@ -11,6 +11,7 @@ export const ticketTypeSchema = z.enum(TICKET_TYPES);
 export const ticketStatusSchema = z.enum(TICKET_STATUSES);
 export const edgeKindSchema = z.enum(EDGE_KINDS);
 /** 0 = critical … 4 = backlog. Mirrors core's `PRIORITIES`. */
+export const PRIORITIES = [0, 1, 2, 3, 4] as const;
 export const prioritySchema = z.number().int().min(0).max(4);
 export const DEFAULT_PRIORITY = 2;
 /** Requests may use type aliases (`code`, `epic`, `t`, `d`, `r`); core normalises them. */
