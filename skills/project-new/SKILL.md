@@ -14,7 +14,7 @@ One-step project setup around `uruk project init`. It is idempotent: re-running 
 | **Root** | The directory the user names, else the cwd. ydn projects live under `~/ydn/<name>`, never `~/projects`. |
 | **Key** | Short, lowercase letters/digits with inner dashes (`^[a-z](?:[a-z0-9-]*[a-z0-9])?$`); it prefixes every ticket ID. Propose one from the directory name. `uruk project list` shows taken keys; re-using one re-points that project's root, so confirm first. |
 | **Name** | Display name (`--name`), only for a new project. |
-| **Brain** | Root under `~/ydn` → `ydn`; anything else → `main`. `uruk brain list` shows each brain's `default_for`. Pass `--brain <name>` only to override the default, and confirm the override. |
+| **Brain** | `main`, for every project (ydn projects under `~/ydn` included); `uruk project init` picks it by default. Pass `--brain <name>` only when the user names another brain, and confirm it. |
 | **GitHub** | Ask whether to create a **private** GitHub repo (`--github`). Skipped automatically if `origin` exists. |
 | **What it is** | Ask for a sentence or two: purpose, stack, goals. Used in step 3. |
 
@@ -49,7 +49,7 @@ The key, root, brain and section path, GitHub URL (if created), commits made, an
 
 ## Red flags
 
-- Writing the section into the wrong brain: a root under `~/ydn` must use `ydn`.
+- Writing the section into a brain other than `main` without the user naming it.
 - `git init` in a brain section or creating a separate brain repo — sections live inside the brain repo.
 - Running `uruk project init` with `--github` from outside the root (wrong gh identity).
 - Overwriting an existing CLAUDE.md, or pushing without being asked.

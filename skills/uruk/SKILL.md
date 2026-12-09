@@ -111,7 +111,7 @@ Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features 
 
 ## Brain
 
-Brains are git repos of markdown (`main`; `ydn` for projects under `~/ydn`): top `CLAUDE.md`, one `DREAM.md`, `shared/`, and a `projects/<key>/` section per project. uruk registers them, maps projects to sections, and indexes them for search; content stays in git. Reading and writing knowledge is the `brain` skill; consolidation is `brain:dream` (it drives `uruk dream <sub> --brain <name>`; `uruk dream --help` lists subcommands).
+Brains are git repos of markdown (one, `main`, holds every project): top `CLAUDE.md`, one `DREAM.md`, `shared/`, and a `projects/<key>/` section per project. uruk registers them, maps projects to sections, and indexes them for search; content stays in git. Reading and writing knowledge is the `brain` skill; consolidation is `brain:dream` (it drives `uruk dream <sub> --brain <name>`; `uruk dream --help` lists subcommands).
 
 | Command | Purpose |
 |---|---|
@@ -137,8 +137,10 @@ Brains are git repos of markdown (`main`; `ydn` for projects under `~/ydn`): top
 | `make -C ~/projects/uruk service-restart` | Restart (after a rebuild, so it runs the new code) |
 | `make -C ~/projects/uruk service-uninstall` | Unload and remove the agent |
 | `uruk server` | Run the server in the foreground instead (Ctrl-C stops it) |
+| `uruk web [--open]` | Web UI URL (needs `http_port` in `~/.uruk/config.toml`); `make -C ~/projects/uruk tailnet` also serves it on the tailnet |
 
 - **Log:** `~/.uruk/server.log`.
+- **Remote:** `URUK_URL=https://<machine>.<tailnet>.ts.net:<port>` (or `[remote] url` in config.toml) points the CLI at another machine's server; commands that touch local files (`web`, `dream`, `brain clone/sections/sync/import-ur`, `project init`) refuse there. uruk has no authentication — no tokens or logins.
 - **"no project for <dir>"** (exit 2): the cwd is outside every registered root — pass `-p <key>` or register it (`uruk project add <key> --root <dir>` / `uruk project update <key> --root <dir>`). `uruk project list` shows keys and roots.
 
 ## Guidelines

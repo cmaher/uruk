@@ -14,9 +14,6 @@ import { FailedError, orNotFound, UsageError } from "../../errors.js";
 import { emitLocal } from "../../output.js";
 import { absoluteDir } from "./paths.js";
 
-/** ur project keys whose brains go to `ydn`; every other key goes to `main`. */
-const YDN_KEYS = new Set(["gs", "gg", "sb"]);
-
 type Action =
 	| "import"
 	| "imported"
@@ -57,10 +54,7 @@ export function registerBrainImportUr(brain: Command, ctx: Ctx): void {
 			"Import ur project brains (<ur-home>/projects/<key>/brain) into brain sections projects/<key>; sources are only read. History: each import is a `git subtree add` merge whose second parent is the source HEAD, so `git blame` and `git log <merge>^2` reach the source commits (a path-limited `git log -- projects/<key>` does not)",
 		)
 		.option("--ur-home <dir>", "ur home directory", "~/.ur")
-		.option(
-			"--map <key=brain...>",
-			"target brain per key (default: gs, gg, sb -> ydn; others -> main)",
-		)
+		.option("--map <key=brain...>", "target brain per key (default: main)")
 		.option("--dry-run", "print the plan and change nothing")
 		.action(async (opts: Opts) => {
 			const items = await importUr(ctx, opts);
@@ -174,7 +168,7 @@ async function sourceItem(
 	const status = await read(source, "status", "--porcelain");
 	return {
 		...item,
-		brain: mapped ?? (YDN_KEYS.has(key) ? "ydn" : "main"),
+		brain: mapped ?? "main",
 		action: "import",
 		notes: status?.trim() ? ["uncommitted changes are not imported"] : [],
 	};
