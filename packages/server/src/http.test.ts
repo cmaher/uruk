@@ -1,4 +1,5 @@
 import {
+	chmodSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -10,7 +11,7 @@ import { type IncomingHttpHeaders, request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SECURITY_HEADERS } from "./auth.js";
 import { loadConfig, type ServerConfig } from "./config.js";
 import { type RunningServer, startServer } from "./start.js";
@@ -243,4 +244,39 @@ test("startServer refuses a non-loopback httpHost even if config was built by ha
 			{ handleSignals: false },
 		),
 	).rejects.toThrow("http_host 0.0.0.0 is not a loopback address");
+});
+
+test("a broken token file is a clear 500 on every TCP /api request, logged once", async () => {
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		writeFileSync(config.tokenPath, "short-secret\n");
+		for (const headers of [
+			bearer(),
+			{},
+			{ authorization: "Bearer short-secret" },
+		]) {
+			const res = await call("/api/health", { headers });
+			expect(res.status).toBe(500);
+			const { error } = (await res.json()) as { error: { message: string } };
+			expect(error.message).toContain(config.tokenPath);
+			expect(error.message).toContain("run `uruk token rotate`");
+			expect(error.message).not.toContain("short-secret");
+		}
+		expect(log).toHaveBeenCalledOnce();
+		expect(String(log.mock.calls[0]?.[0])).toContain("uruk token rotate");
+
+		// Fixed, then unreadable: reported again, naming the cause.
+		writeFileSync(config.tokenPath, `${token}\n`);
+		expect((await call("/api/health", { headers: bearer() })).status).toBe(200);
+		chmodSync(config.tokenPath, 0o000);
+		const res = await call("/api/health", { headers: bearer() });
+		expect(res.status).toBe(500);
+		expect(await res.text()).toContain("EACCES");
+		expect(log).toHaveBeenCalledTimes(2);
+		// The shell needs no token and still loads.
+		expect((await call("/")).status).toBe(200);
+	} finally {
+		chmodSync(config.tokenPath, 0o600);
+		log.mockRestore();
+	}
 });

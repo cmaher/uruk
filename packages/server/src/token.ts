@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 /** Shortest token accepted from the token file (base64url of 32 bytes is 43). */
-const MIN_TOKEN_LENGTH = 32;
+export const MIN_TOKEN_LENGTH = 32;
 
 /**
  * Creates the token file (32 random bytes, base64url, mode 0600) if missing;

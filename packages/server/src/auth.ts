@@ -1,6 +1,6 @@
 import { UrukError } from "@uruk/core";
 import type { MiddlewareHandler } from "hono";
-import { readToken, safeEqual } from "./token.js";
+import { MIN_TOKEN_LENGTH, readToken, safeEqual } from "./token.js";
 
 /** Requests over the Unix socket carry this binding; every other request is a TCP request. */
 export interface AppEnv {
@@ -38,6 +38,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 export function authMiddleware(
 	options: AuthOptions,
 ): MiddlewareHandler<AppEnv> {
+	const token = tokenReader(options.tokenPath);
 	return async (c, next) => {
 		if (c.env?.transport === "socket") return next();
 		// Set before any response exists, so error and static responses carry them too.
@@ -45,16 +46,38 @@ export function authMiddleware(
 			c.header(name, value);
 		}
 		if (isApiPath(c.req.path)) {
-			checkBearer(c.req.header("authorization"), options);
+			checkBearer(c.req.header("authorization"), token());
 		}
 		return next();
 	};
 }
 
-function checkBearer(
-	authorization: string | undefined,
-	options: AuthOptions,
-): void {
+/**
+ * Reads the token file for a TCP request. A missing, unreadable or too-short
+ * file is a server fault every client sees: a 500 naming the file and the fix
+ * (never its content), logged once until the file reads cleanly again.
+ */
+function tokenReader(path: string): () => string {
+	let reported = false;
+	return () => {
+		let token: string;
+		try {
+			token = readToken(path);
+		} catch (err) {
+			const code = (err as NodeJS.ErrnoException).code ?? "too short";
+			const message = `token file ${path} is unreadable or shorter than ${MIN_TOKEN_LENGTH} characters (${code}); run \`uruk token rotate\``;
+			if (!reported) {
+				reported = true;
+				console.error(`uruk-server: ${message}`);
+			}
+			throw new UrukError("internal", message);
+		}
+		reported = false;
+		return token;
+	};
+}
+
+function checkBearer(authorization: string | undefined, token: string): void {
 	if (authorization === undefined) {
 		throw new UrukError(
 			"unauthenticated",
@@ -62,10 +85,7 @@ function checkBearer(
 		);
 	}
 	const bearer = /^bearer +(\S+) *$/i.exec(authorization)?.[1];
-	if (
-		bearer === undefined ||
-		!safeEqual(bearer, readToken(options.tokenPath))
-	) {
+	if (bearer === undefined || !safeEqual(bearer, token)) {
 		throw new UrukError("unauthenticated", "invalid bearer token");
 	}
 }
