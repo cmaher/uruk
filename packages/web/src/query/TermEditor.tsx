@@ -1,0 +1,239 @@
+import type { QueryTerm } from "@uruk/contract";
+import { type ReactNode, useState } from "react";
+import { useApiQuery } from "../api/queries.js";
+import { TicketPicker } from "../components/TicketPicker.js";
+import { resolveKey, termText } from "./edit.js";
+import { DATE_PRESETS, STATIC_VALUES } from "./suggest.js";
+
+const MAX_OPTIONS = 20;
+const ENUM_KEYS = ["status", "type", "prio", "is"];
+
+/**
+ * The picker for one chip, chosen by key: multi-select for enums, project and
+ * feature lists (searchable, first 20 shown), a ticket search for
+ * parent/under, presets for dates, raw text for everything else.
+ * `onApply` gets the new term text ("" removes it).
+ */
+export function TermEditor({
+	term,
+	onApply,
+	onClose,
+}: {
+	term: QueryTerm;
+	onApply: (text: string) => void;
+	onClose: () => void;
+}) {
+	const key = term.key === null ? null : resolveKey(term.key);
+	const [values, setValues] = useState(() => term.values.map((v) => v.text));
+	const [negated, setNegated] = useState(term.negated);
+	const [raw, setRaw] = useState(term.raw);
+
+	let body: ReactNode;
+	let apply = () =>
+		onApply(key ? termText(negated, term.key ?? key, values) : raw);
+	if (key && ENUM_KEYS.includes(key)) {
+		body = (
+			<Choices
+				options={STATIC_VALUES[key] ?? []}
+				values={values}
+				onChange={setValues}
+			/>
+		);
+	} else if (key === "project") {
+		body = <ProjectChoices values={values} onChange={setValues} />;
+	} else if (key === "feature") {
+		body = <FeatureChoices values={values} onChange={setValues} />;
+	} else if (key === "parent" || key === "under") {
+		body = (
+			<div className="grid gap-1">
+				<Choices options={values} values={values} onChange={setValues} />
+				<TicketPicker
+					label={`add ${key} ticket`}
+					exclude={values}
+					onPick={(id) => setValues([...values, id])}
+				/>
+			</div>
+		);
+	} else if (key === "created" || key === "updated") {
+		body = (
+			<div className="flex flex-wrap gap-1">
+				{DATE_PRESETS.map((p) => (
+					<button
+						key={p}
+						type="button"
+						className={`btn btn-xs ${values.includes(p) ? "btn-primary" : ""}`}
+						onClick={() => setValues([p])}
+					>
+						{p}
+					</button>
+				))}
+			</div>
+		);
+	} else {
+		apply = () => onApply(raw);
+		body = (
+			<input
+				className="input input-xs w-full font-mono"
+				aria-label="term"
+				value={raw}
+				onChange={(e) => setRaw(e.target.value)}
+				onKeyDown={(e) => e.key === "Enter" && onApply(raw)}
+			/>
+		);
+	}
+	return (
+		<div
+			className="card card-border absolute top-full left-0 z-20 mt-1 w-64 bg-base-100 p-2 shadow"
+			role="dialog"
+			aria-label={`edit ${term.raw}`}
+			onKeyDown={(e) => e.key === "Escape" && onClose()}
+		>
+			{body}
+			<div className="mt-2 flex items-center gap-1">
+				{!isRaw(key) && (
+					<label className="label mr-auto text-xs">
+						<input
+							type="checkbox"
+							className="checkbox checkbox-xs"
+							checked={negated}
+							onChange={(e) => setNegated(e.target.checked)}
+						/>
+						not
+					</label>
+				)}
+				<button
+					type="button"
+					className="btn btn-ghost btn-xs ml-auto"
+					onClick={onClose}
+				>
+					Cancel
+				</button>
+				<button
+					type="button"
+					className="btn btn-primary btn-xs"
+					onClick={apply}
+				>
+					Apply
+				</button>
+			</div>
+		</div>
+	);
+}
+
+function isRaw(key: string | null): boolean {
+	return (
+		key === null ||
+		!(
+			ENUM_KEYS.includes(key) ||
+			["project", "feature", "parent", "under", "created", "updated"].includes(
+				key,
+			)
+		)
+	);
+}
+
+/** Checkbox multi-select; `values` keeps the order chosen. */
+function Choices({
+	options,
+	values,
+	onChange,
+	labels = {},
+}: {
+	options: readonly string[];
+	values: readonly string[];
+	onChange: (values: string[]) => void;
+	labels?: Readonly<Record<string, string>>;
+}) {
+	return (
+		<ul className="max-h-48 overflow-y-auto">
+			{options.map((o) => (
+				<li key={o}>
+					<label className="label text-sm">
+						<input
+							type="checkbox"
+							className="checkbox checkbox-xs"
+							checked={values.includes(o)}
+							onChange={(e) =>
+								onChange(
+									e.target.checked
+										? [...values, o]
+										: values.filter((v) => v !== o),
+								)
+							}
+						/>
+						<span className="font-mono">{o}</span>
+						{labels[o] && (
+							<span className="truncate opacity-60">{labels[o]}</span>
+						)}
+					</label>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+/** A search box over options from the API, chosen values always listed first. */
+function SearchChoices({
+	options,
+	values,
+	onChange,
+	label,
+}: {
+	options: readonly { id: string; title: string }[];
+	values: readonly string[];
+	onChange: (values: string[]) => void;
+	label: string;
+}) {
+	const [search, setSearch] = useState("");
+	const needle = search.trim().toLowerCase();
+	const matches = options
+		.filter(
+			(o) =>
+				!values.includes(o.id) &&
+				(o.id.toLowerCase().includes(needle) ||
+					o.title.toLowerCase().includes(needle)),
+		)
+		.slice(0, MAX_OPTIONS);
+	const labels = Object.fromEntries(options.map((o) => [o.id, o.title]));
+	return (
+		<div className="grid gap-1">
+			<input
+				className="input input-xs"
+				aria-label={label}
+				placeholder={label}
+				value={search}
+				onChange={(e) => setSearch(e.target.value)}
+			/>
+			<Choices
+				options={[...values, ...matches.map((o) => o.id)]}
+				values={values}
+				onChange={onChange}
+				labels={labels}
+			/>
+		</div>
+	);
+}
+
+function ProjectChoices(props: {
+	values: readonly string[];
+	onChange: (v: string[]) => void;
+}) {
+	const projects = useApiQuery("listProjects");
+	const options = (projects.data ?? []).map((p) => ({
+		id: p.key,
+		title: p.name,
+	}));
+	return <SearchChoices {...props} options={options} label="search projects" />;
+}
+
+function FeatureChoices(props: {
+	values: readonly string[];
+	onChange: (v: string[]) => void;
+}) {
+	const features = useApiQuery("listFeatures", {});
+	const options = [
+		{ id: "none", title: "no feature" },
+		...(features.data ?? []).map((f) => ({ id: f.id, title: f.title })),
+	];
+	return <SearchChoices {...props} options={options} label="search features" />;
+}

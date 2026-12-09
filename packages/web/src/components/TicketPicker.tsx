@@ -4,8 +4,9 @@ import { useApiQuery } from "../api/queries.js";
 const MAX_MATCHES = 8;
 
 /**
- * Picks a ticket by ID or title from the project's tickets (every status,
- * children included); typing an exact ID from another project also works.
+ * Picks a ticket by ID or title from the project's (or, without one, every
+ * project's) tickets, every status and children included, showing at most
+ * the first 8 matches; typing an exact ID from another project also works.
  */
 export function TicketPicker({
 	project,
@@ -13,14 +14,14 @@ export function TicketPicker({
 	label,
 	exclude = [],
 }: {
-	project: string;
+	project?: string;
 	onPick: (id: string) => void;
 	label: string;
 	exclude?: readonly string[];
 }) {
 	const [text, setText] = useState("");
 	const tickets = useApiQuery("listTickets", {
-		query: { project, all: "true" },
+		query: project ? { project, all: "true" } : { all: "true" },
 	});
 	const needle = text.trim().toLowerCase();
 	const matches = needle

@@ -1,9 +1,10 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 
 export interface Toast {
 	id: number;
 	text: string;
 	at: number;
+	kind: "error" | "info";
 }
 
 const DISMISS_MS = 8_000;
@@ -24,12 +25,21 @@ export class ToastStore {
 	readonly snapshot = (): readonly Toast[] => this.toasts;
 
 	error(text: string): void {
+		this.push(text, "error");
+	}
+
+	/** A confirmation (e.g. "created ur-5"). */
+	info(text: string): void {
+		this.push(text, "info");
+	}
+
+	private push(text: string, kind: Toast["kind"]): void {
 		const now = Date.now();
 		if (this.toasts.some((t) => t.text === text && now - t.at < DEDUPE_MS)) {
 			return;
 		}
 		const id = this.nextId++;
-		this.set([...this.toasts, { id, text, at: now }]);
+		this.set([...this.toasts, { id, text, at: now, kind }]);
 		setTimeout(() => this.dismiss(id), DISMISS_MS);
 	}
 
@@ -45,13 +55,24 @@ export class ToastStore {
 
 export const toasts = new ToastStore();
 
+/** The app's store, for components that toast directly. */
+export const ToastContext = createContext<ToastStore>(toasts);
+
+export function useToasts(): ToastStore {
+	return useContext(ToastContext);
+}
+
 export function Toaster({ store = toasts }: { store?: ToastStore }) {
 	const list = useSyncExternalStore(store.subscribe, store.snapshot);
 	if (list.length === 0) return null;
 	return (
 		<div className="toast toast-end z-50">
 			{list.map((t) => (
-				<div key={t.id} role="alert" className="alert alert-error">
+				<div
+					key={t.id}
+					role="alert"
+					className={`alert ${t.kind === "error" ? "alert-error" : "alert-success"}`}
+				>
 					<span className="font-mono text-sm">{t.text}</span>
 					<button
 						type="button"

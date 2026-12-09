@@ -34,9 +34,11 @@ export function apiKey<N extends RouteName>(
 export function useApiQuery<N extends RouteName>(
 	name: N,
 	input: CallInput<RouteOf<N>> = {},
+	options: { enabled?: boolean } = {},
 ) {
 	const client = useApiClient();
 	return useQuery({
+		...options,
 		queryKey: apiKey(name, input),
 		queryFn: ({ signal }): Promise<ResponseOf<N>> =>
 			client.call(routes[name], input, { signal }),

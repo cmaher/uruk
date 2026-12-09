@@ -1,13 +1,16 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
-import type { ReactNode } from "react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import {
+	createMemoryRouter,
+	type RouteObject,
+	RouterProvider,
+} from "react-router";
 import { afterEach, vi } from "vitest";
 import { ApiClient } from "../api/client.js";
 import { ApiClientContext } from "../api/queries.js";
 import { createQueryClient } from "../app.js";
-import { Toaster, ToastStore } from "../toast.js";
+import { ToastContext, Toaster, ToastStore } from "../toast.js";
 
 // No vitest globals, so Testing Library cannot register its own cleanup.
 afterEach(cleanup);
@@ -62,7 +65,7 @@ export function errorResponse(status: number, code: string, message: string) {
 
 /** Renders `element` at `path` under a memory router with the real QueryClient and a fake API. */
 export function renderAt(
-	routes: { path: string; element: ReactNode }[],
+	routes: RouteObject[],
 	path: string,
 	fetchImpl: typeof fetch,
 ): {
@@ -78,8 +81,10 @@ export function renderAt(
 	render(
 		<QueryClientProvider client={queryClient}>
 			<ApiClientContext value={client}>
-				<RouterProvider router={router} />
-				<Toaster store={store} />
+				<ToastContext value={store}>
+					<RouterProvider router={router} />
+					<Toaster store={store} />
+				</ToastContext>
 			</ApiClientContext>
 		</QueryClientProvider>,
 	);

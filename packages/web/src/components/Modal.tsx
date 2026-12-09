@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 /** daisyUI modal rendered while mounted; Escape or the backdrop closes it. */
 export function Modal({
@@ -14,13 +14,19 @@ export function Modal({
 	actions: ReactNode;
 	closeLabel?: string;
 }) {
+	// Escape closes it wherever focus is (it may open from a shortcut, with
+	// focus still on the page); while open, global shortcuts stand down.
+	const close = useRef(onClose);
+	close.current = onClose;
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") close.current();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, []);
 	return (
-		<div
-			className="modal modal-open"
-			role="dialog"
-			aria-label={title}
-			onKeyDown={(e) => e.key === "Escape" && onClose()}
-		>
+		<div className="modal modal-open" role="dialog" aria-label={title}>
 			<div className="modal-box">
 				<h3 className="mb-2 text-lg font-bold">{title}</h3>
 				{children}
