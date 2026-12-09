@@ -1,4 +1,14 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+	chmodSync,
+	mkdirSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ServerConfig } from "@uruk/server/config";
 import type { Command } from "commander";
@@ -47,7 +57,7 @@ export function registerWeb(program: Command, ctx: Ctx): void {
 				process.stdout.write(`tailnet: ${links.tailnet}\n`);
 			}
 			if (!text) emitLocal("json", links, () => "");
-			if (opts.open) await openUrl(links.local);
+			if (opts.open) await openUrl(config.home, links.local);
 		});
 }
 
@@ -69,13 +79,42 @@ async function tailnetUrl(config: ServerConfig): Promise<string | undefined> {
 	}
 }
 
-async function openUrl(url: string): Promise<void> {
+/** Login redirect files older than this are deleted on the next `--open`. */
+const STALE_LOGIN_MS = 60_000;
+
+/**
+ * Opens `url` without putting it (and its token) in any process's argv: the
+ * opener gets a 0600 HTML file in `$URUK_HOME/tmp` (0700) that redirects to
+ * it. The browser may read the file well after the opener returns, so it is
+ * left in place and removed by a later `--open` once stale.
+ */
+async function openUrl(home: string, url: string): Promise<void> {
+	const dir = join(home, "tmp");
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	chmodSync(dir, 0o700);
+	removeStaleLogins(dir);
+	const file = join(dir, `login-${randomBytes(9).toString("base64url")}.html`);
+	// JSON with `<` escaped is a safe JS string literal inside <script>.
+	const target = JSON.stringify(url).replaceAll("<", "\\u003c");
+	writeFileSync(
+		file,
+		`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>uruk</title><script>location.replace(${target})</script>\n`,
+		{ mode: 0o600, flag: "wx" },
+	);
 	const opener = process.platform === "darwin" ? "open" : "xdg-open";
 	try {
-		await run(opener, [url]);
+		await run(opener, [file]);
 	} catch (err) {
-		throw new FailedError(
-			`${opener} failed: ${(err as Error).message.replaceAll(url, "<login link>")}`,
-		);
+		rmSync(file, { force: true });
+		throw new FailedError(`${opener} failed: ${(err as Error).message}`);
+	}
+}
+
+function removeStaleLogins(dir: string): void {
+	const cutoff = Date.now() - STALE_LOGIN_MS;
+	for (const name of readdirSync(dir)) {
+		if (!/^login-[\w-]+\.html$/.test(name)) continue;
+		const path = join(dir, name);
+		if (statSync(path).mtimeMs < cutoff) rmSync(path, { force: true });
 	}
 }

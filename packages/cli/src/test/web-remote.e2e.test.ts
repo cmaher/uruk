@@ -1,12 +1,15 @@
 import { spawn } from "node:child_process";
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
 	statSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -120,12 +123,41 @@ describe("uruk web", () => {
 		);
 	});
 
-	test("--open opens the local link", async () => {
+	test("--open hands the opener a private redirect file, never the token", async () => {
 		const res = await run(["web", "--open"]);
 		expect(res.code).toBe(0);
-		expect(readFileSync(join(root, "open.log"), "utf8")).toBe(
-			`http://127.0.0.1:${port}/login#token=${token()}\n`,
+		const argv = readFileSync(join(root, "open.log"), "utf8").trim();
+		expect(argv).not.toContain(token());
+		expect(argv).toMatch(/^\S+\/tmp\/login-[\w-]+\.html$/);
+		expect(argv.startsWith(join(home, "tmp"))).toBe(true);
+		expect(statSync(argv).mode & 0o777).toBe(0o600);
+		expect(statSync(join(home, "tmp")).mode & 0o777).toBe(0o700);
+		expect(readFileSync(argv, "utf8")).toContain(
+			`location.replace(${JSON.stringify(`http://127.0.0.1:${port}/login#token=${token()}`)})`,
 		);
+	});
+
+	test("--open removes stale redirect files", async () => {
+		const dir = join(home, "tmp");
+		mkdirSync(dir, { mode: 0o700 });
+		const stale = join(dir, "login-old.html");
+		const fresh = join(dir, "login-new.html");
+		writeFileSync(stale, "x", { mode: 0o600 });
+		writeFileSync(fresh, "x", { mode: 0o600 });
+		const old = new Date(Date.now() - 5 * 60_000);
+		utimesSync(stale, old, old);
+		expect((await run(["web", "--open"])).code).toBe(0);
+		expect(existsSync(stale)).toBe(false);
+		expect(existsSync(fresh)).toBe(true);
+	});
+
+	test("a missing token file says to restart the server", async () => {
+		rmSync(join(home, "token"));
+		for (const args of [["web"], ["token", "show"]]) {
+			const res = await run(args);
+			expect(res.code).toBe(2);
+			expect(res.stderr).toContain("restart uruk-server to create it");
+		}
 	});
 
 	test("exit 2 without http_port", async () => {
@@ -334,8 +366,10 @@ describe("uruk web hardening", () => {
 		stub("xdg-open", 'echo "cannot open $1 ($1)" >&2; exit 1');
 		const res = await run(["--output", "json", "web", "--open"]);
 		expect(res.code).toBe(1);
-		expect(res.stderr).toContain("<login link>");
+		expect(res.stderr).toContain("cannot open");
 		expect(res.stderr).not.toContain(token());
+		// The redirect file holding the token is removed when the opener fails.
+		expect(readdirSync(join(home, "tmp"))).toEqual([]);
 	});
 });
 

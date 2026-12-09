@@ -44,7 +44,7 @@ export function currentToken(path: string): string {
 	} catch (err) {
 		if ((err as NodeJS.ErrnoException).code === "ENOENT") {
 			throw new UsageError(
-				`no token at ${path}; set http_port in config.toml and start uruk-server`,
+				`no token at ${path} yet; restart uruk-server to create it (\`make service-restart\`, or \`uruk server\`)`,
 			);
 		}
 		throw err;
