@@ -1,12 +1,23 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Modal } from "../components/Modal.js";
-import { HomePage } from "../pages/HomePage.js";
 import { fakeApi, NOW, renderAt } from "../test/harness.js";
 import { QueryBar } from "./QueryBar.js";
 
-const ROUTES = [{ path: "/", element: <HomePage /> }];
+/** The query bar with its emitted canonical query shown (was the W8 demo home). */
+function QueryDemo() {
+	const [query, setQuery] = useState("status:open,in_progress");
+	return (
+		<>
+			<QueryBar value={query} onChange={setQuery} />
+			<code data-testid="canonical">{query}</code>
+		</>
+	);
+}
+
+const ROUTES = [{ path: "/", element: <QueryDemo /> }];
 
 function api() {
 	return fakeApi({

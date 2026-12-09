@@ -1,7 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { routes } from "@uruk/contract";
+import { changeEventSchema, routes } from "@uruk/contract";
 import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
 import { API_PREFIX, ApiError } from "../api/client.js";
 import { invalidateForChange, useApiClient } from "../api/queries.js";
 import { SseParser } from "./sse.js";
@@ -17,12 +16,6 @@ export type EventStreamFactory = (
 	signal: AbortSignal,
 ) => Promise<ReadableStream<Uint8Array>>;
 
-/** The changes this build can target; the shared schema moves to @uruk/contract with uruk-35. */
-const targetedChange = z.object({
-	kind: z.enum(["ticket", "feature", "roadmap", "project", "view"]),
-	ids: z.array(z.string()),
-});
-
 export const EVENTS_URL = `${API_PREFIX}/events`;
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
@@ -32,8 +25,9 @@ export function backoffMs(attempt: number): number {
 }
 
 /**
- * Applies one SSE message to the cache. Anything that isn't a change this
- * build can target (`reset`, a newer server's kinds) invalidates everything.
+ * Applies one SSE message (the contract's `changeEventSchema`) to the cache.
+ * `reset`, and anything this build can't parse (a newer server's kinds),
+ * invalidates everything.
  */
 export function applyChange(queryClient: QueryClient, data: string): void {
 	let json: unknown;
@@ -42,7 +36,7 @@ export function applyChange(queryClient: QueryClient, data: string): void {
 	} catch {
 		json = undefined;
 	}
-	const parsed = targetedChange.safeParse(json);
+	const parsed = changeEventSchema.safeParse(json);
 	if (parsed.success) {
 		void invalidateForChange(queryClient, parsed.data.kind, parsed.data.ids);
 	} else {

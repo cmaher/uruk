@@ -60,6 +60,9 @@ const KEYS = {
 	tickets: apiKey("listTickets", {}),
 	projects: apiKey("listProjects", {}),
 	project: apiKey("getProject", { params: { key: "ur" } }),
+	settings: apiKey("getSettings", {}),
+	views: apiKey("listViews", {}),
+	query: apiKey("queryTickets", { query: { q: "x" } }),
 } as const;
 const ALL = Object.keys(KEYS).sort();
 
@@ -141,7 +144,23 @@ describe("useLiveUpdates", () => {
 		await flush();
 		streams[0]?.send({ kind: "ticket", ids: ["ur-1"] });
 		await flush();
-		expect(invalidated()).toEqual(["activities1", "ticket1", "tickets"]);
+		expect(invalidated()).toEqual([
+			"activities1",
+			"query",
+			"ticket1",
+			"tickets",
+		]);
+	});
+
+	it("targets the contract's view and settings kinds", async () => {
+		const { invalidated } = setup();
+		await flush();
+		streams[0]?.send({ kind: "settings", ids: ["theme"] });
+		await flush();
+		expect(invalidated()).toEqual(["settings"]);
+		streams[0]?.send({ kind: "view", ids: ["V-1"] });
+		await flush();
+		expect(invalidated()).toEqual(["settings", "views"]);
 	});
 
 	it("parses events split across chunks and ignores heartbeats", async () => {
@@ -164,8 +183,8 @@ describe("useLiveUpdates", () => {
 
 	it("reset, unknown kinds and unparsable data invalidate everything", async () => {
 		for (const data of [
-			'{"kind":"reset"}',
-			'{"kind":"settings","ids":["x"]}',
+			'{"kind":"reset","ids":[]}',
+			'{"kind":"galaxy","ids":["x"]}',
 			"not json",
 		]) {
 			const { invalidated, hook } = setup();

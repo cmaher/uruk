@@ -6,7 +6,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { routes } from "@uruk/contract";
+import { type ChangeKind, routes } from "@uruk/contract";
 import { createContext, useContext } from "react";
 import type { z } from "zod";
 import type { ApiClient, CallInput } from "./client.js";
@@ -73,7 +73,6 @@ export function useApiMutation<N extends RouteName, TContext = unknown>(
 	});
 }
 
-/** Route names the views tickets will add; listed so cache rules can name them now. */
 /**
  * Whether a `mutateAsync` succeeded, never rejecting (the MutationCache has
  * already toasted the error). Editors keep their draft open until this says true.
@@ -85,17 +84,8 @@ export function settled(pending: Promise<unknown>): Promise<boolean> {
 	);
 }
 
-/** Route names the views tickets will add; listed so cache rules can name them now. */
-export type PlannedRouteName =
-	| "listViews"
-	| "getView"
-	| "createView"
-	| "updateView"
-	| "deleteView"
-	| "rankView";
-export type CacheRouteName = RouteName | PlannedRouteName;
-
-export type ChangeKind = "ticket" | "feature" | "roadmap" | "project" | "view";
+/** Change kinds that touch particular routes; `reset` touches everything. */
+type TargetedKind = Exclude<ChangeKind, "reset">;
 
 /**
  * Per change kind: `items` are refetched when their path param is one of the
@@ -104,14 +94,15 @@ export type ChangeKind = "ticket" | "feature" | "roadmap" | "project" | "view";
  */
 const AFFECTS: Readonly<
 	Record<
-		ChangeKind,
-		{ items: readonly CacheRouteName[]; lists: readonly CacheRouteName[] }
+		TargetedKind,
+		{ items: readonly RouteName[]; lists: readonly RouteName[] }
 	>
 > = {
 	ticket: {
 		items: ["getTicket", "listActivities", "readyTickets"],
 		lists: [
 			"listTickets",
+			"queryTickets",
 			"listFeatures",
 			"getFeature",
 			"listRoadmaps",
@@ -131,13 +122,14 @@ const AFFECTS: Readonly<
 		lists: ["listProjects", "resolveCwd"],
 	},
 	view: { items: ["getView"], lists: ["listViews"] },
+	settings: { items: [], lists: ["getSettings"] },
 };
 
 /**
  * What each mutating route changes; an unlisted mutation invalidates
  * everything (e.g. `renameProject`, which re-keys every ticket ID).
  */
-const MUTATION_KIND: Readonly<Partial<Record<CacheRouteName, ChangeKind>>> = {
+const MUTATION_KIND: Readonly<Partial<Record<RouteName, TargetedKind>>> = {
 	createProject: "project",
 	updateProject: "project",
 	createRepo: "project",
@@ -163,12 +155,13 @@ const MUTATION_KIND: Readonly<Partial<Record<CacheRouteName, ChangeKind>>> = {
 	updateView: "view",
 	deleteView: "view",
 	rankView: "view",
+	updateSettings: "settings",
 };
 
 /** Invalidates what a successful mutation touched: its path params plus the returned item's ID. */
 export function invalidateForMutation(
 	queryClient: QueryClient,
-	name: CacheRouteName,
+	name: RouteName,
 	input: { params?: Record<string, string> },
 	data: unknown,
 ): Promise<void> {
@@ -182,17 +175,18 @@ export function invalidateForMutation(
 	return invalidateForChange(queryClient, kind, ids);
 }
 
-/** Invalidates the queries a change event touches. */
+/** Invalidates the queries a change event touches (`reset`: all of them). */
 export function invalidateForChange(
 	queryClient: QueryClient,
 	kind: ChangeKind,
 	ids: readonly string[],
 ): Promise<void> {
+	if (kind === "reset") return queryClient.invalidateQueries();
 	const { items, lists } = AFFECTS[kind];
 	const idSet = new Set(ids);
 	return queryClient.invalidateQueries({
 		predicate: ({ queryKey }) => {
-			const [name, input] = queryKey as [CacheRouteName, unknown];
+			const [name, input] = queryKey as [RouteName, unknown];
 			if (lists.includes(name)) return true;
 			if (!items.includes(name)) return false;
 			const params = (input as { params?: Record<string, string> } | undefined)

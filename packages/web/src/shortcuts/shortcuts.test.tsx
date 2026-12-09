@@ -1,11 +1,23 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HomePage } from "../pages/HomePage.js";
+import { QueryBar } from "../query/QueryBar.js";
 import { Layout } from "../shell/Layout.js";
 import { fakeApi, renderAt } from "../test/harness.js";
 import { SHORTCUTS } from "./registry.js";
 import { useTabSelector } from "./tabs.js";
+
+/** The query bar with its emitted canonical query shown (was the W8 demo home). */
+function QueryDemo() {
+	const [query, setQuery] = useState("status:open,in_progress");
+	return (
+		<>
+			<QueryBar value={query} onChange={setQuery} />
+			<code data-testid="canonical">{query}</code>
+		</>
+	);
+}
 
 const selectTab = vi.fn();
 function TabStrip() {
@@ -30,7 +42,7 @@ function setup() {
 					index: true,
 					element: (
 						<>
-							<HomePage />
+							<QueryDemo />
 							<TabStrip />
 						</>
 					),

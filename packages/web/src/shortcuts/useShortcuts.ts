@@ -14,6 +14,15 @@ export function shortcutsBlocked(target: EventTarget | null): boolean {
 	);
 }
 
+/** Enter on a focused button or link activates it; it is not "open row". */
+function activatesControl(e: KeyboardEvent): boolean {
+	return (
+		e.key === "Enter" &&
+		e.target instanceof HTMLElement &&
+		e.target.closest("button, a[href], summary, [role='button']") !== null
+	);
+}
+
 /** Global single-key shortcuts from the registry (see `registry.ts`). */
 export function useShortcuts(actions: ShortcutActions): void {
 	const actionsRef = useRef(actions);
@@ -22,7 +31,7 @@ export function useShortcuts(actions: ShortcutActions): void {
 		let pending: { key: string; at: number } | null = null;
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-			if (shortcutsBlocked(e.target)) {
+			if (shortcutsBlocked(e.target) || activatesControl(e)) {
 				pending = null;
 				return;
 			}

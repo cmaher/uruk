@@ -42,7 +42,7 @@ export function reorder<T extends Ranked>(
 	});
 }
 
-type RankRoute = "rankTicket" | "rankFeature" | "rankRoadmap";
+type RankRoute = "rankTicket" | "rankFeature" | "rankRoadmap" | "rankView";
 
 /**
  * Optimistic rank: reorders the cached list under `listKey` at once, rolls it

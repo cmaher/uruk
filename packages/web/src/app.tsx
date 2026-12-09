@@ -7,15 +7,15 @@ import {
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { ApiClient, ApiError, formatError, isAbort } from "./api/client.js";
 import { ApiClientContext } from "./api/queries.js";
-import { HomePage } from "./pages/HomePage.js";
 import { LOGIN_HELP_PATH, LoginPage } from "./pages/LoginPage.js";
-import { LoginHelpPage, ViewPage } from "./pages/Pages.js";
+import { LoginHelpPage } from "./pages/Pages.js";
 import { FeaturePage } from "./planning/FeaturePage.js";
 import { RoadmapsPage } from "./planning/RoadmapsPage.js";
 import { ProjectsPage } from "./projects/ProjectsPage.js";
 import { Layout } from "./shell/Layout.js";
 import { TicketPage } from "./ticket/TicketPage.js";
 import { ToastContext, Toaster, type ToastStore } from "./toast.js";
+import { HomeRedirect, ViewPage } from "./views/ViewPage.js";
 
 export { LOGIN_HELP_PATH };
 
@@ -25,8 +25,7 @@ export const routeTree = [
 	{
 		element: <Layout />,
 		children: [
-			// Home redirects to the first saved view once views exist.
-			{ index: true, element: <HomePage /> },
+			{ index: true, element: <HomeRedirect /> },
 			{ path: "v/:viewId", element: <ViewPage /> },
 			{ path: "t/:ticketId", element: <TicketPage /> },
 			{ path: "roadmaps", element: <RoadmapsPage /> },

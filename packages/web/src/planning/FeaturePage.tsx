@@ -19,9 +19,9 @@ function byProject(tickets: readonly TicketListItem[]) {
 }
 
 /**
- * `/features/:id`: fields plus its tickets grouped by project. A plain list
- * for now; it switches to the shared ticket table (query `feature:F-n`) when
- * that lands with uruk-46.
+ * `/features/:id`: fields plus its tickets grouped by project, as a plain
+ * list (the shared `TicketTable` pages one ungrouped query; a view with
+ * `feature:F-n` gives the table form).
  */
 export function FeaturePage() {
 	const ref = useParam("id");

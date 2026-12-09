@@ -4,6 +4,8 @@ export interface ShortcutActions {
 	openCreate: () => void;
 	focusQuery: () => void;
 	selectTab: (n: number) => void;
+	moveRow: (delta: number) => void;
+	openRow: () => void;
 	toggleHelp: () => void;
 }
 
@@ -36,6 +38,27 @@ export const SHORTCUTS: readonly Shortcut[] = [
 		scope: "global",
 		sequence: "digit",
 		run: (a, key) => a.selectTab(Number(key)),
+	},
+	{
+		keys: "j",
+		description: "Next row in the ticket table",
+		scope: "global",
+		sequence: ["j"],
+		run: (a) => a.moveRow(1),
+	},
+	{
+		keys: "k",
+		description: "Previous row in the ticket table",
+		scope: "global",
+		sequence: ["k"],
+		run: (a) => a.moveRow(-1),
+	},
+	{
+		keys: "Enter",
+		description: "Open the highlighted row",
+		scope: "global",
+		sequence: ["Enter"],
+		run: (a) => a.openRow(),
 	},
 	{
 		keys: "/",
