@@ -4,9 +4,9 @@ import { findShortcut, isPrefix, type ShortcutActions } from "./registry.js";
 /** A second key must follow the first of a sequence (`g r`) within this time. */
 const SEQUENCE_MS = 1_500;
 
-/** Typing in a field, or a dialog open: shortcuts stay out of the way. */
+/** Typing in a field, or a dialog or picker popover open: shortcuts stay out of the way. */
 export function shortcutsBlocked(target: EventTarget | null): boolean {
-	if (document.querySelector(".modal-open")) return true;
+	if (document.querySelector(".modal-open, [role='dialog']")) return true;
 	if (!(target instanceof HTMLElement)) return false;
 	return (
 		target.isContentEditable ||

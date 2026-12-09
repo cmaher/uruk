@@ -12,7 +12,7 @@ import { CreateDialog, LAST_PROJECT_KEY } from "./CreateDialog.js";
 
 afterEach(() => localStorage.clear());
 
-function setup(create: Handler) {
+function setup(create: Handler, tickets: unknown[] = []) {
 	let closed = 0;
 	const fake = fakeApi({
 		"GET /api/projects": () => [
@@ -20,7 +20,7 @@ function setup(create: Handler) {
 			{ key: "gs", name: "gstation" },
 		],
 		"GET /api/features": () => [],
-		"GET /api/tickets": () => [],
+		"GET /api/tickets": () => tickets,
 		"GET /api/projects/ur/repos": () => [],
 		"GET /api/projects/gs/repos": () => [
 			{ project: "gs", name: "api", path: "api" },
@@ -123,4 +123,49 @@ describe("CreateDialog", () => {
 		expect(closed()).toBe(0);
 		expect(router.state.location.pathname).toBe("/");
 	});
+	it("creates once for two ⌘⏎ in a row", async () => {
+		const { fake } = setup(() => ticket("ur-1"));
+		await projectChosen("ur");
+		fireEvent.change(field("title"), { target: { value: "once" } });
+		fireEvent.keyDown(field("title"), { key: "Enter", metaKey: true });
+		fireEvent.keyDown(field("title"), { key: "Enter", metaKey: true });
+		await waitFor(() => expect(fake.mutations()).toHaveLength(1));
+		await new Promise((r) => setTimeout(r, 20));
+		expect(fake.mutations()).toHaveLength(1);
+	});
+
+	it("takes ⌘⏎ anywhere in the dialog, e.g. on its buttons", async () => {
+		const { fake } = setup(() => ticket("ur-1"));
+		await projectChosen("ur");
+		fireEvent.change(field("title"), { target: { value: "from a button" } });
+		fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), {
+			key: "Enter",
+			ctrlKey: true,
+		});
+		await waitFor(() => expect(fake.mutations()).toHaveLength(1));
+	});
+
+	it("Esc closes an open picker list first, then the dialog; an IME Esc does neither", async () => {
+		const { closed } = setup(() => ticket("ur-1"), [ticket("ur-7")]);
+		await projectChosen("ur");
+		fireEvent.keyDown(field("title"), { key: "Escape", isComposing: true });
+		expect(closed()).toBe(0);
+		const picker = field("parent");
+		fireEvent.change(picker, { target: { value: "ur" } });
+		await screen.findByRole("button", { name: /ur-7/ });
+		fireEvent.keyDown(picker, { key: "Escape" });
+		expect(screen.queryByRole("button", { name: /ur-7/ })).toBeNull();
+		expect(closed()).toBe(0);
+		fireEvent.keyDown(picker, { key: "Escape" });
+		expect(closed()).toBe(1);
+	});
 });
+
+async function projectChosen(key: string) {
+	await waitFor(() =>
+		expect(
+			(screen.getByRole("combobox", { name: "project" }) as HTMLSelectElement)
+				.value,
+		).toBe(key),
+	);
+}

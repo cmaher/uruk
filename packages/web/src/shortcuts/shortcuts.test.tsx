@@ -102,7 +102,9 @@ describe("global shortcuts", () => {
 		const shown = within(table)
 			.getAllByRole("row")
 			.map((r) => r.querySelector("kbd")?.textContent);
-		for (const s of SHORTCUTS) expect(shown).toContain(s.keys);
+		expect(shown).toEqual(SHORTCUTS.map((s) => s.keys));
+		expect(shown.filter((k) => k === "Esc")).toHaveLength(1);
+		expect(shown.filter((k) => k === "⌘/Ctrl ⏎")).toHaveLength(1);
 		fireEvent.click(screen.getByRole("button", { name: "Close" }));
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});
@@ -123,5 +125,19 @@ describe("global shortcuts", () => {
 		expect(selectTab).toHaveBeenCalledWith(3);
 		press("0");
 		expect(selectTab).toHaveBeenCalledOnce();
+	});
+	it("are ignored while a picker popover is open", async () => {
+		setup();
+		fireEvent.click(
+			await screen.findByRole("button", {
+				name: "edit status:open,in_progress",
+			}),
+		);
+		press("c");
+		expect(screen.queryByRole("dialog", { name: "Create ticket" })).toBeNull();
+		press("Escape", screen.getByRole("checkbox", { name: "open" }));
+		expect(screen.queryByRole("dialog")).toBeNull();
+		press("c");
+		expect(screen.getByRole("dialog", { name: "Create ticket" })).toBeTruthy();
 	});
 });

@@ -29,6 +29,8 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 	const toasts = useToasts();
 	const navigate = useNavigate();
 	const titleRef = useRef<HTMLInputElement>(null);
+	// Two ⌘⏎ before a re-render both see isPending false; this sees the first.
+	const inFlight = useRef(false);
 
 	const [project, setProject] = useState("");
 	const [title, setTitle] = useState("");
@@ -60,7 +62,8 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 	};
 
 	const submit = async () => {
-		if (!project || !title.trim() || create.isPending) return;
+		if (!project || !title.trim() || inFlight.current) return;
+		inFlight.current = true;
 		const request: CreateBody = {
 			project,
 			title: title.trim(),
@@ -77,6 +80,7 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 				created = t;
 			}),
 		);
+		inFlight.current = false;
 		if (!ok || !created) return;
 		localStorage.setItem(LAST_PROJECT_KEY, project);
 		toasts.info(`created ${created.id}`);
@@ -94,6 +98,13 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 		<Modal
 			title="Create ticket"
 			onClose={onClose}
+			onKeyDown={(e) => {
+				// Anywhere in the dialog, including its buttons and pickers.
+				if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+					e.preventDefault();
+					void submit();
+				}
+			}}
 			actions={
 				<button
 					type="submit"
@@ -111,12 +122,6 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 				onSubmit={(e) => {
 					e.preventDefault();
 					void submit();
-				}}
-				onKeyDown={(e) => {
-					if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-						e.preventDefault();
-						void submit();
-					}
 				}}
 			>
 				<input

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useApiQuery } from "../api/queries.js";
+import { isComposing } from "./keys.js";
 
 const MAX_MATCHES = 8;
 
@@ -47,6 +48,13 @@ export function TicketPicker({
 				value={text}
 				onChange={(e) => setText(e.target.value)}
 				onKeyDown={(e) => {
+					if (isComposing(e.nativeEvent)) return;
+					// Escape closes this picker's list first, not the dialog around it.
+					if (e.key === "Escape" && text) {
+						e.preventDefault();
+						setText("");
+						return;
+					}
 					if (e.key !== "Enter" || !needle) return;
 					e.preventDefault();
 					pick(matches[0]?.id ?? text.trim());

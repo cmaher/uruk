@@ -19,12 +19,6 @@ export function HelpOverlay({ onClose }: { onClose: () => void }) {
 							<td>{s.description}</td>
 						</tr>
 					))}
-					<tr>
-						<td>
-							<kbd className="kbd kbd-sm">⌘/Ctrl ⏎</kbd>
-						</td>
-						<td>Create, in the create dialog</td>
-					</tr>
 				</tbody>
 			</table>
 		</Modal>

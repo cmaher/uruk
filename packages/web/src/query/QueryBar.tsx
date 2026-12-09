@@ -1,6 +1,7 @@
 import { type QueryError, type QueryTerm, termsOf } from "@uruk/contract";
 import { useEffect, useState } from "react";
 import { useApiQuery } from "../api/queries.js";
+import { isComposing } from "../components/keys.js";
 import { appendTerm, canonical, errorsIn, replaceTerm } from "./edit.js";
 import { type Suggestion, suggest } from "./suggest.js";
 import { TermEditor } from "./TermEditor.js";
@@ -62,6 +63,8 @@ export function QueryBar({
 		setHighlight(-1);
 	};
 	const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+		// Keys that confirm or cancel an IME composition are not ours.
+		if (isComposing(e.nativeEvent)) return;
 		const chosen = suggestions[highlight];
 		if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 			e.preventDefault();

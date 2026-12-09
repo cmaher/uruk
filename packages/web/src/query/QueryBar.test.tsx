@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Modal } from "../components/Modal.js";
 import { HomePage } from "../pages/HomePage.js";
 import { fakeApi, NOW, renderAt } from "../test/harness.js";
+import { QueryBar } from "./QueryBar.js";
 
 const ROUTES = [{ path: "/", element: <HomePage /> }];
 
@@ -160,5 +162,78 @@ describe("QueryBar", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("list", { name: "suggestions" })).toBeNull(),
 		);
+	});
+	it("leaves keys alone while an IME composition is in progress", async () => {
+		renderAt(ROUTES, "/", api().fetchImpl);
+		fireEvent.change(input(), { target: { value: "type:design" } });
+		fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
+		fireEvent.keyDown(input(), { key: "Enter", keyCode: 229 });
+		expect(canonical()).toBe("status:open,in_progress");
+		expect((input() as HTMLInputElement).value).toBe("type:design");
+	});
+
+	it("shows values the picker does not list as checked rows that can be unchecked", async () => {
+		renderAt(ROUTES, "/", api().fetchImpl);
+		type("prio:<2");
+		type("type:epic");
+		type("updated:>=2026-01-01");
+		fireEvent.click(screen.getByRole("button", { name: "edit prio:<2" }));
+		let editor = screen.getByRole("dialog", { name: "edit prio:<2" });
+		const lt2 = within(editor).getByRole("checkbox", {
+			name: "<2",
+		}) as HTMLInputElement;
+		expect(lt2.checked).toBe(true);
+		fireEvent.click(lt2);
+		fireEvent.click(within(editor).getByRole("checkbox", { name: "1" }));
+		fireEvent.click(within(editor).getByRole("button", { name: "Apply" }));
+		expect(canonical()).toBe(
+			"status:open,in_progress prio:1 type:task updated:>=2026-01-01",
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "edit type:epic" }));
+		editor = screen.getByRole("dialog", { name: "edit type:epic" });
+		expect(
+			(
+				within(editor).getByRole("checkbox", {
+					name: "epic",
+				}) as HTMLInputElement
+			).checked,
+		).toBe(true);
+		fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "edit updated:>=2026-01-01" }),
+		);
+		editor = screen.getByRole("dialog", { name: "edit updated:>=2026-01-01" });
+		const date = within(editor).getByRole("checkbox", {
+			name: ">=2026-01-01",
+		}) as HTMLInputElement;
+		expect(date.checked).toBe(true);
+		fireEvent.click(date);
+		fireEvent.click(within(editor).getByRole("button", { name: "Apply" }));
+		expect(canonical()).toBe("status:open,in_progress prio:1 type:task");
+	});
+	it("Esc in a chip picker inside a dialog closes only the picker", async () => {
+		const onClose = vi.fn();
+		const routes = [
+			{
+				path: "/",
+				element: (
+					<Modal title="host" onClose={onClose} actions={null}>
+						<QueryBar value="status:open" onChange={() => {}} />
+					</Modal>
+				),
+			},
+		];
+		renderAt(routes, "/", api().fetchImpl);
+		fireEvent.click(screen.getByRole("button", { name: "edit status:open" }));
+		const editor = screen.getByRole("dialog", { name: "edit status:open" });
+		fireEvent.keyDown(within(editor).getByRole("checkbox", { name: "open" }), {
+			key: "Escape",
+		});
+		expect(
+			screen.queryByRole("dialog", { name: "edit status:open" }),
+		).toBeNull();
+		expect(onClose).not.toHaveBeenCalled();
 	});
 });

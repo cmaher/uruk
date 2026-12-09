@@ -1,6 +1,7 @@
 import type { QueryTerm } from "@uruk/contract";
 import { type ReactNode, useState } from "react";
 import { useApiQuery } from "../api/queries.js";
+import { isComposing } from "../components/keys.js";
 import { TicketPicker } from "../components/TicketPicker.js";
 import { resolveKey, termText } from "./edit.js";
 import { DATE_PRESETS, STATIC_VALUES } from "./suggest.js";
@@ -34,7 +35,7 @@ export function TermEditor({
 	if (key && ENUM_KEYS.includes(key)) {
 		body = (
 			<Choices
-				options={STATIC_VALUES[key] ?? []}
+				options={withExtras(STATIC_VALUES[key] ?? [], values)}
 				values={values}
 				onChange={setValues}
 			/>
@@ -67,6 +68,14 @@ export function TermEditor({
 						{p}
 					</button>
 				))}
+				<Choices
+					options={withExtras(
+						[],
+						values.filter((v) => !isPreset(v)),
+					)}
+					values={values}
+					onChange={setValues}
+				/>
 			</div>
 		);
 	} else {
@@ -86,7 +95,11 @@ export function TermEditor({
 			className="card card-border absolute top-full left-0 z-20 mt-1 w-64 bg-base-100 p-2 shadow"
 			role="dialog"
 			aria-label={`edit ${term.raw}`}
-			onKeyDown={(e) => e.key === "Escape" && onClose()}
+			onKeyDown={(e) => {
+				if (e.key !== "Escape" || isComposing(e.nativeEvent)) return;
+				e.preventDefault();
+				onClose();
+			}}
 		>
 			{body}
 			<div className="mt-2 flex items-center gap-1">
@@ -118,6 +131,21 @@ export function TermEditor({
 			</div>
 		</div>
 	);
+}
+
+/**
+ * The options plus any current value they don't list (`<2`, an alias like
+ * `epic`, odd case), so every value in the term is visible and can be unchecked.
+ */
+function withExtras(
+	options: readonly string[],
+	values: readonly string[],
+): string[] {
+	return [...options, ...values.filter((v) => !options.includes(v))];
+}
+
+function isPreset(value: string): boolean {
+	return (DATE_PRESETS as readonly string[]).includes(value);
 }
 
 function isRaw(key: string | null): boolean {
