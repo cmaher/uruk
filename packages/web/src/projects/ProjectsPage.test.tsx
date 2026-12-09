@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { invalidateForChange } from "../api/queries.js";
 import { errorResponse, fakeApi, renderAt } from "../test/harness.js";
 import { ProjectsPage } from "./ProjectsPage.js";
 
@@ -61,7 +68,13 @@ function withArchived(extra: Record<string, () => unknown> = {}) {
 		},
 		...extra,
 	});
-	return fake;
+	return {
+		...fake,
+		/** Another tab deleted it. */
+		deleteElsewhere: () => {
+			deleted = true;
+		},
+	};
 }
 
 describe("ProjectsPage", () => {
@@ -162,6 +175,59 @@ describe("ProjectsPage", () => {
 		]);
 		// The gone project's repos and counts were never refetched.
 		expect(view.toasts()).toEqual([]);
+	});
+
+	it.each(["reset", "project"] as const)(
+		"a project deleted in another tab (%s event) drops out without refetching its items",
+		async (kind) => {
+			const fake = withArchived();
+			const view = renderAt(ROUTES, "/projects", fake.fetchImpl);
+			fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
+			await screen.findByRole("list", { name: "what is deleted" });
+			await screen.findByRole("list", { name: "old repos" });
+			const seen = fake.requests.length;
+			fake.deleteElsewhere();
+			await act(() => invalidateForChange(view.queryClient, kind, ["old"]));
+			await waitFor(() => expect(screen.queryByText("attic")).toBeNull());
+			expect(
+				fake.requests.slice(seen).map((r) => `${r.method} ${r.path}`),
+			).not.toContainEqual(expect.stringMatching(/\/api\/projects\/old\//));
+			expect(view.toasts()).toEqual([]);
+		},
+	);
+
+	it("orders cards by name, active and archived alike", async () => {
+		const fake = withArchived({
+			"GET /api/projects": () => [
+				UR,
+				{ ...UR, key: "ab", name: "Able" },
+				OLD,
+				{ ...OLD, key: "zz", name: "aardvark" },
+			],
+			"GET /api/projects/ab/repos": () => [],
+			"GET /api/projects/zz/repos": () => [],
+		});
+		renderAt(ROUTES, "/projects", fake.fetchImpl);
+		await screen.findByText("Able");
+		const order = [...document.querySelectorAll(".card")].map(
+			(c) => c.querySelector(".badge")?.textContent,
+		);
+		expect(order).toEqual(["ab", "ur", "zz", "old"]);
+	});
+
+	it("focuses the key field when the delete dialog opens, and Delete… after it closes", async () => {
+		renderAt(ROUTES, "/projects", withArchived().fetchImpl);
+		const opener = await screen.findByRole("button", { name: "Delete…" });
+		fireEvent.click(opener);
+		const dialog = screen.getByRole("dialog", { name: "Delete project old" });
+		expect(document.activeElement).toBe(
+			within(dialog).getByRole("textbox", {
+				name: "type the project key to confirm",
+			}),
+		);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(document.activeElement).toBe(opener);
 	});
 
 	it("creates a project with only the fields given", async () => {

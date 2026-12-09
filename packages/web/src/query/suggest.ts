@@ -35,8 +35,8 @@ export interface Suggestion {
 export interface SuggestContext {
 	project?: readonly string[];
 	feature?: readonly string[];
-	/** Display text per value (project names); typing matches it too. */
-	labels?: Readonly<Record<string, string>>;
+	/** Display text per project key; typing a `project:` value matches it too. */
+	projectLabels?: Readonly<Record<string, string>>;
 }
 
 const KEY_DRAFT = /^(-?)([a-z_]*)$/i;
@@ -67,13 +67,13 @@ export function suggest(
 	const given = rest.split(",");
 	const partial = (given.pop() ?? "").toLowerCase();
 	const head = `${dash}${typed}:${given.map((v) => `${v},`).join("")}`;
-	const labelOf = (v: string) =>
-		(Object.hasOwn(context.labels ?? {}, v) && context.labels?.[v]) || v;
+	const labels = key === "project" ? (context.projectLabels ?? {}) : {};
+	const labelOf = (v: string) => (Object.hasOwn(labels, v) && labels[v]) || v;
 	return known
 		.filter(
 			(v) =>
 				(v.toLowerCase().startsWith(partial) ||
-					labelOf(v).toLowerCase().includes(partial)) &&
+					(key === "project" && labelOf(v).toLowerCase().includes(partial))) &&
 				!given.includes(v),
 		)
 		.slice(0, MAX_SUGGESTIONS)

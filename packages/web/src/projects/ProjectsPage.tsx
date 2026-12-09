@@ -1,9 +1,10 @@
 import type { Project, ProjectDeletion } from "@uruk/contract";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded } from "../components/Loaded.js";
 import { Modal } from "../components/Modal.js";
+import { byProjectName } from "./label.js";
 
 /**
  * `/projects`: list, create, edit name/root_dir, rename key, repos,
@@ -17,10 +18,11 @@ export function ProjectsPage() {
 			<h1 className="text-lg font-semibold">Projects</h1>
 			<Loaded query={projects}>
 				{(list) => {
-					const archived = list.filter((p) => p.archived_at);
+					const sorted = byProjectName(list);
+					const archived = sorted.filter((p) => p.archived_at);
 					return (
 						<div className="space-y-2">
-							{list
+							{sorted
 								.filter((p) => !p.archived_at)
 								.map((p) => (
 									<ProjectCard key={p.key} project={p} />
@@ -105,6 +107,7 @@ function ProjectCard({ project }: { project: Project }) {
 	const update = useApiMutation("updateProject");
 	const [renaming, setRenaming] = useState(false);
 	const [deleting, setDeleting] = useState(false);
+	const deleteButton = useRef<HTMLButtonElement>(null);
 	// Once a delete is sent, nothing here refetches the soon-gone project.
 	const [gone, setGone] = useState(false);
 	const params = { key: project.key };
@@ -141,6 +144,7 @@ function ProjectCard({ project }: { project: Project }) {
 					</button>
 					{archived && (
 						<button
+							ref={deleteButton}
 							type="button"
 							className="btn btn-ghost btn-xs text-error"
 							onClick={() => setDeleting(true)}
@@ -173,7 +177,10 @@ function ProjectCard({ project }: { project: Project }) {
 					projectKey={project.key}
 					gone={gone}
 					onSend={setGone}
-					onClose={() => setDeleting(false)}
+					onClose={() => {
+						setDeleting(false);
+						deleteButton.current?.focus();
+					}}
 				/>
 			)}
 		</div>
@@ -286,6 +293,8 @@ function DeleteDialog({
 				</ul>
 			)}
 			<input
+				// biome-ignore lint/a11y/noAutofocus: the dialog's one field; typing the key is the next step.
+				autoFocus
 				className="input input-sm w-full"
 				aria-label="type the project key to confirm"
 				placeholder={projectKey}

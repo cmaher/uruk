@@ -144,8 +144,13 @@ describe("QueryBar", () => {
 		type("project:old");
 		fireEvent.click(screen.getByRole("button", { name: "edit project:old" }));
 		const editor = screen.getByRole("dialog", { name: "edit project:old" });
+		const old = await within(editor).findByRole("checkbox", {
+			name: "attic old",
+		});
+		// Unchecking it in the draft keeps it listed, so it can be re-checked.
+		fireEvent.click(old);
 		expect(
-			await within(editor).findByRole("checkbox", { name: "attic old" }),
+			within(editor).getByRole("checkbox", { name: "attic old" }),
 		).toBeTruthy();
 	});
 

@@ -10,7 +10,7 @@ import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { Modal } from "../components/Modal.js";
 import { FeatureSelect, PrioritySelect } from "../components/selects.js";
 import { TicketPicker } from "../components/TicketPicker.js";
-import { ProjectOptions } from "../projects/label.js";
+import { ProjectOptions, pickable } from "../projects/label.js";
 import { useToasts } from "../toast.js";
 
 /** localStorage: the project the last ticket was created in (the default next time). */
@@ -47,11 +47,11 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 		{ enabled: project !== "" },
 	);
 
-	// Default project: the last one used, else the first.
+	// Default project: the last one used if still offered, else the first shown.
 	useEffect(() => {
 		if (project || !projects.data?.length) return;
 		const last = localStorage.getItem(LAST_PROJECT_KEY);
-		const keys = projects.data.filter((p) => !p.archived_at).map((p) => p.key);
+		const keys = pickable(projects.data).map((p) => p.key);
 		setProject(last && keys.includes(last) ? last : (keys[0] ?? ""));
 	}, [project, projects.data]);
 

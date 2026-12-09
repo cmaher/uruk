@@ -33,7 +33,7 @@ describe("suggest", () => {
 	it("shows and matches value labels (project names)", () => {
 		const ctx = {
 			project: ["gs", "ur"],
-			labels: { gs: "gstation · gs", ur: "uruk · ur" },
+			projectLabels: { gs: "gstation · gs", ur: "uruk · ur" },
 		};
 		expect(suggest("project:STA", ctx)).toEqual([
 			{ label: "gstation · gs", insert: "project:gs" },
@@ -41,6 +41,20 @@ describe("suggest", () => {
 		expect(suggest("project:u", ctx).map((s) => s.label)).toEqual([
 			"uruk · ur",
 		]);
+	});
+
+	it("labels and name matching are only for project values", () => {
+		const ctx = {
+			project: ["gs"],
+			feature: ["F-1"],
+			projectLabels: { gs: "gstation · gs", open: "zopen", "F-1": "F-1 open" },
+		};
+		expect(suggest("status:o", ctx)).toEqual([
+			{ label: "open", insert: "status:open" },
+		]);
+		expect(suggest("status:", ctx).map((s) => s.label)).toContain("open");
+		expect(inserts("feature:op", ctx)).toEqual([]);
+		expect(inserts("type:sign", ctx)).toEqual([]);
 	});
 
 	it("offers nothing for free text", () => {

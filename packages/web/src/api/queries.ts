@@ -166,7 +166,7 @@ export function invalidateForMutation(
 	data: unknown,
 ): Promise<void> {
 	const kind = MUTATION_KIND[name];
-	if (!kind) return queryClient.invalidateQueries();
+	if (!kind) return invalidateForChange(queryClient, "reset", []);
 	const ids = Object.values(input.params ?? {});
 	if (typeof data === "object" && data !== null) {
 		if ("id" in data && typeof data.id === "string") ids.push(data.id);
@@ -175,18 +175,54 @@ export function invalidateForMutation(
 	return invalidateForChange(queryClient, kind, ids);
 }
 
+/** Routes cached per project key (`params.key`). */
+const PROJECT_ITEMS: readonly RouteName[] = [
+	"getProject",
+	"listRepos",
+	"projectDeletion",
+];
+
+/**
+ * Refetches the project list, then drops the per-project queries of keys it
+ * no longer has (deleted, maybe in another tab), so they are never
+ * refetched into not_found.
+ */
+async function refreshProjects(queryClient: QueryClient): Promise<void> {
+	const listKey = apiKey("listProjects");
+	await queryClient.invalidateQueries({ queryKey: listKey, exact: true });
+	const list = queryClient.getQueryData(listKey);
+	if (!Array.isArray(list)) return;
+	const keys = new Set(list.map((p: { key: string }) => p.key));
+	queryClient.removeQueries({
+		predicate: ({ queryKey }) => {
+			const [name, input] = queryKey as [RouteName, unknown];
+			const key = (input as { params?: { key?: string } } | undefined)?.params
+				?.key;
+			return PROJECT_ITEMS.includes(name) && !!key && !keys.has(key);
+		},
+	});
+}
+
 /** Invalidates the queries a change event touches (`reset`: all of them). */
-export function invalidateForChange(
+export async function invalidateForChange(
 	queryClient: QueryClient,
 	kind: ChangeKind,
 	ids: readonly string[],
 ): Promise<void> {
-	if (kind === "reset") return queryClient.invalidateQueries();
+	if (kind === "reset" || kind === "project") {
+		await refreshProjects(queryClient);
+	}
+	if (kind === "reset") {
+		return queryClient.invalidateQueries({
+			predicate: ({ queryKey }) => queryKey[0] !== "listProjects",
+		});
+	}
 	const { items, lists } = AFFECTS[kind];
 	const idSet = new Set(ids);
 	return queryClient.invalidateQueries({
 		predicate: ({ queryKey }) => {
 			const [name, input] = queryKey as [RouteName, unknown];
+			if (name === "listProjects") return false;
 			if (lists.includes(name)) return true;
 			if (!items.includes(name)) return false;
 			const params = (input as { params?: Record<string, string> } | undefined)

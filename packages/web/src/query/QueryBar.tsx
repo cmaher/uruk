@@ -46,13 +46,14 @@ export function QueryBar({
 	};
 
 	const terms = termsOf(text);
+	const editingTerm = editing === null ? undefined : terms[editing];
 	const result = canonical(text);
 	const errors = result.ok ? [] : result.errors;
 	const projectList = pickable(projects.data);
 	const suggestions = suggest(draft, {
 		project: projectList.map((p) => p.key),
 		feature: features.data?.map((f) => f.id),
-		labels: Object.fromEntries(
+		projectLabels: Object.fromEntries(
 			projectList.map((p) => [p.key, projectLabel(p)]),
 		),
 	});
@@ -100,9 +101,7 @@ export function QueryBar({
 						key={`${term.start}:${term.raw}`}
 						term={term}
 						errors={errorsIn(errors, term.start, term.end)}
-						editing={editing === i}
 						onEdit={() => setEditing(editing === i ? null : i)}
-						onClose={() => setEditing(null)}
 						onApply={(replacement) =>
 							update(replaceTerm(text, term, replacement))
 						}
@@ -144,6 +143,19 @@ export function QueryBar({
 					)}
 				</div>
 			</div>
+			{editingTerm && (
+				// Outside `.input`: its `input` rule would restyle the picker's controls.
+				<div className="relative">
+					<TermEditor
+						key={`${editingTerm.start}:${editingTerm.raw}`}
+						term={editingTerm}
+						onApply={(replacement) =>
+							update(replaceTerm(text, editingTerm, replacement))
+						}
+						onClose={() => setEditing(null)}
+					/>
+				</div>
+			)}
 			{errors.length > 0 && (
 				<ul aria-label="query errors" className="mt-1 text-xs text-error">
 					{errors.map((e) => (
@@ -158,16 +170,12 @@ export function QueryBar({
 function Chip({
 	term,
 	errors,
-	editing,
 	onEdit,
-	onClose,
 	onApply,
 }: {
 	term: QueryTerm;
 	errors: readonly QueryError[];
-	editing: boolean;
 	onEdit: () => void;
-	onClose: () => void;
 	onApply: (replacement: string) => void;
 }) {
 	return (
@@ -191,9 +199,6 @@ function Chip({
 			>
 				×
 			</button>
-			{editing && (
-				<TermEditor term={term} onApply={onApply} onClose={onClose} />
-			)}
 		</span>
 	);
 }

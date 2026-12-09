@@ -16,8 +16,9 @@ function setup(create: Handler, tickets: unknown[] = []) {
 	let closed = 0;
 	const fake = fakeApi({
 		"GET /api/projects": () => [
+			// API order differs from name order: the default is the first shown.
+			{ key: "gs", name: "zeta station" },
 			{ key: "ur", name: "uruk" },
-			{ key: "gs", name: "gstation" },
 			{ key: "old", name: "attic", archived_at: "2026-01-01T00:00:00.000Z" },
 		],
 		"GET /api/features": () => [],
@@ -48,8 +49,8 @@ describe("CreateDialog", () => {
 		}) as HTMLSelectElement;
 		await waitFor(() => expect(project.value).toBe("gs"));
 		expect(Array.from(project.options).map((o) => o.text)).toEqual([
-			"gstation · gs",
 			"uruk · ur",
+			"zeta station · gs",
 		]);
 		// The repo options load after the project: wait for the one to pick.
 		await screen.findByRole("option", { name: "api" });

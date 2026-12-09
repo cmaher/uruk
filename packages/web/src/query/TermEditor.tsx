@@ -42,7 +42,13 @@ export function TermEditor({
 			/>
 		);
 	} else if (key === "project") {
-		body = <ProjectChoices values={values} onChange={setValues} />;
+		body = (
+			<ProjectChoices
+				values={values}
+				onChange={setValues}
+				applied={term.values.map((v) => v.text)}
+			/>
+		);
 	} else if (key === "feature") {
 		body = <FeatureChoices values={values} onChange={setValues} />;
 	} else if (key === "parent" || key === "under") {
@@ -180,10 +186,10 @@ function Choices({
 		<ul className="max-h-48 overflow-y-auto">
 			{options.map((o) => (
 				<li key={o}>
-					<label className="label text-sm">
+					<label className="label flex w-full min-w-0 text-sm">
 						<input
 							type="checkbox"
-							className="checkbox checkbox-xs"
+							className="checkbox checkbox-xs shrink-0"
 							checked={values.includes(o)}
 							onChange={(e) =>
 								onChange(
@@ -194,19 +200,21 @@ function Choices({
 							}
 						/>
 						{nameFirst && labels[o] ? (
-							<span className="truncate" title={labels[o]}>
+							<span className="min-w-0 truncate" title={labels[o]}>
 								{labels[o]}
 							</span>
 						) : null}
 						{!(nameFirst && labels[o] === o) && (
 							<span
-								className={nameFirst ? "font-mono opacity-60" : "font-mono"}
+								className={`shrink-0 font-mono ${nameFirst ? "opacity-60" : ""}`}
 							>
 								{o}
 							</span>
 						)}
 						{!nameFirst && labels[o] && (
-							<span className="truncate opacity-60">{labels[o]}</span>
+							<span className="min-w-0 truncate opacity-60" title={labels[o]}>
+								{labels[o]}
+							</span>
 						)}
 					</label>
 				</li>
@@ -260,12 +268,17 @@ function SearchChoices({
 	);
 }
 
-function ProjectChoices(props: {
+/** Active projects, plus archived ones the applied term names (unchecking one keeps it listed). */
+function ProjectChoices({
+	applied,
+	...props
+}: {
 	values: readonly string[];
 	onChange: (v: string[]) => void;
+	applied: readonly string[];
 }) {
 	const projects = useApiQuery("listProjects");
-	const options = pickable(projects.data, props.values).map((p) => ({
+	const options = pickable(projects.data, applied).map((p) => ({
 		id: p.key,
 		title: p.name,
 	}));
