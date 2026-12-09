@@ -244,7 +244,7 @@ describe("view tabs", () => {
 	});
 
 	it("+ creates a view and opens it; rename and delete (confirmed) the active tab", async () => {
-		const { router, mutations } = setup("/v/V-1");
+		const { router, mutations, toasts } = setup("/v/V-1");
 		await waitFor(() => expect(tabs()).toHaveLength(2));
 		fireEvent.click(screen.getByRole("button", { name: "new view" }));
 		fireEvent.change(screen.getByRole("textbox", { name: "view name" }), {
@@ -264,7 +264,11 @@ describe("view tabs", () => {
 
 		// The menu acts on the active tab: wait until the new view is it.
 		await screen.findByRole("tab", { name: "Bugs", selected: true });
+		const menu = screen.getByText("⋯").closest("details");
+		if (!menu) throw new Error("no view menu");
+		menu.open = true;
 		fireEvent.click(screen.getByRole("button", { name: "Rename…" }));
+		expect(menu.open).toBe(false);
 		const name = await screen.findByRole("textbox", { name: "view name" });
 		await waitFor(() => expect((name as HTMLInputElement).value).toBe("Bugs"));
 		fireEvent.change(name, { target: { value: "Defects" } });
@@ -287,6 +291,9 @@ describe("view tabs", () => {
 			path: "/api/views/V-3",
 		});
 		await waitFor(() => expect(tabs()).toEqual(["Ready", "Open"]));
+		// Leaving before the delete: the deleted view is never refetched.
+		await new Promise((r) => setTimeout(r, 50));
+		expect(toasts()).toEqual([]);
 	});
 
 	it("dragging a tab onto another persists the rank", async () => {

@@ -312,6 +312,57 @@ describe("TicketTable", () => {
 		expect(router.state.location.pathname).toBe("/t/ur-3");
 	});
 
+	it("after a mouse click focused a control, j then Enter opens the row", async () => {
+		const { router } = setup();
+		await waitFor(() => expect(rowTitles()).toHaveLength(3));
+		// A click leaves focus on the sort button, as in a real browser.
+		const sort = screen.getByRole("button", { name: /Prio/ });
+		sort.focus();
+		fireEvent.keyDown(sort, { key: "j" });
+		fireEvent.keyDown(document.activeElement ?? document.body, {
+			key: "Enter",
+		});
+		expect(router.state.location.pathname).toBe("/t/ur-1");
+	});
+
+	it("j/k work with a row checkbox focused", async () => {
+		setup();
+		await waitFor(() => expect(rowTitles()).toHaveLength(3));
+		const box = screen.getByRole("checkbox", { name: "select ur-2" });
+		box.focus();
+		fireEvent.keyDown(box, { key: "j" });
+		expect(
+			document.querySelector("[data-cursor='true']")?.querySelectorAll("td")[2]
+				?.textContent,
+		).toContain("epic");
+	});
+
+	it("the column picker closes after a choice", async () => {
+		setup();
+		await waitFor(() => expect(rowTitles()).toHaveLength(3));
+		const menu = screen.getByText("Columns").closest("details");
+		if (!menu) throw new Error("no column menu");
+		menu.open = true;
+		fireEvent.click(screen.getByRole("checkbox", { name: "Repo" }));
+		expect(menu.open).toBe(false);
+	});
+
+	it("moving one ticket says so in the singular", async () => {
+		setup();
+		await waitFor(() => expect(rowTitles()).toHaveLength(3));
+		fireEvent.click(screen.getByRole("checkbox", { name: "select ur-2" }));
+		await waitFor(() => screen.getByRole("option", { name: "gs" }));
+		fireEvent.change(
+			screen.getByRole("combobox", { name: "move to project" }),
+			{
+				target: { value: "gs" },
+			},
+		);
+		expect(
+			screen.getByRole("dialog", { name: "Move 1 ticket to gs?" }),
+		).toBeTruthy();
+	});
+
 	it("Enter on a focused button activates it, not the cursor row", async () => {
 		const { router } = setup();
 		await waitFor(() => expect(rowTitles()).toHaveLength(3));

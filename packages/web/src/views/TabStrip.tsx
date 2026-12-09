@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { NavLink, useMatch, useNavigate } from "react-router";
 import {
@@ -8,6 +9,7 @@ import {
 	useApiQuery,
 } from "../api/queries.js";
 import { Modal } from "../components/Modal.js";
+import { closeMenu } from "../components/menu.js";
 import { byRank, useOptimisticRank } from "../components/rank.js";
 import { useTabSelector } from "../shortcuts/tabs.js";
 import { NameDialog } from "./NameDialog.js";
@@ -51,6 +53,36 @@ export function TabStrip() {
 	const create = useApiMutation("createView");
 	const update = useApiMutation("updateView");
 	const remove = useApiMutation("deleteView");
+	const queryClient = useQueryClient();
+
+	/**
+	 * Leaves the view before deleting it, so its page (and its `getView`
+	 * query) is gone before the delete invalidates views: no refetch of a
+	 * deleted view, no not_found toast. The tab disappears at once and comes
+	 * back if the delete fails.
+	 */
+	const deleteView = async (view: View) => {
+		const listKey = apiKey("listViews");
+		await queryClient.cancelQueries({ queryKey: listKey });
+		queryClient.setQueryData<View[]>(listKey, (old) =>
+			old?.filter((v) => v.id !== view.id),
+		);
+		const next = sortedRef.current.find((v) => v.id !== view.id);
+		await navigate(next ? `/v/${next.id}` : "/", { replace: true });
+		queryClient.removeQueries({
+			predicate: ({ queryKey, state }) =>
+				queryKey[0] === "getView" &&
+				(state.data as View | undefined)?.id === view.id,
+		});
+		remove.mutate(
+			{ params: { ref: view.id } },
+			{
+				onSuccess: () => store.clear(view.id),
+				onError: () =>
+					void queryClient.invalidateQueries({ queryKey: listKey }),
+			},
+		);
+	};
 
 	const sortedRef = useRef(sorted);
 	sortedRef.current = sorted;
@@ -117,7 +149,10 @@ export function TabStrip() {
 						<li>
 							<button
 								type="button"
-								onClick={() => setDialog({ kind: "rename", view: current })}
+								onClick={(e) => {
+									closeMenu(e.currentTarget);
+									setDialog({ kind: "rename", view: current });
+								}}
 							>
 								Rename…
 							</button>
@@ -125,7 +160,10 @@ export function TabStrip() {
 						<li>
 							<button
 								type="button"
-								onClick={() => setDialog({ kind: "delete", view: current })}
+								onClick={(e) => {
+									closeMenu(e.currentTarget);
+									setDialog({ kind: "delete", view: current });
+								}}
 							>
 								Delete…
 							</button>
@@ -183,15 +221,7 @@ export function TabStrip() {
 							onClick={() => {
 								const { view } = dialog;
 								setDialog(null);
-								remove.mutate(
-									{ params: { ref: view.id } },
-									{
-										onSuccess: () => {
-											store.clear(view.id);
-											void navigate("/", { replace: true });
-										},
-									},
-								);
+								void deleteView(view);
 							}}
 						>
 							Delete

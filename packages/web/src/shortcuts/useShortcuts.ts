@@ -8,6 +8,14 @@ const SEQUENCE_MS = 1_500;
 export function shortcutsBlocked(target: EventTarget | null): boolean {
 	if (document.querySelector(".modal-open, [role='dialog']")) return true;
 	if (!(target instanceof HTMLElement)) return false;
+	// Checkboxes and radios take no typing: j/k still work with a row's
+	// checkbox focused.
+	if (
+		target instanceof HTMLInputElement &&
+		(target.type === "checkbox" || target.type === "radio")
+	) {
+		return false;
+	}
 	return (
 		target.isContentEditable ||
 		target.closest("input, textarea, select, [contenteditable='true']") !== null

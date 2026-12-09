@@ -208,7 +208,7 @@ export function BulkBar({
 			)}
 			{moveTo && (
 				<Modal
-					title={`Move ${ids.length} tickets to ${moveTo}?`}
+					title={`Move ${ids.length} ticket${ids.length === 1 ? "" : "s"} to ${moveTo}?`}
 					onClose={() => setMoveTo(null)}
 					actions={
 						<button

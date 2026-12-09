@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { apiKey, useApiClient } from "../api/queries.js";
+import { closeMenu } from "../components/menu.js";
 import { useRowNavigator } from "../shortcuts/rows.js";
 import {
 	nextSort,
@@ -85,7 +86,10 @@ function ColumnPicker({
 								className="checkbox checkbox-xs"
 								checked={columns.includes(c)}
 								disabled={columns.length === 1 && columns.includes(c)}
-								onChange={() => onChange(toggleColumn(columns, c))}
+								onChange={(e) => {
+									closeMenu(e.currentTarget);
+									onChange(toggleColumn(columns, c));
+								}}
 							/>
 							{COLUMN_LABELS[c]}
 						</label>
@@ -246,10 +250,18 @@ export function TicketTable({
 	cursorRef.current = cursor;
 	const nav = useMemo(
 		() => ({
-			move: (delta: number) =>
+			move: (delta: number) => {
+				// A control focused by an earlier click (sort button, tab,
+				// checkbox) would take the next Enter; moving the cursor hands
+				// the keyboard to the table, so Enter opens the row.
+				const focused = document.activeElement;
+				if (focused instanceof HTMLElement && focused !== document.body) {
+					focused.blur();
+				}
 				setCursor((c) =>
 					Math.max(0, Math.min(rowsRef.current.length - 1, c + delta)),
-				),
+				);
+			},
 			open: () => {
 				const row = rowsRef.current[cursorRef.current];
 				if (row) void navigate(`/t/${row.original.ticket.id}`);
