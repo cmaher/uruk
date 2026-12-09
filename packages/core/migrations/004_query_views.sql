@@ -39,3 +39,10 @@ CREATE TABLE view (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- The next view seq; a counter so deleted views' IDs are never reissued.
+CREATE TABLE view_seq (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    next INTEGER NOT NULL
+);
+INSERT INTO view_seq (id, next) VALUES (1, 1);

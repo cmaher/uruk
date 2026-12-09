@@ -29,6 +29,9 @@ export interface QueryTerm {
 
 const KEY_PREFIX = /^(-?)([A-Za-z_]+):/;
 const WHITESPACE = /\s/;
+/** C0 controls that are not whitespace separators (tab, newline, CR, VT, FF). */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
+const CONTROL = /[\u0000-\u0008\u000e-\u001f]/;
 
 /** Splits a query into terms. Quotes may group whitespace inside a term. */
 export function termsOf(s: string): QueryTerm[] {
@@ -48,6 +51,16 @@ export function termsOf(s: string): QueryTerm[] {
 		const term = classify(s.slice(start, i), start);
 		if (quoteAt >= 0) {
 			term.error = { message: "unterminated quote", start: quoteAt, end: i };
+		}
+		const control = CONTROL.exec(term.raw);
+		if (control && !term.error) {
+			const at = start + control.index;
+			const code = control[0].charCodeAt(0).toString(16).padStart(4, "0");
+			term.error = {
+				message: `control character U+${code.toUpperCase()} not allowed`,
+				start: at,
+				end: at + 1,
+			};
 		}
 		terms.push(term);
 	}

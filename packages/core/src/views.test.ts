@@ -114,6 +114,37 @@ describe("ViewManager", () => {
 		);
 	});
 
+	test("IDs are never reissued after a delete", () => {
+		const views = setup();
+		views.create({ name: "a", query: "" });
+		views.create({ name: "b", query: "" });
+		views.delete("V-2");
+		expect(views.create({ name: "c", query: "" }).id).toBe("V-3");
+		views.delete("V-1");
+		views.delete("V-3");
+		expect(views.create({ name: "d", query: "" }).id).toBe("V-4");
+	});
+
+	test("only canonical IDs resolve", () => {
+		const views = setup();
+		views.create({ name: "a", query: "" });
+		expect(views.get("v-1").name).toBe("a");
+		for (const ref of ["V-01", "V-0", "V-001"]) {
+			expect(errorCode(() => views.get(ref))).toBe("not_found");
+		}
+		expect(errorCode(() => views.create({ name: "V-01", query: "" }))).toBe(
+			"invalid_argument",
+		);
+	});
+
+	test("a query with control characters is rejected", () => {
+		const views = setup();
+		expect(
+			errorCode(() => views.create({ name: "x", query: "a\u0000b" })),
+		).toBe("invalid_argument");
+		expect(views.list()).toEqual([]);
+	});
+
 	test("delete removes the view", () => {
 		const views = setup();
 		views.create({ name: "x", query: "" });

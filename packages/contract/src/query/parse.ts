@@ -5,6 +5,7 @@ import {
 	type FilterKey,
 	IS_VALUES,
 	type IsValue,
+	MAX_RELATIVE_AMOUNT,
 	type MetaValue,
 	type ParseResult,
 	PRIO_OPS,
@@ -123,13 +124,13 @@ const parseDate: ValueParser<DateValue> = (text) => {
 			return fail(`bad comparator: ${op} (relative dates take < or >)`);
 		}
 		const amount = safeInteger(rel[1] ?? "");
-		if (amount === null) return fail(`amount too large: ${rel[1]}`);
-		return {
-			kind: "relative",
-			op,
-			amount,
-			unit: rel[2] as "d" | "h",
-		};
+		const unit = rel[2] as "d" | "h";
+		if (amount === null || amount > MAX_RELATIVE_AMOUNT[unit]) {
+			return fail(
+				`amount too large: ${rel[1]}${unit} (at most ${MAX_RELATIVE_AMOUNT[unit]}${unit})`,
+			);
+		}
+		return { kind: "relative", op, amount, unit };
 	}
 	const abs = ABSOLUTE_DATE.exec(rest);
 	if (abs) {

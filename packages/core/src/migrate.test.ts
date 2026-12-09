@@ -88,6 +88,7 @@ describe("migrate", () => {
 			"ticket_fts_docsize",
 			"ticket_fts_idx",
 			"view",
+			"view_seq",
 		]);
 		expect(names(db, "index")).toEqual([
 			"idx_edge_target_kind",

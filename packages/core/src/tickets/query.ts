@@ -1,6 +1,7 @@
 import {
 	type DateValue,
 	type IsValue,
+	MAX_RELATIVE_AMOUNT,
 	type PrioOp,
 	parseQuery,
 	type QueryError,
@@ -27,6 +28,8 @@ export const DEFAULT_QUERY_LIMIT = 200;
 const OPEN: TicketStatus = "open";
 const IN_PROGRESS: TicketStatus = "in_progress";
 const DEFAULT_STATUSES: readonly TicketStatus[] = [OPEN, IN_PROGRESS];
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 const HOUR_MS = 3_600_000;
 const UNIT_MS = { h: HOUR_MS, d: 24 * HOUR_MS } as const;
 
@@ -289,6 +292,16 @@ function isNull(column: string): Condition {
  */
 function dateCondition(column: string, d: DateValue, at: number): Condition {
 	if (d.kind === "relative") {
+		if (
+			!Number.isSafeInteger(d.amount) ||
+			d.amount < 0 ||
+			d.amount > MAX_RELATIVE_AMOUNT[d.unit]
+		) {
+			throw new UrukError(
+				"invalid_argument",
+				`relative date amount out of range: ${d.amount}${d.unit}`,
+			);
+		}
 		const cutoff = new Date(at - d.amount * UNIT_MS[d.unit]).toISOString();
 		return {
 			sql: `julianday(${column}) ${d.op === "<" ? ">" : "<"} julianday(?)`,
@@ -307,9 +320,11 @@ function dateCondition(column: string, d: DateValue, at: number): Condition {
  * The text terms as an FTS5 query: every term a quoted string (so FTS syntax
  * in user input is literal), words prefix-matched, all ANDed. Terms with no
  * letter or digit carry no tokens and are dropped; `null` when none remain.
+ * Control characters (which SQLite rejects in a MATCH string) become spaces.
  */
 export function ftsMatch(terms: readonly TextTerm[]): string | null {
 	const parts = terms
+		.map((t) => ({ ...t, value: t.value.replace(CONTROL_CHARS, " ") }))
 		.filter((t) => /[\p{L}\p{N}]/u.test(t.value))
 		.map((t) => `"${t.value.replaceAll('"', '""')}"${t.phrase ? "" : "*"}`);
 	return parts.length ? parts.join(" AND ") : null;

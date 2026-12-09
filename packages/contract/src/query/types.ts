@@ -56,6 +56,16 @@ export interface PrioValue {
 	value: number;
 }
 
+/** Largest relative date amount per unit (about 100 years). */
+export const MAX_RELATIVE_AMOUNT: Readonly<Record<"d" | "h", number>> = {
+	d: 36_500,
+	h: 876_000,
+};
+
+/**
+ * `relative`: `<N` is newer than N units ago, `>N` older. `absolute`: a UTC
+ * calendar day; `>=` from its start, `<=` through its end (no local time zones).
+ */
 export type DateValue =
 	| { kind: "relative"; op: "<" | ">"; amount: number; unit: "d" | "h" }
 	| { kind: "absolute"; op: "<=" | ">="; date: string };

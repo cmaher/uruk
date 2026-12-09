@@ -235,6 +235,34 @@ describe("parseQuery error spans", () => {
 	});
 });
 
+describe("parseQuery input limits", () => {
+	it("rejects C0 control characters with the character's span", () => {
+		const s = "status:open ab\u0000cd";
+		expect(errs(s)).toEqual([
+			{ message: "control character U+0000 not allowed", start: 14, end: 15 },
+		]);
+		expect(spanOf('x "a\u001fb"')).toEqual(["\u001f"]);
+		expect(spanOf("meta:k=\u0007")).toEqual(["\u0007"]);
+		// Tab, newline and CR stay whitespace separators.
+		expect(ok("a\tb\nc\rd").text.map((t) => t.value)).toEqual([
+			"a",
+			"b",
+			"c",
+			"d",
+		]);
+	});
+
+	it("bounds relative date amounts per unit", () => {
+		expect(filter("created:<36500d").values).toEqual([
+			{ kind: "relative", op: "<", amount: 36500, unit: "d" },
+		]);
+		expect(filter("updated:>876000h").values).toHaveLength(1);
+		expect(spanOf("created:<36501d")).toEqual(["<36501d"]);
+		expect(spanOf("updated:>876001h")).toEqual([">876001h"]);
+		expect(spanOf("updated:<99999999999999d")).toEqual(["<99999999999999d"]);
+	});
+});
+
 describe("termsOf", () => {
 	it("returns spans, keys and values per term", () => {
 		const s = ' -status:open,closed  "a b" word';

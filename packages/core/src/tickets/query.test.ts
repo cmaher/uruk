@@ -227,6 +227,43 @@ describe("TicketManager.query", () => {
 		expect(ftsMatch([{ value: "**", phrase: false }])).toBeNull();
 	});
 
+	test("control characters in free text never reach SQLite", () => {
+		const { tickets } = fixture();
+		const run = (value: string) =>
+			tickets
+				.query({
+					filters: [{ key: "status", negated: false, values: ["all"] }],
+					text: [{ value, phrase: false }],
+					sort: null,
+				})
+				.tickets.map((t) => t.id);
+		expect(run("log\u0000")).toEqual(["ur-1", "gs-4"]);
+		// The control character separates the words of one prefix phrase.
+		expect(run("the\u001fpars")).toEqual(["gs-2"]);
+		expect(run("\u0000\u007f")).toHaveLength(6);
+	});
+
+	test("an out-of-range relative date is invalid_argument", () => {
+		const { tickets } = fixture();
+		for (const amount of [1e12, 36501, -1, 1.5]) {
+			expect(
+				errorCode(() =>
+					tickets.query({
+						filters: [
+							{
+								key: "created",
+								negated: false,
+								values: [{ kind: "relative", op: "<", amount, unit: "d" }],
+							},
+						],
+						text: [],
+						sort: null,
+					}),
+				),
+			).toBe("invalid_argument");
+		}
+	});
+
 	test("paging: limit, offset and a total over every match", () => {
 		const { tickets } = fixture();
 		const all = parseTicketQuery("status:all");

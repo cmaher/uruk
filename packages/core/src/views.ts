@@ -71,7 +71,10 @@ export const DEFAULT_VIEWS: readonly CreateView[] = [
 	},
 ];
 
-const VIEW_REF = /^V-(\d+)$/i;
+/** Only the canonical form is an ID: `V-03` is not `V-3`. */
+const VIEW_REF = /^V-([1-9]\d*)$/i;
+/** Names never look like IDs, canonical or not. */
+const ID_SHAPED = /^V-\d+$/i;
 
 /** Saved views: named ticket queries with columns, ordered by rank. */
 export class ViewManager {
@@ -95,11 +98,15 @@ export class ViewManager {
 		const columns = validColumns(input.columns ?? []);
 		const id = this.db.transaction(() => {
 			this.assertNameFree(name, null);
-			const { seq, rank } = this.db
+			// A counter, not max(seq) + 1: a deleted view's ID is never reissued.
+			const { seq } = this.db
 				.prepare(
-					"SELECT coalesce(max(seq), 0) + 1 AS seq, max(rank) AS rank FROM view",
+					"UPDATE view_seq SET next = next + 1 RETURNING next - 1 AS seq",
 				)
-				.get() as { seq: number; rank: string | null };
+				.get() as { seq: number };
+			const { rank } = this.db
+				.prepare("SELECT max(rank) AS rank FROM view")
+				.get() as { rank: string | null };
 			const at = now();
 			return Number(
 				this.db
@@ -231,7 +238,7 @@ function requireName(value: string): string {
 	if (name === "") {
 		throw new UrukError("invalid_argument", "view name must not be empty");
 	}
-	if (VIEW_REF.test(name)) {
+	if (ID_SHAPED.test(name)) {
 		throw new UrukError(
 			"invalid_argument",
 			`view name ${name} looks like a view ID`,
