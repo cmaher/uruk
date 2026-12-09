@@ -1,21 +1,6 @@
-import { buildPath, type Route } from "@uruk/contract";
+import { type CallInput, type Route, routeUrl } from "@uruk/contract";
 import { z } from "zod";
 import { browserTokens, type TokenStore } from "../auth.js";
-
-type QueryOf<R extends Route> = R extends { query: infer Q extends z.ZodType }
-	? z.input<Q>
-	: never;
-type BodyOf<R extends Route> = R extends { body: infer B extends z.ZodType }
-	? z.input<B>
-	: never;
-
-export interface CallInput<R extends Route> {
-	params?: Record<string, string>;
-	query?: QueryOf<R>;
-	body?: BodyOf<R>;
-}
-
-export const API_PREFIX = "/api";
 
 /** An error the API answered with (or `unreachable`/`malformed` when it didn't), shown as `error[code]: message`. */
 export class ApiError extends Error {
@@ -36,11 +21,6 @@ export class ApiError extends Error {
 const errorBody = z.object({
 	error: z.object({ code: z.string(), message: z.string() }),
 });
-
-/** Contract paths live under `/api`; until every route carries the prefix the client adds it. */
-export function apiPath(path: string): string {
-	return path.startsWith(`${API_PREFIX}/`) ? path : `${API_PREFIX}${path}`;
-}
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -109,7 +89,7 @@ export class ApiClient {
 		signal: AbortSignal,
 	): Promise<ReadableStream<Uint8Array>> {
 		const token = this.tokens.get();
-		const res = await this.fetchImpl(apiPath(path), {
+		const res = await this.fetchImpl(path, {
 			headers: this.headers("text/event-stream", token),
 			signal,
 		});
@@ -126,8 +106,7 @@ export class ApiClient {
 		input: CallInput<R> = {},
 		options: CallOptions = {},
 	): Promise<z.output<R["response"]>> {
-		const url =
-			apiPath(buildPath(route.path, input.params)) + queryString(input.query);
+		const url = routeUrl(route, input);
 		const timeout = AbortSignal.timeout(this.timeoutMs);
 		const sent =
 			options.token === undefined
@@ -184,17 +163,6 @@ export class ApiClient {
 /** A caller-initiated abort: not an error worth showing. */
 export function isAbort(err: unknown): boolean {
 	return err instanceof DOMException && err.name === "AbortError";
-}
-
-/** `?k=v&…` from the defined entries; lists are already comma-joined strings. */
-function queryString(query: unknown): string {
-	if (typeof query !== "object" || query === null) return "";
-	const params = new URLSearchParams();
-	for (const [key, value] of Object.entries(query)) {
-		if (value !== undefined) params.set(key, String(value));
-	}
-	const text = params.toString();
-	return text ? `?${text}` : "";
 }
 
 function parseJson(text: string): unknown {

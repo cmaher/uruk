@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, ApiError } from "../api/client.js";
-import { ApiClientContext, apiKey } from "../api/queries.js";
+import { apiKey } from "../api/queries.js";
 import { TOKEN_KEY } from "../auth.js";
+import { providers, seededKeys } from "../test/harness.js";
 import {
 	EVENTS_URL,
 	type EventStreamFactory,
@@ -77,21 +76,9 @@ const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 function setup(
 	useFactory: () => EventStreamFactory | undefined = () => factory,
 ) {
-	const qc = new QueryClient();
-	for (const key of Object.values(KEYS)) qc.setQueryData(key, {});
-	const client = new ApiClient(unauthenticated, fetchImpl);
-	const wrapper = ({ children }: { children: ReactNode }) =>
-		createElement(
-			QueryClientProvider,
-			{ client: qc },
-			createElement(ApiClientContext, { value: client }, children),
-		);
+	const { qc, invalidated } = seededKeys(KEYS);
+	const wrapper = providers(qc, new ApiClient(unauthenticated, fetchImpl));
 	const hook = renderHook(() => useLiveUpdates(useFactory()), { wrapper });
-	const invalidated = () =>
-		Object.entries(KEYS)
-			.filter(([, key]) => qc.getQueryState(key)?.isInvalidated)
-			.map(([name]) => name)
-			.sort();
 	return { qc, hook, invalidated };
 }
 

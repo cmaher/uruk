@@ -1,28 +1,20 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../app.js";
+import { providers, seededKeys } from "../test/harness.js";
 import { ToastStore } from "../toast.js";
 import { ApiClient } from "./client.js";
 import {
-	ApiClientContext,
 	apiKey,
 	invalidateForMutation,
 	useApiMutation,
 	useApiQuery,
 } from "./queries.js";
 
-function wrap(qc: QueryClient, fetchImpl: typeof fetch) {
-	const client = new ApiClient(() => {}, fetchImpl);
-	return ({ children }: { children: ReactNode }) =>
-		createElement(
-			QueryClientProvider,
-			{ client: qc },
-			createElement(ApiClientContext, { value: client }, children),
-		);
-}
+const wrap = (qc: QueryClient, fetchImpl: typeof fetch) =>
+	providers(qc, new ApiClient(() => {}, fetchImpl));
 
 const ok = (data: unknown): typeof fetch =>
 	vi.fn(async () => new Response(JSON.stringify({ data })));
@@ -34,16 +26,7 @@ const KEYS = {
 	projects: apiKey("listProjects", {}),
 } as const;
 
-function seeded() {
-	const qc = new QueryClient();
-	for (const key of Object.values(KEYS)) qc.setQueryData(key, {});
-	const invalidated = () =>
-		Object.entries(KEYS)
-			.filter(([, key]) => qc.getQueryState(key)?.isInvalidated)
-			.map(([name]) => name)
-			.sort();
-	return { qc, invalidated };
-}
+const seeded = () => seededKeys(KEYS);
 
 describe("useApiQuery", () => {
 	it("passes the query signal to fetch; cancelling aborts it without a toast", async () => {

@@ -6,10 +6,10 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { type ChangeKind, routes } from "@uruk/contract";
+import { type CallInput, type ChangeKind, routes } from "@uruk/contract";
 import { createContext, useContext } from "react";
 import type { z } from "zod";
-import type { ApiClient, CallInput } from "./client.js";
+import type { ApiClient } from "./client.js";
 
 export type RouteName = keyof typeof routes;
 export type RouteOf<N extends RouteName> = (typeof routes)[N];

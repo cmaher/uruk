@@ -1,6 +1,10 @@
-import type { QueryClient } from "@tanstack/react-query";
-import { QueryClientProvider } from "@tanstack/react-query";
+import {
+	QueryClient,
+	QueryClientProvider,
+	type QueryKey,
+} from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
+import type { ReactNode } from "react";
 import {
 	createMemoryRouter,
 	type RouteObject,
@@ -57,6 +61,30 @@ export function fakeApi(handlers: Record<string, Handler>) {
 	/** Requests other than GETs, in order. */
 	const mutations = () => requests.filter((r) => r.method !== "GET");
 	return { fetchImpl, requests, mutations };
+}
+
+/** `renderHook` wrapper: the QueryClient and an ApiClient over `fetchImpl`. */
+export function providers(queryClient: QueryClient, client: ApiClient) {
+	return ({ children }: { children: ReactNode }) => (
+		<QueryClientProvider client={queryClient}>
+			<ApiClientContext value={client}>{children}</ApiClientContext>
+		</QueryClientProvider>
+	);
+}
+
+/**
+ * A QueryClient with every key in `keys` cached, and `invalidated()`: the
+ * names of the keys invalidated since, sorted.
+ */
+export function seededKeys(keys: Readonly<Record<string, QueryKey>>) {
+	const qc = new QueryClient();
+	for (const key of Object.values(keys)) qc.setQueryData(key, {});
+	const invalidated = () =>
+		Object.entries(keys)
+			.filter(([, key]) => qc.getQueryState(key)?.isInvalidated)
+			.map(([name]) => name)
+			.sort();
+	return { qc, invalidated };
 }
 
 export function errorResponse(status: number, code: string, message: string) {

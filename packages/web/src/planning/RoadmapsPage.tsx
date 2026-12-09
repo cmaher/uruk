@@ -4,7 +4,6 @@ import {
 	type PlanStatus,
 	type Roadmap,
 } from "@uruk/contract";
-import { useState } from "react";
 import { Link } from "react-router";
 import {
 	apiKey,
@@ -12,70 +11,16 @@ import {
 	useApiMutation,
 	useApiQuery,
 } from "../api/queries.js";
+import { AddForm } from "../components/AddForm.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded } from "../components/Loaded.js";
 import { RankList } from "../components/RankList.js";
 import { byRank, useOptimisticRank } from "../components/rank.js";
+import { StatusSelect } from "../components/selects.js";
 import { ProgressBar } from "./ProgressBar.js";
 
 const ROADMAPS_KEY = apiKey("listRoadmaps", {});
 const FEATURES_KEY = apiKey("listFeatures", {});
-
-export function StatusSelect({
-	value,
-	onChange,
-	label,
-}: {
-	value: PlanStatus;
-	onChange: (status: PlanStatus) => void;
-	label: string;
-}) {
-	return (
-		<select
-			className="select select-xs w-28"
-			aria-label={label}
-			value={value}
-			onChange={(e) => onChange(e.target.value as PlanStatus)}
-		>
-			{PLAN_STATUSES.map((s) => (
-				<option key={s}>{s}</option>
-			))}
-		</select>
-	);
-}
-
-/** One-line "title + Add" form. */
-function AddForm({
-	label,
-	onAdd,
-}: {
-	label: string;
-	onAdd: (title: string) => void;
-}) {
-	const [title, setTitle] = useState("");
-	return (
-		<form
-			className="flex gap-1"
-			onSubmit={(e) => {
-				e.preventDefault();
-				if (!title.trim()) return;
-				onAdd(title.trim());
-				setTitle("");
-			}}
-		>
-			<input
-				className="input input-xs flex-1"
-				aria-label={label}
-				placeholder={`${label}…`}
-				value={title}
-				onChange={(e) => setTitle(e.target.value)}
-			/>
-			<button type="submit" className="btn btn-xs">
-				Add
-			</button>
-		</form>
-	);
-}
 
 /** `/roadmaps`: the ranked roadmap tree, each with its ranked features. */
 export function RoadmapsPage() {
@@ -99,7 +44,9 @@ export function RoadmapsPage() {
 			</Loaded>
 			<AddForm
 				label="New roadmap"
-				onAdd={(title) => createRoadmap.mutate({ body: { title } })}
+				onAdd={(title) =>
+					settled(createRoadmap.mutateAsync({ body: { title } }))
+				}
 			/>
 		</section>
 	);
@@ -158,6 +105,8 @@ function RoadmapNode({
 					onSave={(title) => save({ title })}
 				/>
 				<StatusSelect
+					statuses={PLAN_STATUSES}
+					className="select-xs w-28"
 					label={`${roadmap.id} status`}
 					value={roadmap.status}
 					onChange={(status) => save({ status })}
@@ -175,13 +124,21 @@ function RoadmapNode({
 					<AddForm
 						label={`New feature in ${roadmap.id}`}
 						onAdd={(title) =>
-							createFeature.mutate({ body: { title, roadmap: roadmap.id } })
+							settled(
+								createFeature.mutateAsync({
+									body: { title, roadmap: roadmap.id },
+								}),
+							)
 						}
 					/>
 					<AddForm
 						label={`New roadmap under ${roadmap.id}`}
 						onAdd={(title) =>
-							createRoadmap.mutate({ body: { title, parent: roadmap.id } })
+							settled(
+								createRoadmap.mutateAsync({
+									body: { title, parent: roadmap.id },
+								}),
+							)
 						}
 					/>
 				</div>
@@ -233,6 +190,8 @@ function FeatureList({
 							}
 						/>
 						<StatusSelect
+							statuses={PLAN_STATUSES}
+							className="select-xs w-28"
 							label={`${f.id} status`}
 							value={f.status}
 							onChange={(status) =>

@@ -8,6 +8,7 @@ import {
 	useApiMutation,
 	useApiQuery,
 } from "../api/queries.js";
+import { useDragRank } from "../components/dragRank.js";
 import { Modal } from "../components/Modal.js";
 import { closeMenu } from "../components/menu.js";
 import { byRank, useOptimisticRank } from "../components/rank.js";
@@ -44,12 +45,12 @@ export function TabStrip() {
 	const sorted = [...(views.data ?? [])].sort(byRank);
 	const current = useCurrentView(views.data);
 	const [dialog, setDialog] = useState<Dialog | null>(null);
-	const [dragging, setDragging] = useState<string | null>(null);
 	const rank = useOptimisticRank<View>(
 		"rankView",
 		apiKey("listViews"),
 		() => true,
 	);
+	const { dragging, handlers } = useDragRank(sorted, rank);
 	const create = useApiMutation("createView");
 	const update = useApiMutation("updateView");
 	const remove = useApiMutation("deleteView");
@@ -112,22 +113,7 @@ export function TabStrip() {
 						aria-selected={view.id === current?.id}
 						data-id={view.id}
 						title={i < 9 ? `${view.query} (${i + 1})` : view.query}
-						draggable
-						onDragStart={(e) => {
-							setDragging(view.id);
-							e.dataTransfer.effectAllowed = "move";
-							e.dataTransfer.setData("text/plain", view.id);
-						}}
-						onDragEnd={() => setDragging(null)}
-						onDragOver={(e) => e.preventDefault()}
-						onDrop={(e) => {
-							e.preventDefault();
-							const id = e.dataTransfer.getData("text/plain") || dragging;
-							setDragging(null);
-							const from = sorted.findIndex((v) => v.id === id);
-							if (!id || from < 0 || id === view.id) return;
-							rank(id, view.id, from > i ? "before" : "after");
-						}}
+						{...handlers(view, i)}
 					>
 						{view.name}
 						{modified && (

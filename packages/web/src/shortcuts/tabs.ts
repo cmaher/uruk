@@ -1,23 +1,14 @@
-import { useEffect } from "react";
+import { createSlot } from "./slot.js";
 
-type TabSelector = (n: number) => void;
-
-let selector: TabSelector | null = null;
+const tabs = createSlot<(n: number) => void>();
 
 /**
  * `1`–`9` select view tab n: whatever `useTabSelector` registered (the
  * view tab strip); without it the keys do nothing.
  */
 export function selectTab(n: number): void {
-	selector?.(n);
+	tabs.current()?.(n);
 }
 
 /** Registers the view tab strip's selector for `1`–`9` while mounted. */
-export function useTabSelector(select: TabSelector): void {
-	useEffect(() => {
-		selector = select;
-		return () => {
-			if (selector === select) selector = null;
-		};
-	}, [select]);
-}
+export const useTabSelector = tabs.useSlot;

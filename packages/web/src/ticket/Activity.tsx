@@ -1,13 +1,12 @@
 import type { TicketDetail } from "@uruk/contract";
-import { useState } from "react";
-import { useApiMutation } from "../api/queries.js";
+import { settled, useApiMutation } from "../api/queries.js";
+import { AddForm } from "../components/AddForm.js";
 
 export const WEB_AUTHOR = "web";
 
 /** Activity timeline (oldest first) with an "add note" box. */
 export function Activity({ ticket }: { ticket: TicketDetail }) {
 	const add = useApiMutation("addActivity");
-	const [note, setNote] = useState("");
 	return (
 		<section>
 			<h2 className="text-sm font-semibold opacity-70">Activity</h2>
@@ -24,32 +23,21 @@ export function Activity({ ticket }: { ticket: TicketDetail }) {
 					</li>
 				))}
 			</ul>
-			<form
-				className="mt-1 flex gap-1"
-				onSubmit={(e) => {
-					e.preventDefault();
-					const message = note.trim();
-					if (!message) return;
-					add.mutate(
-						{
+			<AddForm
+				className="mt-1"
+				multiline
+				label="note"
+				placeholder="Add a note…"
+				submitLabel="Add note"
+				onAdd={(message) =>
+					settled(
+						add.mutateAsync({
 							params: { ref: ticket.id },
 							body: { author: WEB_AUTHOR, message },
-						},
-						{ onSuccess: () => setNote("") },
-					);
-				}}
-			>
-				<textarea
-					className="textarea textarea-xs flex-1"
-					aria-label="note"
-					placeholder="Add a note…"
-					value={note}
-					onChange={(e) => setNote(e.target.value)}
-				/>
-				<button type="submit" className="btn btn-xs" disabled={add.isPending}>
-					Add note
-				</button>
-			</form>
+						}),
+					)
+				}
+			/>
 		</section>
 	);
 }

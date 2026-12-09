@@ -1,12 +1,16 @@
-import type { TicketListItem, updateFeatureRequest } from "@uruk/contract";
+import {
+	PLAN_STATUSES,
+	type TicketListItem,
+	type updateFeatureRequest,
+} from "@uruk/contract";
 import { Link } from "react-router";
 import type { z } from "zod";
 import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded, useParam } from "../components/Loaded.js";
+import { StatusSelect } from "../components/selects.js";
 import { Body } from "../ticket/Body.js";
 import { ProgressBar } from "./ProgressBar.js";
-import { StatusSelect } from "./RoadmapsPage.js";
 
 function byProject(tickets: readonly TicketListItem[]) {
 	const groups = new Map<string, TicketListItem[]>();
@@ -49,6 +53,8 @@ export function FeaturePage() {
 						</header>
 						<div className="flex flex-wrap items-center gap-2">
 							<StatusSelect
+								statuses={PLAN_STATUSES}
+								className="select-xs w-28"
 								label="status"
 								value={f.status}
 								onChange={(status) => save({ status })}

@@ -1,4 +1,5 @@
 import {
+	PRIORITIES,
 	type SortField,
 	TICKET_STATUSES,
 	TICKET_TYPES,
@@ -40,8 +41,6 @@ export const SORT_FIELD: Readonly<Partial<Record<ViewColumn, SortField>>> = {
 	updated: "updated",
 	created: "created",
 };
-
-const PRIORITIES = [0, 1, 2, 3, 4] as const;
 
 export interface CellContext {
 	edit: (id: string, body: UpdateTicketRequest) => void;

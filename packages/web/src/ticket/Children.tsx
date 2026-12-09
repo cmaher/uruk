@@ -1,7 +1,12 @@
 import type { TicketDetail, TicketListItem } from "@uruk/contract";
-import { useState } from "react";
 import { Link } from "react-router";
-import { apiKey, useApiMutation, useApiQuery } from "../api/queries.js";
+import {
+	apiKey,
+	settled,
+	useApiMutation,
+	useApiQuery,
+} from "../api/queries.js";
+import { AddForm } from "../components/AddForm.js";
 import { RankList } from "../components/RankList.js";
 import { byRank, useOptimisticRank } from "../components/rank.js";
 
@@ -17,7 +22,6 @@ export function Children({ ticket }: { ticket: TicketDetail }) {
 		() => true,
 	);
 	const create = useApiMutation("createTicket");
-	const [title, setTitle] = useState("");
 	const sorted = [...(children.data ?? [])].sort(byRank);
 	return (
 		<section>
@@ -38,35 +42,18 @@ export function Children({ ticket }: { ticket: TicketDetail }) {
 					</>
 				)}
 			/>
-			<form
-				className="mt-1 flex gap-1"
-				onSubmit={(e) => {
-					e.preventDefault();
-					const text = title.trim();
-					if (!text) return;
-					create.mutate(
-						{
-							body: { project: ticket.project, title: text, parent: ticket.id },
-						},
-						{ onSuccess: () => setTitle("") },
-					);
-				}}
-			>
-				<input
-					className="input input-xs flex-1"
-					aria-label="new child title"
-					placeholder="Add child…"
-					value={title}
-					onChange={(e) => setTitle(e.target.value)}
-				/>
-				<button
-					type="submit"
-					className="btn btn-xs"
-					disabled={create.isPending}
-				>
-					Add
-				</button>
-			</form>
+			<AddForm
+				className="mt-1"
+				label="new child title"
+				placeholder="Add child…"
+				onAdd={(title) =>
+					settled(
+						create.mutateAsync({
+							body: { project: ticket.project, title, parent: ticket.id },
+						}),
+					)
+				}
+			/>
 		</section>
 	);
 }

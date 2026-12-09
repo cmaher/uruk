@@ -8,9 +8,12 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
+import {
+	FeatureSelect,
+	PrioritySelect,
+	StatusSelect,
+} from "../components/selects.js";
 import { TicketPicker } from "../components/TicketPicker.js";
-
-const PRIORITIES = [0, 1, 2, 3, 4] as const;
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
 	return (
@@ -37,20 +40,15 @@ export function Fields({
 	onStatus: (status: TicketDetail["status"]) => void;
 }) {
 	const repos = useApiQuery("listRepos", { params: { key: ticket.project } });
-	const features = useApiQuery("listFeatures", {});
 	return (
 		<div className="grid gap-1">
 			<Field label="status">
-				<select
-					className="select select-xs"
-					aria-label="status"
+				<StatusSelect
+					label="status"
+					statuses={TICKET_STATUSES}
 					value={ticket.status}
-					onChange={(e) => onStatus(e.target.value as TicketDetail["status"])}
-				>
-					{TICKET_STATUSES.map((s) => (
-						<option key={s}>{s}</option>
-					))}
-				</select>
+					onChange={onStatus}
+				/>
 			</Field>
 			<Field label="type">
 				<select
@@ -65,18 +63,11 @@ export function Fields({
 				</select>
 			</Field>
 			<Field label="priority">
-				<select
-					className="select select-xs"
-					aria-label="priority"
+				<PrioritySelect
+					label="priority"
 					value={ticket.priority}
-					onChange={(e) => update({ priority: Number(e.target.value) })}
-				>
-					{PRIORITIES.map((p) => (
-						<option key={p} value={p}>
-							P{p}
-						</option>
-					))}
-				</select>
+					onChange={(priority) => update({ priority })}
+				/>
 			</Field>
 			<Field label="repo">
 				<select
@@ -92,19 +83,11 @@ export function Fields({
 				</select>
 			</Field>
 			<Field label="feature">
-				<select
-					className="select select-xs"
-					aria-label="feature"
-					value={ticket.feature ?? ""}
-					onChange={(e) => update({ feature: e.target.value || null })}
-				>
-					<option value="">none</option>
-					{features.data?.map((f) => (
-						<option key={f.id} value={f.id}>
-							{f.id} {f.title}
-						</option>
-					))}
-				</select>
+				<FeatureSelect
+					label="feature"
+					value={ticket.feature}
+					onChange={(feature) => update({ feature })}
+				/>
 			</Field>
 			<Field label="parent">
 				{ticket.parent ? (

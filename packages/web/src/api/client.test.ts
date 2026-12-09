@@ -9,13 +9,7 @@ import {
 } from "../app.js";
 import { TOKEN_KEY } from "../auth.js";
 import { ToastStore } from "../toast.js";
-import {
-	ApiClient,
-	ApiError,
-	apiPath,
-	formatError,
-	isAbort,
-} from "./client.js";
+import { ApiClient, ApiError, formatError, isAbort } from "./client.js";
 
 /** A fetch that only settles when its signal aborts. */
 const hang: typeof fetch = (_url, init) =>
@@ -166,11 +160,6 @@ describe("ApiClient", () => {
 		const err = await pending.catch((e: unknown) => e);
 		expect(err).not.toBeInstanceOf(ApiError);
 		expect(isAbort(err)).toBe(true);
-	});
-
-	it("keeps an existing /api prefix", () => {
-		expect(apiPath("/api/tickets")).toBe("/api/tickets");
-		expect(apiPath("/tickets")).toBe("/api/tickets");
 	});
 });
 

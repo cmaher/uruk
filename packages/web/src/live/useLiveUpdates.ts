@@ -1,7 +1,7 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { changeEventSchema, routes } from "@uruk/contract";
 import { useEffect, useRef, useState } from "react";
-import { API_PREFIX, ApiError } from "../api/client.js";
+import { ApiError } from "../api/client.js";
 import { invalidateForChange, useApiClient } from "../api/queries.js";
 import { SseParser } from "./sse.js";
 
@@ -16,7 +16,7 @@ export type EventStreamFactory = (
 	signal: AbortSignal,
 ) => Promise<ReadableStream<Uint8Array>>;
 
-export const EVENTS_URL = `${API_PREFIX}/events`;
+export const EVENTS_URL = routes.events.path;
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
 

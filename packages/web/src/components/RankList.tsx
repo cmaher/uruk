@@ -1,4 +1,5 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
+import { useDragRank } from "./dragRank.js";
 import type { Placement } from "./rank.js";
 
 /**
@@ -16,38 +17,17 @@ export function RankList<T extends { id: string }>({
 	render: (item: T) => ReactNode;
 	label: string;
 }) {
-	const [dragging, setDragging] = useState<string | null>(null);
+	const { dragging, handlers } = useDragRank(items, onMove);
 	return (
 		<ul className="list" aria-label={label}>
 			{items.map((item, i) => (
 				<li
 					key={item.id}
 					className={`list-row items-center py-1 ${dragging === item.id ? "opacity-40" : ""}`}
-					draggable
+					{...handlers(item, i)}
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: rows are focusable for Alt+arrow ranking
 					tabIndex={0}
 					data-id={item.id}
-					// Lists nest (roadmaps hold features and sub-roadmaps): each row
-					// handles only its own items and stops the event there.
-					onDragStart={(e) => {
-						e.stopPropagation();
-						setDragging(item.id);
-						e.dataTransfer.effectAllowed = "move";
-						e.dataTransfer.setData("text/plain", item.id);
-					}}
-					onDragEnd={() => setDragging(null)}
-					onDragOver={(e) => e.preventDefault()}
-					onDrop={(e) => {
-						const id = e.dataTransfer.getData("text/plain") || dragging;
-						const from = items.findIndex((x) => x.id === id);
-						if (!id || from < 0) return;
-						e.preventDefault();
-						e.stopPropagation();
-						setDragging(null);
-						if (id !== item.id) {
-							onMove(id, item.id, from > i ? "before" : "after");
-						}
-					}}
 					onKeyDown={(e) => {
 						// Only the focused row itself: Alt+arrows in an input inside
 						// it (or in a nested list's row) are not a move of this row.

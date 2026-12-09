@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { createSlot } from "./slot.js";
 
 /** The ticket table's keyboard cursor; registered while a table is mounted. */
 export interface RowNavigator {
@@ -6,23 +6,16 @@ export interface RowNavigator {
 	open: () => void;
 }
 
-let navigator: RowNavigator | null = null;
+const rows = createSlot<RowNavigator>();
 
 /** `j`/`k` move the table cursor; nothing happens without a table. */
 export function moveRow(delta: number): void {
-	navigator?.move(delta);
+	rows.current()?.move(delta);
 }
 
 /** `Enter` opens the cursor row. */
 export function openRow(): void {
-	navigator?.open();
+	rows.current()?.open();
 }
 
-export function useRowNavigator(nav: RowNavigator): void {
-	useEffect(() => {
-		navigator = nav;
-		return () => {
-			if (navigator === nav) navigator = null;
-		};
-	}, [nav]);
-}
+export const useRowNavigator = rows.useSlot;

@@ -8,12 +8,12 @@ import { useNavigate } from "react-router";
 import type { z } from "zod";
 import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { Modal } from "../components/Modal.js";
+import { FeatureSelect, PrioritySelect } from "../components/selects.js";
 import { TicketPicker } from "../components/TicketPicker.js";
 import { useToasts } from "../toast.js";
 
 /** localStorage: the project the last ticket was created in (the default next time). */
 export const LAST_PROJECT_KEY = "uruk_last_project";
-const PRIORITIES = [0, 1, 2, 3, 4] as const;
 
 type CreateBody = z.input<typeof createTicketRequest>;
 
@@ -24,7 +24,6 @@ type CreateBody = z.input<typeof createTicketRequest>;
  */
 export function CreateDialog({ onClose }: { onClose: () => void }) {
 	const projects = useApiQuery("listProjects");
-	const features = useApiQuery("listFeatures", {});
 	const create = useApiMutation("createTicket");
 	const toasts = useToasts();
 	const navigate = useNavigate();
@@ -174,31 +173,19 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 							<option key={t}>{t}</option>
 						))}
 					</select>
-					<select
-						className="select select-sm"
-						aria-label="priority"
+					<PrioritySelect
+						label="priority"
+						className="select-sm"
 						value={priority}
-						onChange={(e) => setPriority(Number(e.target.value))}
-					>
-						{PRIORITIES.map((p) => (
-							<option key={p} value={p}>
-								P{p}
-							</option>
-						))}
-					</select>
-					<select
-						className="select select-sm"
-						aria-label="feature"
-						value={feature}
-						onChange={(e) => setFeature(e.target.value)}
-					>
-						<option value="">no feature</option>
-						{features.data?.map((f) => (
-							<option key={f.id} value={f.id}>
-								{f.id} {f.title}
-							</option>
-						))}
-					</select>
+						onChange={setPriority}
+					/>
+					<FeatureSelect
+						label="feature"
+						className="select-sm"
+						noneLabel="no feature"
+						value={feature || null}
+						onChange={(f) => setFeature(f ?? "")}
+					/>
 					{parent ? (
 						<span className="flex items-center gap-1 text-sm">
 							parent <span className="font-mono">{parent}</span>

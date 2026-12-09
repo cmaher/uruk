@@ -12,11 +12,13 @@ import {
 	useApiQuery,
 } from "../api/queries.js";
 import { Modal } from "../components/Modal.js";
+import {
+	FeatureSelect,
+	PrioritySelect,
+	StatusSelect,
+} from "../components/selects.js";
 import { TicketPicker } from "../components/TicketPicker.js";
 import { useToasts } from "../toast.js";
-
-const PRIORITIES = [0, 1, 2, 3, 4] as const;
-const NO_FEATURE = "__none__";
 
 /** Outcome of one action over many tickets: which IDs failed and why. */
 export function bulkSummary(
@@ -53,7 +55,6 @@ export function BulkBar({
 	const queryClient = useQueryClient();
 	const toasts = useToasts();
 	const projects = useApiQuery("listProjects");
-	const features = useApiQuery("listFeatures", {});
 	const [busy, setBusy] = useState(false);
 	const [parentPicker, setParentPicker] = useState(false);
 	const [moveTo, setMoveTo] = useState<string | null>(null);
@@ -97,61 +98,28 @@ export function BulkBar({
 			aria-label="bulk actions"
 		>
 			<span>{ids.length} selected</span>
-			<select
-				className="select select-xs w-32"
-				aria-label="set status"
+			<StatusSelect
+				label="set status"
+				className="select-xs w-32"
+				statuses={TICKET_STATUSES}
+				placeholder="Status…"
 				disabled={busy}
-				value=""
-				onChange={(e) =>
-					void update({
-						status: e.target.value as (typeof TICKET_STATUSES)[number],
-					})
-				}
-			>
-				<option value="" disabled>
-					Status…
-				</option>
-				{TICKET_STATUSES.map((s) => (
-					<option key={s}>{s}</option>
-				))}
-			</select>
-			<select
-				className="select select-xs w-28"
-				aria-label="set priority"
+				onChange={(status) => void update({ status })}
+			/>
+			<PrioritySelect
+				label="set priority"
+				className="select-xs w-28"
+				placeholder="Priority…"
 				disabled={busy}
-				value=""
-				onChange={(e) => void update({ priority: Number(e.target.value) })}
-			>
-				<option value="" disabled>
-					Priority…
-				</option>
-				{PRIORITIES.map((p) => (
-					<option key={p} value={p}>
-						P{p}
-					</option>
-				))}
-			</select>
-			<select
-				className="select select-xs w-36"
-				aria-label="set feature"
+				onChange={(priority) => void update({ priority })}
+			/>
+			<FeatureSelect
+				label="set feature"
+				className="select-xs w-36"
+				placeholder="Feature…"
 				disabled={busy}
-				value=""
-				onChange={(e) =>
-					void update({
-						feature: e.target.value === NO_FEATURE ? null : e.target.value,
-					})
-				}
-			>
-				<option value="" disabled>
-					Feature…
-				</option>
-				<option value={NO_FEATURE}>none</option>
-				{features.data?.map((f) => (
-					<option key={f.id} value={f.id}>
-						{f.id} {f.title}
-					</option>
-				))}
-			</select>
+				onChange={(feature) => void update({ feature })}
+			/>
 			<button
 				type="button"
 				className="btn btn-xs"
