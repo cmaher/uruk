@@ -11,6 +11,7 @@ import { registerRoadmap } from "./commands/roadmap.js";
 import { registerServer } from "./commands/server.js";
 import { registerTicket } from "./commands/ticket/index.js";
 import { registerToken } from "./commands/token.js";
+import { registerView } from "./commands/view.js";
 import { registerWeb } from "./commands/web.js";
 import type { Ctx } from "./context.js";
 import { describe, describeTarget } from "./describe.js";
@@ -62,6 +63,7 @@ function buildProgram(ctx: Ctx): Command {
 	registerFeature(program, ctx);
 	registerRoadmap(program, ctx);
 	registerImport(program, ctx);
+	registerView(program, ctx);
 	registerWeb(program, ctx);
 	registerToken(program, ctx);
 	requireNonEmptyArgs(program);

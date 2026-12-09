@@ -37,6 +37,34 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | `uruk ticket show <id>` | Full detail: body, meta, edges, activities, child counts, blocked |
 | `uruk ticket ready <parent-id>` | Open, unblocked descendants by priority then rank — "what's next" |
 
+### Query language (`-q`) and saved views (`--view`)
+
+`uruk ticket list -q '<query>'` searches every project with the query language instead of the filter flags (mixing `-q`/`--view` with `-p`, `--status`, `--type`, `--all`, `--children`, `--parent`, `--tree` or `--feature` is exit 2). Terms are whitespace-separated and ANDed; `key:a,b` ORs values; `-key:v` negates; bare words and `"phrases"` are full-text (prefix) search.
+
+| Key | Values |
+|---|---|
+| `project` | keys (no implicit cwd project in query mode) |
+| `status` | open, in_progress, closed, `all` (default open,in_progress) |
+| `type`, `prio`/`priority` | `prio:<=1`, `prio:0,1`, `>N`, `<N`, `>=N` |
+| `feature`, `parent`, `repo` | refs or `none` (`parent:none` = top-level) |
+| `under` | all descendants of a ticket |
+| `meta` | `key` or `key=value` |
+| `is` | `blocked`, `ready`, `top` |
+| `created`, `updated` | `<14d`, `>2h`, `>=2026-01-01` |
+| `sort` | priority (default), rank, updated, created, title; `-` = desc |
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket list -q 'project:ur is:ready prio:<=1'` | Query; output `{tickets,total}` in JSON |
+| `uruk ticket list --view Ready` / `--view V-2` | A saved view's query; with `-q`, the two are ANDed |
+| `uruk ticket list -q '…' --limit 50 --offset 50` | Paging (default 200, max 500); `(showing N of TOTAL)` on stderr when truncated |
+| `uruk view list` / `show <name\|V-n>` | Saved views (the web UI's tabs), in tab order |
+| `uruk view create --name N --query Q [--columns id,title,…] [-p key]` | `-p` prefixes `project:key` to the query |
+| `uruk view update <ref> [--name] [--query] [--columns]` / `delete <ref>` | Edit or remove |
+| `uruk view rank <ref> --before <ref>` / `--after <ref>` | Reorder tabs |
+
+A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers under the bad terms; an unknown view is exit 1 `not_found`.
+
 ## Updating Tickets
 
 | Command | Purpose |

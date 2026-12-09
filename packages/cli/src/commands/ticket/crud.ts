@@ -13,6 +13,7 @@ import {
 import { emit } from "../../output.js";
 import { noProject, projectKey, resolveCwd } from "../../resolve.js";
 import { formatTicketDetail, formatTicketList } from "./format.js";
+import { listByQuery, type QueryOpts, queryMode } from "./query.js";
 
 const TYPE_HELP = "task, design or reminder (aliases: code, epic, t, c, d, r)";
 
@@ -79,7 +80,26 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 			nonEmpty,
 		)
 		.option("--children", "include child tickets, not only top-level ones")
-		.action(async (opts: ListOpts) => {
+		.option(
+			"-q, --query <query>",
+			"query-language filter, e.g. 'project:ur is:ready prio:<=1' (replaces the filter flags above)",
+		)
+		.option(
+			"--view <ref>",
+			"saved view (name or V-n); its query, ANDed with -q",
+			nonEmpty,
+		)
+		.option(
+			"--limit <n>",
+			"page size with -q/--view (1-500, default 200)",
+			integer,
+		)
+		.option("--offset <n>", "skip this many matches with -q/--view", integer)
+		.action(async (opts: ListOpts & QueryOpts) => {
+			if (queryMode(opts)) {
+				await listByQuery(ctx, opts);
+				return;
+			}
 			const reply = await ctx.client.call(routes.listTickets, {
 				query: {
 					project: await listProjects(ctx, opts),

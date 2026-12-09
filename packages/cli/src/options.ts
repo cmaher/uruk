@@ -45,11 +45,12 @@ function rankBody(opts: {
 export function rankCommand(
 	parent: Command,
 	ctx: Ctx,
-	what: "ticket" | "feature" | "roadmap",
+	what: "ticket" | "feature" | "roadmap" | "view",
 	route:
 		| typeof routes.rankTicket
 		| typeof routes.rankFeature
-		| typeof routes.rankRoadmap,
+		| typeof routes.rankRoadmap
+		| typeof routes.rankView,
 ): void {
 	parent
 		.command("rank")
@@ -65,7 +66,8 @@ export function rankCommand(
 			emit(
 				ctx.format(),
 				reply,
-				(item) => `Ranked ${what === "ticket" ? item.id : id}`,
+				(item) =>
+					`Ranked ${what === "ticket" || what === "view" ? item.id : id}`,
 			);
 		});
 }
