@@ -1,9 +1,4 @@
-import {
-	createHash,
-	createHmac,
-	randomBytes,
-	timingSafeEqual,
-} from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 /** Shortest token accepted from the token file (base64url of 32 bytes is 43). */
@@ -28,7 +23,7 @@ export function ensureToken(path: string): void {
 
 /**
  * The current token. Read on every authenticated request, so rewriting the
- * file (rotation) takes effect immediately and invalidates every cookie.
+ * file (rotation) takes effect immediately.
  */
 export function readToken(path: string): string {
 	const token = readFileSync(path, "utf8").trim();
@@ -38,11 +33,6 @@ export function readToken(path: string): string {
 		);
 	}
 	return token;
-}
-
-/** The session cookie value for `token`: HMAC-SHA256(token, "session"), base64url. */
-export function sessionValue(token: string): string {
-	return createHmac("sha256", token).update("session").digest("base64url");
 }
 
 /** Constant-time string equality (hashing first hides length differences too). */

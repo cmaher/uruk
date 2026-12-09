@@ -1,9 +1,8 @@
 import { UrukError } from "@uruk/core";
-import type { Context, Hono, MiddlewareHandler } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
-import { readToken, safeEqual, sessionValue } from "./token.js";
+import type { MiddlewareHandler } from "hono";
+import { readToken, safeEqual } from "./token.js";
 
-/** Requests over the Unix socket carry this binding; every other request must authenticate. */
+/** Requests over the Unix socket carry this binding; every other request is a TCP request. */
 export interface AppEnv {
 	Bindings: { transport?: "socket" };
 }
@@ -11,104 +10,69 @@ export interface AppEnv {
 /** The `env` the socket listener passes to `app.fetch`. */
 export const SOCKET_ENV: AppEnv["Bindings"] = { transport: "socket" };
 
-export const SESSION_COOKIE = "uruk_session";
-const SESSION_MAX_AGE = 90 * 24 * 60 * 60;
-const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-
 export interface AuthOptions {
 	/** Path of the token file, read on every authenticated request. */
 	tokenPath: string;
 }
 
 /**
- * Fails closed: anything not tagged as coming over the socket needs the bearer
- * token (on `/api`) or the session cookie; `/login` is the only open path.
- * Cookie-authenticated mutations must also come from the same origin.
+ * Hardening headers on every TCP response. The SPA keeps the token in
+ * localStorage, so script injection is the main risk: only same-origin
+ * scripts, no framing, no sniffing, no referrer.
+ */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+	"X-Content-Type-Options": "nosniff",
+	"Content-Security-Policy":
+		"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+	"Referrer-Policy": "no-referrer",
+	"X-Frame-Options": "DENY",
+};
+
+/**
+ * Fails closed: every `/api` request not tagged as coming over the socket
+ * needs `Authorization: Bearer <token>` (scheme case-insensitive). There are
+ * no cookies, so a browser never sends credentials on its own and there is no
+ * CSRF surface. Paths outside `/api` are the public SPA build and need no
+ * token. TCP responses get `SECURITY_HEADERS`.
  */
 export function authMiddleware(
 	options: AuthOptions,
 ): MiddlewareHandler<AppEnv> {
 	return async (c, next) => {
-		if (c.env?.transport === "socket" || c.req.path === "/login") {
-			return next();
+		if (c.env?.transport === "socket") return next();
+		// Set before any response exists, so error and static responses carry them too.
+		for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+			c.header(name, value);
 		}
-		const token = readToken(options.tokenPath);
-		const api = isApiPath(c.req.path);
-		const authorization = c.req.header("authorization");
-		if (api && authorization !== undefined) {
-			const bearer = /^Bearer (.+)$/.exec(authorization)?.[1];
-			if (bearer === undefined || !safeEqual(bearer, token)) {
-				throw new UrukError("unauthenticated", "invalid bearer token");
-			}
-			return next();
-		}
-		const cookie = getCookie(c, SESSION_COOKIE);
-		if (cookie === undefined || !safeEqual(cookie, sessionValue(token))) {
-			if (api) {
-				throw new UrukError(
-					"unauthenticated",
-					"authentication required: send a bearer token or log in via `uruk web`",
-				);
-			}
-			return c.redirect("/login", 302);
-		}
-		if (MUTATING.has(c.req.method) && !sameOrigin(c)) {
-			throw new UrukError(
-				"forbidden",
-				"cross-origin request: Origin must match the request host",
-			);
+		if (isApiPath(c.req.path)) {
+			checkBearer(c.req.header("authorization"), options);
 		}
 		return next();
 	};
 }
 
-/**
- * `GET /login?token=…` exchanges the token for the session cookie and
- * redirects to `/`; without a token it explains how to get the link.
- */
-export function loginRoute(app: Hono<AppEnv>, options: AuthOptions): void {
-	app.get("/login", (c) => {
-		const given = c.req.query("token");
-		if (given === undefined) return c.html(page(LOGIN_HELP));
-		const token = readToken(options.tokenPath);
-		if (!safeEqual(given, token)) {
-			return c.html(page(`<h1>Invalid token</h1>${LOGIN_HELP}`), 401);
-		}
-		setCookie(c, SESSION_COOKIE, sessionValue(token), {
-			httpOnly: true,
-			sameSite: "Strict",
-			path: "/",
-			maxAge: SESSION_MAX_AGE,
-			secure: viaHttps(c),
-		});
-		return c.redirect("/", 302);
-	});
+function checkBearer(
+	authorization: string | undefined,
+	options: AuthOptions,
+): void {
+	if (authorization === undefined) {
+		throw new UrukError(
+			"unauthenticated",
+			"authentication required: send Authorization: Bearer <token> (see `uruk web`)",
+		);
+	}
+	const bearer = /^bearer +(\S+) *$/i.exec(authorization)?.[1];
+	if (
+		bearer === undefined ||
+		!safeEqual(bearer, readToken(options.tokenPath))
+	) {
+		throw new UrukError("unauthenticated", "invalid bearer token");
+	}
 }
 
 export function isApiPath(path: string): boolean {
 	return path === "/api" || path.startsWith("/api/");
 }
-
-/** The tailscale proxy terminates TLS and reports it in X-Forwarded-Proto. */
-function viaHttps(c: Context): boolean {
-	return (
-		c.req.header("x-forwarded-proto") === "https" ||
-		new URL(c.req.url).protocol === "https:"
-	);
-}
-
-function sameOrigin(c: Context): boolean {
-	const origin = c.req.header("origin");
-	const host = c.req.header("x-forwarded-host") ?? c.req.header("host");
-	// A missing, "null" or malformed Origin is never the same origin.
-	if (origin === undefined || host === undefined || !URL.canParse(origin)) {
-		return false;
-	}
-	return new URL(origin).host === host;
-}
-
-const LOGIN_HELP =
-	"<p>Open the login link printed by <code>uruk web</code> on the machine running uruk-server.</p>";
 
 export function page(body: string): string {
 	return `<!doctype html><html><head><meta charset="utf-8"><title>uruk</title></head><body>${body}</body></html>`;

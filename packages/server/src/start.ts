@@ -24,6 +24,8 @@ export interface RunningServer {
 export interface StartOptions {
 	/** Close on SIGINT/SIGTERM (default true). */
 	handleSignals?: boolean;
+	/** Built SPA directory (default `packages/web/dist`). */
+	webDist?: string;
 }
 
 /**
@@ -59,7 +61,10 @@ export async function startServer(
 	try {
 		await clearStaleSocket(socketPath);
 		db = withUmask(() => openPrivateDatabase(dbPath));
-		const app = createApp(createManagers(db), { tokenPath: config.tokenPath });
+		const app = createApp(createManagers(db), {
+			tokenPath: config.tokenPath,
+			...(options.webDist === undefined ? {} : { webDist: options.webDist }),
+		});
 		const socketServer = createAdaptorServer({
 			fetch: (req, env) => app.fetch(req, { ...env, ...SOCKET_ENV }),
 		}) as Server;

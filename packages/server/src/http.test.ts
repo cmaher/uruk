@@ -1,18 +1,19 @@
 import {
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { request } from "node:http";
+import { type IncomingHttpHeaders, request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { SECURITY_HEADERS } from "./auth.js";
 import { loadConfig, type ServerConfig } from "./config.js";
 import { type RunningServer, startServer } from "./start.js";
-import { sessionValue } from "./token.js";
 
 let home: string;
 let config: ServerConfig;
@@ -22,8 +23,12 @@ let token: string;
 
 beforeEach(async () => {
 	home = join(mkdtempSync(join(tmpdir(), "uruk-http-")), "home");
+	const dist = join(home, "..", "dist");
+	mkdirSync(join(dist, "assets"), { recursive: true });
+	writeFileSync(join(dist, "index.html"), "<!doctype html><p>spa</p>");
+	writeFileSync(join(dist, "assets", "index-abc.js"), "app()");
 	config = { ...loadConfig({ URUK_HOME: home }), httpPort: 0 };
-	server = await startServer(config, { handleSignals: false });
+	server = await startServer(config, { handleSignals: false, webDist: dist });
 	url = server.httpUrl ?? "";
 	token = readFileSync(config.tokenPath, "utf8").trim();
 });
@@ -33,14 +38,18 @@ afterEach(async () => {
 	rmSync(join(home, ".."), { recursive: true, force: true });
 });
 
-function overSocket(path: string): Promise<{ status: number; body: string }> {
+function overSocket(
+	path: string,
+): Promise<{ status: number; body: string; headers: IncomingHttpHeaders }> {
 	return new Promise((resolve, reject) => {
 		request({ socketPath: server.socketPath, path }, (res) => {
 			let body = "";
 			res.on("data", (chunk) => {
 				body += chunk;
 			});
-			res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+			res.on("end", () =>
+				resolve({ status: res.statusCode ?? 0, body, headers: res.headers }),
+			);
 		})
 			.on("error", reject)
 			.end();
@@ -51,25 +60,14 @@ function call(path: string, init: RequestInit = {}): Promise<Response> {
 	return fetch(url + path, { redirect: "manual", ...init });
 }
 
-async function login(headers: Record<string, string> = {}): Promise<string> {
-	const res = await call(`/login?token=${encodeURIComponent(token)}`, {
-		headers,
-	});
-	expect(res.status).toBe(302);
-	expect(res.headers.get("location")).toBe("/");
-	return res.headers.get("set-cookie") ?? "";
-}
-
-function cookieHeader(setCookie: string): string {
-	return setCookie.split(";")[0] ?? "";
-}
-
 const createProject = (headers: Record<string, string>) =>
 	call("/api/projects", {
 		method: "POST",
 		headers: { "content-type": "application/json", ...headers },
 		body: JSON.stringify({ key: `p${Math.random().toString(36).slice(2, 8)}` }),
 	});
+
+const bearer = () => ({ authorization: `Bearer ${token}` });
 
 test("the token file is 32 random bytes base64url, mode 0600", () => {
 	expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -78,33 +76,28 @@ test("the token file is 32 random bytes base64url, mode 0600", () => {
 });
 
 test("both listeners serve the same app; only the socket skips auth", async () => {
-	expect(await overSocket("/api/health")).toEqual({
+	expect(await overSocket("/api/health")).toMatchObject({
 		status: 200,
 		body: JSON.stringify({ data: { status: "ok" } }),
 	});
-	const res = await call("/api/health", {
-		headers: { authorization: `Bearer ${token}` },
-	});
+	const res = await call("/api/health", { headers: bearer() });
 	expect(await res.json()).toEqual({ data: { status: "ok" } });
 });
 
-test("TCP without credentials: /api is a 401 envelope, HTML redirects to /login", async () => {
-	const api = await call("/api/health");
-	expect(api.status).toBe(401);
-	expect(await api.json()).toMatchObject({
-		error: { code: "unauthenticated" },
-	});
-	for (const path of ["/", "/t/uruk-1", "/assets/x.js"]) {
-		const page = await call(path);
-		expect(page.status).toBe(302);
-		expect(page.headers.get("location")).toBe("/login");
+test("TCP /api without a bearer token is a 401 envelope, unknown /api too", async () => {
+	for (const path of ["/api/health", "/api/nope", "/api"]) {
+		const res = await call(path);
+		expect(res.status).toBe(401);
+		expect(await res.json()).toMatchObject({
+			error: { code: "unauthenticated" },
+		});
 	}
-	const help = await call("/login");
-	expect(help.status).toBe(200);
-	expect(await help.text()).toContain("uruk web");
+	const unknown = await call("/api/nope", { headers: bearer() });
+	expect(unknown.status).toBe(404);
+	expect(await unknown.json()).toMatchObject({ error: { code: "not_found" } });
 });
 
-test.each(["Bearer wrong", "Bearer ", "Basic abc", "bearer x"])(
+test.each(["Bearer wrong", "Bearer ", "Basic abc", "Token x", "Bearer a b"])(
 	"authorization %j is a 401",
 	async (authorization) => {
 		const res = await call("/api/health", { headers: { authorization } });
@@ -112,91 +105,97 @@ test.each(["Bearer wrong", "Bearer ", "Basic abc", "bearer x"])(
 	},
 );
 
-test("a bad login token is a 401 page and sets no cookie", async () => {
-	const res = await call("/login?token=nope");
-	expect(res.status).toBe(401);
-	expect(res.headers.get("set-cookie")).toBeNull();
-	expect(await res.text()).toContain("Invalid token");
-});
-
-test("/login sets the session cookie; Secure only behind https", async () => {
-	const plain = await login();
-	expect(cookieHeader(plain)).toBe(`uruk_session=${sessionValue(token)}`);
-	expect(plain).toContain("Max-Age=7776000");
-	expect(plain).toContain("Path=/");
-	expect(plain).toContain("HttpOnly");
-	expect(plain).toContain("SameSite=Strict");
-	expect(plain).not.toContain("Secure");
-	const secure = await login({ "x-forwarded-proto": "https" });
-	expect(secure).toContain("Secure");
-});
-
-test("the cookie authenticates reads", async () => {
-	const cookie = cookieHeader(await login());
-	const res = await call("/api/projects", { headers: { cookie } });
-	expect(await res.json()).toEqual({ data: [] });
-	const forged = await call("/api/projects", {
-		headers: { cookie: "uruk_session=forged" },
-	});
-	expect(forged.status).toBe(401);
-});
-
-test("cookie mutations need a same-origin Origin; bearer does not", async () => {
-	const cookie = cookieHeader(await login());
-	const host = new URL(url).host;
-	for (const origin of [undefined, "http://evil.example", "null"]) {
-		const res = await createProject({
-			cookie,
-			...(origin ? { origin } : {}),
+test.each(["bearer", "BEARER", "Bearer"])(
+	"the %s scheme is case-insensitive",
+	async (scheme) => {
+		const res = await call("/api/health", {
+			headers: { authorization: `${scheme} ${token}` },
 		});
-		expect(res.status).toBe(403);
-		expect(await res.json()).toMatchObject({ error: { code: "forbidden" } });
+		expect(res.status).toBe(200);
+	},
+);
+
+test.each(["/", "/login", "/t/uruk-1", "/assets/index-abc.js"])(
+	"the SPA shell %s is served over TCP without a token",
+	async (path) => {
+		const res = await call(path);
+		expect(res.status).toBe(200);
+		expect(await res.text()).toContain(
+			path.startsWith("/assets/") ? "app()" : "spa",
+		);
+	},
+);
+
+test("no response ever sets a cookie", async () => {
+	for (const [path, init] of [
+		["/login", {}],
+		[`/login?token=${token}`, {}],
+		["/", {}],
+		["/api/health", { headers: bearer() }],
+		["/api/health", {}],
+	] as const) {
+		const res = await call(path, init);
+		expect(res.headers.get("set-cookie")).toBeNull();
 	}
-	expect(
-		(await createProject({ cookie, origin: `http://${host}` })).status,
-	).toBe(200);
-	// Behind tailscale serve: the proxy's X-Forwarded-Host is the origin host.
-	const tailnet = "mini.example.ts.net:7477";
-	const proxied = await createProject({
-		cookie,
-		origin: `https://${tailnet}`,
-		"x-forwarded-host": tailnet,
-	});
-	expect(proxied.status).toBe(200);
-	const bearer = await createProject({ authorization: `Bearer ${token}` });
-	expect(bearer.status).toBe(200);
 });
 
-test("rewriting the token file invalidates the cookie and old token", async () => {
-	const cookie = cookieHeader(await login());
+test.each([
+	["shell", "/", {}],
+	["asset", "/assets/index-abc.js", {}],
+	["api", "/api/health", "bearer"],
+	["401", "/api/health", {}],
+	["404", "/api/nope", "bearer"],
+] as const)(
+	"TCP %s responses carry the hardening headers",
+	async (_, path, auth) => {
+		const res = await call(
+			path,
+			auth === "bearer" ? { headers: bearer() } : {},
+		);
+		expect(
+			Object.fromEntries(
+				Object.keys(SECURITY_HEADERS).map((h) => [h, res.headers.get(h)]),
+			),
+		).toEqual(SECURITY_HEADERS);
+		expect(res.headers.get("content-security-policy")).toContain(
+			"script-src 'self';",
+		);
+	},
+);
+
+test("socket responses are unchanged: no hardening headers", async () => {
+	const res = await overSocket("/api/health");
+	expect(res.headers["content-security-policy"]).toBeUndefined();
+});
+
+test("bearer mutations need no Origin; a foreign Origin is irrelevant", async () => {
+	expect((await createProject(bearer())).status).toBe(200);
+	const foreign = await createProject({
+		...bearer(),
+		origin: "http://evil.example",
+	});
+	expect(foreign.status).toBe(200);
+	expect((await createProject({ origin: url })).status).toBe(401);
+});
+
+test("rewriting the token file rejects the old token at once", async () => {
 	const rotated = "r".repeat(43);
 	writeFileSync(config.tokenPath, `${rotated}\n`);
-	expect((await call("/api/health", { headers: { cookie } })).status).toBe(401);
-	expect(
-		(
-			await call("/api/health", {
-				headers: { authorization: `Bearer ${token}` },
-			})
-		).status,
-	).toBe(401);
-	expect(
-		(
-			await call("/api/health", {
-				headers: { authorization: `Bearer ${rotated}` },
-			})
-		).status,
-	).toBe(200);
+	expect((await call("/api/health", { headers: bearer() })).status).toBe(401);
+	const ok = await call("/api/health", {
+		headers: { authorization: `Bearer ${rotated}` },
+	});
+	expect(ok.status).toBe(200);
 });
 
 test("raw traversal paths over TCP never leave the web dist", async () => {
-	const cookie = cookieHeader(await login());
 	for (const path of [
 		"/../../../../etc/passwd",
 		"/assets/../../../package.json",
 	]) {
 		const body = await new Promise<string>((resolve, reject) => {
 			const { hostname, port } = new URL(url);
-			request({ hostname, port, path, headers: { cookie } }, (res) => {
+			request({ hostname, port, path }, (res) => {
 				let text = "";
 				res.on("data", (chunk) => {
 					text += chunk;
