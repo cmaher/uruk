@@ -81,14 +81,13 @@ function listProjects(bearer: string): Promise<Response> {
 }
 
 describe("uruk web", () => {
-	test("prints a working local login link", async () => {
+	test("prints the local login link with the token in the fragment", async () => {
 		const res = await run(["web"]);
 		expect(res).toMatchObject({ code: 0, stderr: "" });
-		const link = `http://127.0.0.1:${port}/login?token=${token()}`;
+		const link = `http://127.0.0.1:${port}/login#token=${token()}`;
 		expect(res.stdout).toBe(`local:   ${link}\n`);
-		const login = await fetch(link, { redirect: "manual" });
-		expect(login.status).toBe(302);
-		expect(login.headers.get("set-cookie")).toContain("uruk_session=");
+		// The token printed is one the server accepts as a bearer.
+		expect((await listProjects(token())).status).toBe(200);
 	});
 
 	test("adds the tailnet link when uruk's serve handler is installed", async () => {
@@ -107,8 +106,8 @@ describe("uruk web", () => {
 		expect(res.code).toBe(0);
 		expect(JSON.parse(res.stdout)).toEqual({
 			data: {
-				local: `http://127.0.0.1:${port}/login?token=${token()}`,
-				tailnet: `https://box.tail.ts.net:${port}/login?token=${token()}`,
+				local: `http://127.0.0.1:${port}/login#token=${token()}`,
+				tailnet: `https://box.tail.ts.net:${port}/login#token=${token()}`,
 			},
 		});
 		expect(readFileSync(join(root, "tailscale.log"), "utf8")).toBe(
@@ -120,7 +119,7 @@ describe("uruk web", () => {
 		const res = await run(["web", "--open"]);
 		expect(res.code).toBe(0);
 		expect(readFileSync(join(root, "open.log"), "utf8")).toBe(
-			`http://127.0.0.1:${port}/login?token=${token()}\n`,
+			`http://127.0.0.1:${port}/login#token=${token()}\n`,
 		);
 	});
 

@@ -29,15 +29,16 @@ export function registerWeb(program: Command, ctx: Ctx): void {
 					"http_port is not set in config.toml; set it and restart uruk-server to serve the web UI",
 				);
 			}
-			const query = `/login?token=${encodeURIComponent(currentToken(config.tokenPath))}`;
+			// A fragment never reaches the server or its logs; the SPA reads it and keeps the token per origin.
+			const login = `/login#token=${encodeURIComponent(currentToken(config.tokenPath))}`;
 			const host = config.httpHost.includes(":")
 				? `[${config.httpHost}]`
 				: config.httpHost;
 			const links: Links = {
-				local: `http://${host}:${config.httpPort}${query}`,
+				local: `http://${host}:${config.httpPort}${login}`,
 			};
 			const tailnet = await tailnetUrl(config.httpPort);
-			if (tailnet !== undefined) links.tailnet = `${tailnet}${query}`;
+			if (tailnet !== undefined) links.tailnet = `${tailnet}${login}`;
 			emitLocal(ctx.format(), links, (l) =>
 				[
 					`local:   ${l.local}`,
