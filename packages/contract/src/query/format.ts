@@ -8,8 +8,8 @@ import type {
 } from "./types.js";
 
 const NEEDS_QUOTES = /[\s,]/;
-/** Words that would not lex back as one free-text word (a leading `-` negates). */
-const NOT_A_WORD = /^$|^-|\s|^[A-Za-z_]+:/;
+/** Words that would not lex back as one positive free-text word (`-x` negates, `-` errors). */
+const NOT_A_WORD = /^$|^-(?!-)|^-+$|\s|^[A-Za-z_]+:/;
 
 /** A query value, double-quoted when it holds whitespace or a comma. */
 export function quote(value: string): string {
@@ -58,7 +58,10 @@ function formatFilter(filter: QueryFilter): string {
 export function formatQuery(q: TicketQuery): string {
 	const parts = q.filters.map(formatFilter);
 	for (const t of q.text) {
-		const phrase = t.phrase || NOT_A_WORD.test(t.value);
+		const phrase =
+			t.phrase ||
+			NOT_A_WORD.test(t.value) ||
+			(t.negated && t.value.startsWith("-"));
 		const text = phrase ? `"${t.value}"` : t.value;
 		parts.push(t.negated ? `-${text}` : text);
 	}

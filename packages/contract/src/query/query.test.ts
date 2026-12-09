@@ -225,7 +225,12 @@ describe("parseQuery free text", () => {
 			},
 		]);
 		expect(spanOf("a -- b")).toEqual(["--"]);
-		expect(spanOf("--x")).toEqual(["--x"]);
+		expect(spanOf("a --- b")).toEqual(["---"]);
+		// A word after a double dash stays positive (`--force`, `--no-verify`).
+		expect(ok("--force --no-verify").text).toEqual([
+			{ value: "--force", phrase: false, negated: false },
+			{ value: "--no-verify", phrase: false, negated: false },
+		]);
 		expect(spanOf('-"a b')).toEqual(['"a b']);
 		expect(spanOf('-""')).toEqual(['-""']);
 	});
@@ -341,11 +346,16 @@ describe("formatQuery", () => {
 				{ value: "1:2", phrase: false, negated: false },
 				{ value: "flaky", phrase: false, negated: true },
 				{ value: "-x", phrase: false, negated: true },
+				{ value: "--y", phrase: false, negated: true },
+				{ value: "--z", phrase: false, negated: false },
+				{ value: "--", phrase: false, negated: false },
 			],
 			sort: null,
 		};
 		const s = formatQuery(q);
-		expect(s).toBe('"a b" "status:open" "-is:top" "-flaky" 1:2 -flaky -"-x"');
+		expect(s).toBe(
+			'"a b" "status:open" "-is:top" "-flaky" 1:2 -flaky -"-x" -"--y" --z "--"',
+		);
 		expect(ok(s).text.map((t) => [t.value, t.negated])).toEqual(
 			q.text.map((t) => [t.value, t.negated]),
 		);
@@ -375,7 +385,15 @@ describe("formatQuery", () => {
 			updated: ["<14d", ">=2026-03-01"],
 		};
 		const keys = Object.keys(values);
-		const texts = ["bug", '"login page"', "-flaky", '-"a b"', "x,y", '"a  b"'];
+		const texts = [
+			"bug",
+			'"login page"',
+			"-flaky",
+			'-"a b"',
+			"--force",
+			"x,y",
+			'"a  b"',
+		];
 		for (let i = 0; i < 500; i++) {
 			const parts: string[] = [];
 			const n = 1 + rand(6);

@@ -193,9 +193,9 @@ test("a bad query is exit 1 with the parse error and a span marker", async () =>
 });
 
 test("-word excludes free-text matches; a lone - is invalid_argument", async () => {
-	const { run, a, b, c, ids } = await setup();
+	const { run, a, b, c, d, ids } = await setup();
 	expect(await ids(["-q", "project:gs status:all -alpha"])).toEqual([c, b]);
-	expect(await ids(["--query=-widget -gamma"])).toEqual([]);
+	expect(await ids(["--query=-alpha widget"])).toEqual([d]);
 	expect(await ids(["-q", 'widget -"alpha widget" status:all'])).toEqual(
 		expect.not.arrayContaining([a]),
 	);

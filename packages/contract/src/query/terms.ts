@@ -86,7 +86,8 @@ function classify(raw: string, start: number): QueryTerm {
 			error: null,
 		};
 	}
-	const negated = raw.startsWith("-");
+	// `--force` stays a positive word; only `-` + word/phrase negates.
+	const negated = raw.startsWith("-") && !raw.startsWith("--");
 	const body = negated ? raw.slice(1) : raw;
 	const bodyStart = negated ? start + 1 : start;
 	const term: QueryTerm = {
@@ -101,7 +102,7 @@ function classify(raw: string, start: number): QueryTerm {
 		phrase: false,
 		error: null,
 	};
-	if (negated && (body === "" || body.startsWith("-"))) {
+	if (/^-+$/.test(raw)) {
 		term.error = {
 			message: "- must be followed by a word or phrase to exclude",
 			start,
