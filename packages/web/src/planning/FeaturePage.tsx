@@ -1,7 +1,7 @@
 import type { TicketListItem, updateFeatureRequest } from "@uruk/contract";
 import { Link } from "react-router";
 import type { z } from "zod";
-import { useApiMutation, useApiQuery } from "../api/queries.js";
+import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded, useParam } from "../components/Loaded.js";
 import { Body } from "../ticket/Body.js";
@@ -35,7 +35,7 @@ export function FeaturePage() {
 		<Loaded query={feature}>
 			{(f) => {
 				const save = (body: z.input<typeof updateFeatureRequest>) =>
-					update.mutate({ params: { ref: f.id }, body });
+					settled(update.mutateAsync({ params: { ref: f.id }, body }));
 				return (
 					<article className="max-w-4xl space-y-3">
 						<header className="flex flex-wrap items-center gap-2">

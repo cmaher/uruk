@@ -15,7 +15,7 @@ export function ProgressBar({ counts }: { counts: TicketCounts }) {
 			<span data-testid="progress">
 				{p.closed}/{p.total} ({p.percent}%)
 			</span>
-			<span className="hidden gap-1 opacity-60 sm:flex">
+			<span className="flex flex-wrap gap-1 opacity-60" data-testid="counts">
 				{TICKET_STATUSES.map((s) => (
 					<span key={s}>
 						{s.replace("_", " ")} {counts[s] ?? 0}

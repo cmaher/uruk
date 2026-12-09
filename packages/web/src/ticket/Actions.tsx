@@ -1,56 +1,53 @@
 import type { MoveTicketResponse, TicketDetail } from "@uruk/contract";
 import { useState } from "react";
-import { Link } from "react-router";
 import { useApiMutation, useApiQuery } from "../api/queries.js";
 import { Modal } from "../components/Modal.js";
 
-/** "Move to project…": include-children checkbox, then the old→new IDs. */
+/** The old→new IDs of a finished move. */
+export function MovedDialog({
+	result,
+	onClose,
+}: {
+	result: MoveTicketResponse;
+	onClose: () => void;
+}) {
+	return (
+		<Modal title="Moved" onClose={onClose} closeLabel="Close" actions={null}>
+			<p className="mb-1 text-sm">Old IDs keep working as aliases.</p>
+			<table className="table table-xs" aria-label="moved IDs">
+				<tbody>
+					{result.moved.map((m) => (
+						<tr key={m.from}>
+							<td className="font-mono">{m.from}</td>
+							<td>→</td>
+							<td className="font-mono">{m.to}</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</Modal>
+	);
+}
+
+/**
+ * "Move to project…" with an include-children checkbox. The result goes to
+ * `onMoved`, owned by TicketPage, because the move re-keys this ticket and the
+ * page redirects to the new ID, unmounting this dialog.
+ */
 export function MoveDialog({
 	ticket,
 	onClose,
+	onMoved,
 }: {
 	ticket: TicketDetail;
 	onClose: () => void;
+	onMoved: (result: MoveTicketResponse) => void;
 }) {
 	const projects = useApiQuery("listProjects");
 	const move = useApiMutation("moveTicket");
 	const [project, setProject] = useState("");
 	const [children, setChildren] = useState(true);
-	const [result, setResult] = useState<MoveTicketResponse | null>(null);
 
-	if (result) {
-		const self = result.moved.find((m) => m.from === ticket.id);
-		return (
-			<Modal
-				title="Moved"
-				onClose={onClose}
-				actions={
-					self && (
-						<Link
-							className="btn btn-primary"
-							to={`/t/${self.to}`}
-							onClick={onClose}
-						>
-							Open {self.to}
-						</Link>
-					)
-				}
-			>
-				<p className="mb-1 text-sm">Old IDs keep working as aliases.</p>
-				<table className="table table-xs" aria-label="moved IDs">
-					<tbody>
-						{result.moved.map((m) => (
-							<tr key={m.from}>
-								<td className="font-mono">{m.from}</td>
-								<td>→</td>
-								<td className="font-mono">{m.to}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</Modal>
-		);
-	}
 	return (
 		<Modal
 			title={`Move ${ticket.id} to project`}
@@ -63,7 +60,12 @@ export function MoveDialog({
 					onClick={() =>
 						move.mutate(
 							{ params: { ref: ticket.id }, body: { project, children } },
-							{ onSuccess: setResult },
+							{
+								onSuccess: (result) => {
+									onMoved(result);
+									onClose();
+								},
+							},
 						)
 					}
 				>

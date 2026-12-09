@@ -13,13 +13,15 @@ export function InlineText({
 	allowEmpty = false,
 }: {
 	value: string;
-	onSave: (next: string) => void;
+	/** A promise keeps the editor open (read-only) until it settles; `false` keeps the draft. */
+	onSave: (next: string) => unknown;
 	label: string;
 	className?: string;
 	placeholder?: string;
 	allowEmpty?: boolean;
 }) {
 	const [draft, setDraft] = useState<string | null>(null);
+	const [saving, setSaving] = useState(false);
 	if (draft === null) {
 		return (
 			<button
@@ -32,23 +34,31 @@ export function InlineText({
 			</button>
 		);
 	}
-	const commit = () => {
+	const commit = async () => {
+		if (saving) return;
 		const next = draft.trim();
-		setDraft(null);
-		if (next !== value && (next || allowEmpty)) onSave(next);
+		if (next === value || (!next && !allowEmpty)) {
+			setDraft(null);
+			return;
+		}
+		setSaving(true);
+		const ok = await onSave(next);
+		setSaving(false);
+		if (ok !== false) setDraft(null);
 	};
 	return (
 		<input
 			className={`input input-sm w-full ${className}`}
 			aria-label={label}
 			value={draft}
+			readOnly={saving}
 			// biome-ignore lint/a11y/noAutofocus: the user just asked to edit this field
 			autoFocus
 			onChange={(e) => setDraft(e.target.value)}
-			onBlur={commit}
+			onBlur={() => void commit()}
 			onKeyDown={(e) => {
-				if (e.key === "Enter") commit();
-				if (e.key === "Escape") setDraft(null);
+				if (e.key === "Enter") void commit();
+				if (e.key === "Escape" && !saving) setDraft(null);
 			}}
 		/>
 	);

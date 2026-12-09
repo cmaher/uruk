@@ -62,7 +62,7 @@ describe("TicketPage", () => {
 		});
 	});
 
-	it("rolls back a failed title edit and toasts the error", async () => {
+	it("keeps a failed title edit open with the draft, rolls the title back, and toasts", async () => {
 		const fake = api(ticket("ur-1"), {
 			"PATCH /api/tickets/ur-1": () =>
 				errorResponse(400, "invalid_argument", "title too long"),
@@ -77,10 +77,62 @@ describe("TicketPage", () => {
 				"error[invalid_argument]: title too long",
 			]),
 		);
+		await waitFor(() =>
+			expect(
+				screen.getByRole("textbox", { name: "title" }).hasAttribute("readonly"),
+			).toBe(false),
+		);
+		expect(
+			(screen.getByRole("textbox", { name: "title" }) as HTMLInputElement)
+				.value,
+		).toBe("new title");
+		expect(fake.mutations()[0]?.body).toEqual({ title: "new title" });
+		fireEvent.keyDown(screen.getByRole("textbox", { name: "title" }), {
+			key: "Escape",
+		});
 		expect(screen.getByRole("button", { name: "edit title" }).textContent).toBe(
 			"title of ur-1",
 		);
-		expect(fake.mutations()[0]?.body).toEqual({ title: "new title" });
+	});
+
+	it("closes the title editor once the save succeeds", async () => {
+		const fake = api(ticket("ur-1"), {
+			"PATCH /api/tickets/ur-1": () => ticket("ur-1", { title: "new title" }),
+		});
+		renderAt(ROUTES, "/t/ur-1", fake.fetchImpl);
+		fireEvent.click(await screen.findByRole("button", { name: "edit title" }));
+		const input = screen.getByRole("textbox", { name: "title" });
+		fireEvent.change(input, { target: { value: "new title" } });
+		fireEvent.keyDown(input, { key: "Enter" });
+		await screen.findByRole("button", { name: "edit title" });
+	});
+
+	it("keeps the description editor open with the draft when saving fails", async () => {
+		const fake = api(ticket("ur-1", { body: "old" }), {
+			"PATCH /api/tickets/ur-1": () =>
+				errorResponse(409, "conflict", "changed meanwhile"),
+		});
+		const view = renderAt(ROUTES, "/t/ur-1", fake.fetchImpl);
+		fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+		fireEvent.change(screen.getByRole("textbox", { name: "description" }), {
+			target: { value: "my long draft" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(view.toasts()).toEqual(["error[conflict]: changed meanwhile"]),
+		);
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+			).toBe(false),
+		);
+		expect(
+			(
+				screen.getByRole("textbox", {
+					name: "description",
+				}) as HTMLTextAreaElement
+			).value,
+		).toBe("my long draft");
 	});
 
 	it("asks before closing a ticket with open children, then sends force", async () => {
@@ -121,16 +173,25 @@ describe("TicketPage", () => {
 		);
 	});
 
-	it("moves to another project and shows old→new IDs", async () => {
+	it("moves to another project and shows old→new IDs on the new ID's page", async () => {
+		let movedAway = false;
 		const fake = api(ticket("ur-1"), {
-			"POST /api/tickets/ur-1/move": () => ({
-				moved: [
-					{ from: "ur-1", to: "gs-5" },
-					{ from: "ur-2", to: "gs-6" },
-				],
-			}),
+			// Like the server: after the move the old ID is an alias of the new one.
+			"GET /api/tickets/ur-1": () =>
+				movedAway ? ticket("gs-5") : ticket("ur-1"),
+			"GET /api/tickets/gs-5": () => ticket("gs-5"),
+			"GET /api/projects/gs/repos": () => [],
+			"POST /api/tickets/ur-1/move": () => {
+				movedAway = true;
+				return {
+					moved: [
+						{ from: "ur-1", to: "gs-5" },
+						{ from: "ur-2", to: "gs-6" },
+					],
+				};
+			},
 		});
-		renderAt(ROUTES, "/t/ur-1", fake.fetchImpl);
+		const { router } = renderAt(ROUTES, "/t/ur-1", fake.fetchImpl);
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Move to project…" }),
 		);
@@ -142,7 +203,9 @@ describe("TicketPage", () => {
 		fireEvent.change(select, { target: { value: "gs" } });
 		fireEvent.click(within(dialog).getByRole("checkbox"));
 		fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
-		const table = await screen.findByRole("table", { name: "moved IDs" });
+		await waitFor(() => expect(router.state.location.pathname).toBe("/t/gs-5"));
+		await screen.findByText("title of gs-5");
+		const table = screen.getByRole("table", { name: "moved IDs" });
 		expect(fake.mutations()[0]?.body).toEqual({
 			project: "gs",
 			children: false,
@@ -151,9 +214,9 @@ describe("TicketPage", () => {
 			.getAllByRole("row")
 			.map((r) => r.textContent);
 		expect(rows).toEqual(["ur-1→gs-5", "ur-2→gs-6"]);
-		expect(
-			screen.getByRole("link", { name: "Open gs-5" }).getAttribute("href"),
-		).toBe("/t/gs-5");
+		const moved = screen.getByRole("dialog", { name: "Moved" });
+		fireEvent.click(within(moved).getByRole("button", { name: "Close" }));
+		expect(screen.queryByRole("table", { name: "moved IDs" })).toBeNull();
 	});
 
 	it("ranks children optimistically and rolls back with a toast on error", async () => {

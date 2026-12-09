@@ -73,6 +73,10 @@ describe("RoadmapsPage", () => {
 		expect(within(r1).getAllByTestId("progress")[0]?.textContent).toBe(
 			"1/4 (25%)",
 		);
+		// Per-status counts wrap on narrow screens rather than disappear.
+		const counts = within(r1).getAllByTestId("counts")[0];
+		expect(counts?.textContent).toBe("open 3in progress 0closed 1");
+		expect(counts?.className.split(" ")).not.toContain("hidden");
 	});
 
 	it("persists a rank move and creates features inline", async () => {

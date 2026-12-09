@@ -6,7 +6,12 @@ import {
 } from "@uruk/contract";
 import { useState } from "react";
 import { Link } from "react-router";
-import { apiKey, useApiMutation, useApiQuery } from "../api/queries.js";
+import {
+	apiKey,
+	settled,
+	useApiMutation,
+	useApiQuery,
+} from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded } from "../components/Loaded.js";
 import { RankList } from "../components/RankList.js";
@@ -141,7 +146,7 @@ function RoadmapNode({
 	const createFeature = useApiMutation("createFeature");
 	const createRoadmap = useApiMutation("createRoadmap");
 	const save = (body: { title?: string; status?: PlanStatus }) =>
-		update.mutate({ params: { ref: roadmap.id }, body });
+		settled(update.mutateAsync({ params: { ref: roadmap.id }, body }));
 	return (
 		<div className="min-w-0 flex-1 space-y-1">
 			<div className="flex flex-wrap items-center gap-2">
@@ -219,7 +224,12 @@ function FeatureList({
 							label={`${f.id} title`}
 							value={f.title}
 							onSave={(title) =>
-								update.mutate({ params: { ref: f.id }, body: { title } })
+								settled(
+									update.mutateAsync({
+										params: { ref: f.id },
+										body: { title },
+									}),
+								)
 							}
 						/>
 						<StatusSelect

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { TicketDetail, UpdateTicketRequest } from "@uruk/contract";
-import { apiKey, useApiMutation } from "../api/queries.js";
+import { apiKey, settled, useApiMutation } from "../api/queries.js";
 
 /** The detail cache key; always the canonical ID (TicketPage redirects aliases). */
 export function ticketKey(id: string) {
@@ -29,5 +29,5 @@ export function useTicketUpdate(id: string) {
 		},
 	});
 	return (body: UpdateTicketRequest) =>
-		mutation.mutate({ params: { ref: id }, body });
+		settled(mutation.mutateAsync({ params: { ref: id }, body }));
 }

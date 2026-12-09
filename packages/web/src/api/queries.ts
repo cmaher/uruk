@@ -72,6 +72,18 @@ export function useApiMutation<N extends RouteName, TContext = unknown>(
 }
 
 /** Route names the views tickets will add; listed so cache rules can name them now. */
+/**
+ * Whether a `mutateAsync` succeeded, never rejecting (the MutationCache has
+ * already toasted the error). Editors keep their draft open until this says true.
+ */
+export function settled(pending: Promise<unknown>): Promise<boolean> {
+	return pending.then(
+		() => true,
+		() => false,
+	);
+}
+
+/** Route names the views tickets will add; listed so cache rules can name them now. */
 export type PlannedRouteName =
 	| "listViews"
 	| "getView"

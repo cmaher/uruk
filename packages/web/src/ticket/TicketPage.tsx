@@ -1,10 +1,10 @@
-import type { TicketDetail } from "@uruk/contract";
+import type { MoveTicketResponse, TicketDetail } from "@uruk/contract";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded, useParam } from "../components/Loaded.js";
-import { ForceCloseDialog, MoveDialog } from "./Actions.js";
+import { ForceCloseDialog, MoveDialog, MovedDialog } from "./Actions.js";
 import { Activity } from "./Activity.js";
 import { Body } from "./Body.js";
 import { Children } from "./Children.js";
@@ -23,25 +23,37 @@ export function TicketPage() {
 	const ticket = useApiQuery("getTicket", { params: { ref } });
 	const navigate = useNavigate();
 	const canonical = ticket.data?.id;
+	// Above the redirect: a move re-keys the ticket, so the page lands on the
+	// new ID and the detail view (and its dialog) remounts.
+	const [moved, setMoved] = useState<MoveTicketResponse | null>(null);
 	useEffect(() => {
 		if (canonical && canonical !== ref) {
 			void navigate(`/t/${canonical}`, { replace: true });
 		}
 	}, [canonical, ref, navigate]);
 	return (
-		<Loaded query={ticket}>
-			{(t) =>
-				t.id === ref ? (
-					<TicketDetailView ticket={t} />
-				) : (
-					<span className="loading loading-dots" />
-				)
-			}
-		</Loaded>
+		<>
+			<Loaded query={ticket}>
+				{(t) =>
+					t.id === ref ? (
+						<TicketDetailView ticket={t} onMoved={setMoved} />
+					) : (
+						<span className="loading loading-dots" />
+					)
+				}
+			</Loaded>
+			{moved && <MovedDialog result={moved} onClose={() => setMoved(null)} />}
+		</>
 	);
 }
 
-function TicketDetailView({ ticket }: { ticket: TicketDetail }) {
+function TicketDetailView({
+	ticket,
+	onMoved,
+}: {
+	ticket: TicketDetail;
+	onMoved: (result: MoveTicketResponse) => void;
+}) {
 	const update = useTicketUpdate(ticket.id);
 	const [dialog, setDialog] = useState<"move" | "force" | null>(null);
 	const openChildren = ticket.children_total > ticket.children_closed;
@@ -91,7 +103,11 @@ function TicketDetailView({ ticket }: { ticket: TicketDetail }) {
 				<MetaTable ticket={ticket} />
 			</aside>
 			{dialog === "move" && (
-				<MoveDialog ticket={ticket} onClose={() => setDialog(null)} />
+				<MoveDialog
+					ticket={ticket}
+					onClose={() => setDialog(null)}
+					onMoved={onMoved}
+				/>
 			)}
 			{dialog === "force" && (
 				<ForceCloseDialog

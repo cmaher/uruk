@@ -6,11 +6,13 @@ export function Modal({
 	onClose,
 	children,
 	actions,
+	closeLabel = "Cancel",
 }: {
 	title: string;
 	onClose: () => void;
 	children: ReactNode;
 	actions: ReactNode;
+	closeLabel?: string;
 }) {
 	return (
 		<div
@@ -24,7 +26,7 @@ export function Modal({
 				{children}
 				<div className="modal-action">
 					<button type="button" className="btn btn-ghost" onClick={onClose}>
-						Cancel
+						{closeLabel}
 					</button>
 					{actions}
 				</div>

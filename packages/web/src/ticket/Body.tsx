@@ -7,10 +7,12 @@ export function Body({
 	onSave,
 }: {
 	body: string;
-	onSave: (next: string) => void;
+	/** A promise keeps the editor open until it settles; `false` keeps the draft. */
+	onSave: (next: string) => unknown;
 }) {
 	const [draft, setDraft] = useState<string | null>(null);
 	const [preview, setPreview] = useState(false);
+	const [saving, setSaving] = useState(false);
 	if (draft === null) {
 		return (
 			<section className="space-y-1">
@@ -66,8 +68,14 @@ export function Body({
 				<button
 					type="button"
 					className="btn btn-primary btn-xs"
-					onClick={() => {
-						if (draft !== body) onSave(draft);
+					disabled={saving}
+					onClick={async () => {
+						if (draft !== body) {
+							setSaving(true);
+							const ok = await onSave(draft);
+							setSaving(false);
+							if (ok === false) return;
+						}
 						setDraft(null);
 						setPreview(false);
 					}}

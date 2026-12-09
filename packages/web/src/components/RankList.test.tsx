@@ -83,4 +83,41 @@ describe("RankList", () => {
 		expect(inner).toHaveBeenCalledWith("F-1", "F-2", "after");
 		expect(outer).not.toHaveBeenCalled();
 	});
+	it("ignores Alt+arrows typed in an input inside a row", () => {
+		const onMove = vi.fn();
+		render(
+			<RankList
+				label="rows"
+				items={[{ id: "a" }, { id: "b" }]}
+				onMove={onMove}
+				render={(r) => <input aria-label={`input ${r.id}`} />}
+			/>,
+		);
+		fireEvent.keyDown(screen.getByRole("textbox", { name: "input a" }), {
+			key: "ArrowDown",
+			altKey: true,
+		});
+		expect(onMove).not.toHaveBeenCalled();
+	});
+
+	it("swallows Alt+arrows at the ends instead of letting them bubble", () => {
+		const outside = vi.fn();
+		const onMove = vi.fn();
+		render(
+			// biome-ignore lint/a11y/noStaticElementInteractions: test listener
+			<div onKeyDown={outside}>
+				<RankList
+					label="rows"
+					items={[{ id: "a" }, { id: "b" }]}
+					onMove={onMove}
+					render={(r) => r.id}
+				/>
+			</div>,
+		);
+		const rows = document.querySelectorAll("li");
+		fireEvent.keyDown(rows[1] as Element, { key: "ArrowDown", altKey: true });
+		fireEvent.keyDown(rows[0] as Element, { key: "ArrowUp", altKey: true });
+		expect(onMove).not.toHaveBeenCalled();
+		expect(outside).not.toHaveBeenCalled();
+	});
 });

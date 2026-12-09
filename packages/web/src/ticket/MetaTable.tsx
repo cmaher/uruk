@@ -1,6 +1,6 @@
 import type { TicketDetail } from "@uruk/contract";
 import { useState } from "react";
-import { useApiMutation } from "../api/queries.js";
+import { settled, useApiMutation } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 
 /** Key/value meta: click a value to edit, × to remove, a row to add. */
@@ -10,7 +10,12 @@ export function MetaTable({ ticket }: { ticket: TicketDetail }) {
 	const [key, setKey] = useState("");
 	const [value, setValue] = useState("");
 	const save = (k: string, v: string) =>
-		set.mutate({ params: { ref: ticket.id, key: k }, body: { value: v } });
+		settled(
+			set.mutateAsync({
+				params: { ref: ticket.id, key: k },
+				body: { value: v },
+			}),
+		);
 	return (
 		<section>
 			<h2 className="text-sm font-semibold opacity-70">Meta</h2>

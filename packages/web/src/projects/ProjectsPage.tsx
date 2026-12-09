@@ -1,6 +1,6 @@
 import type { Project } from "@uruk/contract";
 import { useState } from "react";
-import { useApiMutation, useApiQuery } from "../api/queries.js";
+import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded } from "../components/Loaded.js";
 import { Modal } from "../components/Modal.js";
@@ -95,7 +95,9 @@ function ProjectCard({ project }: { project: Project }) {
 						label={`${project.key} name`}
 						className="font-semibold"
 						value={project.name}
-						onSave={(name) => update.mutate({ params, body: { name } })}
+						onSave={(name) =>
+							settled(update.mutateAsync({ params, body: { name } }))
+						}
 					/>
 					<button
 						type="button"
@@ -113,7 +115,9 @@ function ProjectCard({ project }: { project: Project }) {
 						value={project.root_dir ?? ""}
 						allowEmpty
 						onSave={(dir) =>
-							update.mutate({ params, body: { root_dir: dir || null } })
+							settled(
+								update.mutateAsync({ params, body: { root_dir: dir || null } }),
+							)
 						}
 					/>
 				</div>

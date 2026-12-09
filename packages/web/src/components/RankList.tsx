@@ -49,16 +49,14 @@ export function RankList<T extends { id: string }>({
 						}
 					}}
 					onKeyDown={(e) => {
-						if (!e.altKey) return;
-						const target =
-							e.key === "ArrowUp"
-								? items[i - 1]
-								: e.key === "ArrowDown"
-									? items[i + 1]
-									: undefined;
-						if (!target) return;
+						// Only the focused row itself: Alt+arrows in an input inside
+						// it (or in a nested list's row) are not a move of this row.
+						if (e.target !== e.currentTarget || !e.altKey) return;
+						if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
 						e.preventDefault();
 						e.stopPropagation();
+						const target = e.key === "ArrowUp" ? items[i - 1] : items[i + 1];
+						if (!target) return;
 						onMove(
 							item.id,
 							target.id,
