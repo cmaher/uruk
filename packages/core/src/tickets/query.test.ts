@@ -192,6 +192,29 @@ describe("TicketManager.query", () => {
 		expect(q("fresh")).toEqual(["gs-6"]);
 	});
 
+	test('-word and -"phrase" exclude what the term would match', () => {
+		const { q } = fixture();
+		expect(q("-log status:all")).toEqual(["gs-2", "gs-1", "gs-3", "gs-5"]);
+		expect(q('-"login bug" status:all')).not.toContain("gs-4");
+		expect(q('-"login bug" status:all')).toContain("ur-1");
+		expect(q('-"log bug" status:all')).toHaveLength(6);
+		// Each negated term excludes on its own; positives stay ANDed.
+		expect(q("-pars -pipeline")).toEqual(["gs-1", "gs-3", "gs-5"]);
+		expect(q("log -pipeline status:all")).toEqual(["gs-4"]);
+		expect(q("-plan type:task project:gs")).toEqual(["gs-2", "gs-3", "gs-5"]);
+		// A dash inside a word stays a positive term.
+		expect(q("the-pars")).toEqual(["gs-2"]);
+		expect(
+			ftsMatch(
+				[
+					{ value: "a", phrase: false, negated: true },
+					{ value: "b c", phrase: true, negated: true },
+				],
+				"OR",
+			),
+		).toBe('"a"* OR "b c"');
+	});
+
 	test("FTS syntax and SQL in free text is literal", () => {
 		const { q, tickets } = fixture();
 		const hostile = [
@@ -207,25 +230,29 @@ describe("TicketManager.query", () => {
 			"');DROP TABLE ticket;--",
 		];
 		for (const text of hostile) {
-			expect(() =>
-				tickets.query({
-					filters: [],
-					text: [{ value: text, phrase: false }],
-					sort: null,
-				}),
-			).not.toThrow();
+			for (const negated of [false, true]) {
+				expect(() =>
+					tickets.query({
+						filters: [],
+						text: [{ value: text, phrase: false, negated }],
+						sort: null,
+					}),
+				).not.toThrow();
+			}
 		}
 		expect(q("OR")).toEqual([]);
 		expect(q('"1=1"')).toEqual([]);
 		expect(q("status:all")).toHaveLength(6);
 		expect(
 			ftsMatch([
-				{ value: 'a"b', phrase: false },
-				{ value: "c d", phrase: true },
-				{ value: "--", phrase: false },
+				{ value: 'a"b', phrase: false, negated: false },
+				{ value: "c d", phrase: true, negated: false },
+				{ value: "--", phrase: false, negated: false },
 			]),
 		).toBe('"a""b"* AND "c d"');
-		expect(ftsMatch([{ value: "**", phrase: false }])).toBeNull();
+		expect(
+			ftsMatch([{ value: "**", phrase: false, negated: false }]),
+		).toBeNull();
 	});
 
 	test("control characters in free text never reach SQLite", () => {
@@ -234,7 +261,7 @@ describe("TicketManager.query", () => {
 			tickets
 				.query({
 					filters: [{ key: "status", negated: false, values: ["all"] }],
-					text: [{ value, phrase: false }],
+					text: [{ value, phrase: false, negated: false }],
 					sort: null,
 				})
 				.tickets.map((t) => t.id);

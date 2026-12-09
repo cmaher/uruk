@@ -101,10 +101,14 @@ export type QueryFilter = { negated: boolean } & (
 );
 export type FilterKey = QueryFilter["key"];
 
-/** A bare word or a `"quoted phrase"`; all text terms are ANDed. */
+/**
+ * A bare word or a `"quoted phrase"`; all text terms are ANDed. A negated
+ * term (`-word`, `-"some phrase"`) excludes the tickets it would match.
+ */
 export interface TextTerm {
 	value: string;
 	phrase: boolean;
+	negated: boolean;
 }
 
 export interface QuerySort {

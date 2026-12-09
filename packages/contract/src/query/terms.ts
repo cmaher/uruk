@@ -10,7 +10,7 @@ export interface TermValue {
 /**
  * A whitespace-separated term with its span in the query string, as the
  * chip UI shows it. `key` is the key as typed (lowercased), or `null` for
- * free text. `error` is set for lexical problems (quotes, empty phrase).
+ * free text; a leading `-` negates either kind. `error` is set for lexical problems (quotes, empty phrase).
  */
 export interface QueryTerm {
 	start: number;
@@ -86,24 +86,35 @@ function classify(raw: string, start: number): QueryTerm {
 			error: null,
 		};
 	}
+	const negated = raw.startsWith("-");
+	const body = negated ? raw.slice(1) : raw;
+	const bodyStart = negated ? start + 1 : start;
 	const term: QueryTerm = {
 		start,
 		end,
 		raw,
-		negated: false,
+		negated,
 		key: null,
 		keyStart: start,
 		keyEnd: start,
-		values: [{ text: raw, start, end }],
+		values: [{ text: body, start: bodyStart, end }],
 		phrase: false,
 		error: null,
 	};
-	if (!raw.includes('"')) return term;
-	const inner = raw.slice(1, -1);
+	if (negated && (body === "" || body.startsWith("-"))) {
+		term.error = {
+			message: "- must be followed by a word or phrase to exclude",
+			start,
+			end,
+		};
+		return term;
+	}
+	if (!body.includes('"')) return term;
+	const inner = body.slice(1, -1);
 	if (
-		raw.length < 2 ||
-		!raw.startsWith('"') ||
-		!raw.endsWith('"') ||
+		body.length < 2 ||
+		!body.startsWith('"') ||
+		!body.endsWith('"') ||
 		inner.includes('"')
 	) {
 		term.error = { message: "quote the whole phrase", start, end };
@@ -111,7 +122,7 @@ function classify(raw: string, start: number): QueryTerm {
 		term.error = { message: "empty phrase", start, end };
 	}
 	term.phrase = true;
-	term.values = [{ text: inner, start, end }];
+	term.values = [{ text: inner, start: bodyStart, end }];
 	return term;
 }
 

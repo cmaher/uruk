@@ -184,11 +184,50 @@ describe("parseQuery keys", () => {
 describe("parseQuery free text", () => {
 	it("collects words and phrases", () => {
 		expect(ok('fix "login page" -flaky :x').text).toEqual([
-			{ value: "fix", phrase: false },
-			{ value: "login page", phrase: true },
-			{ value: "-flaky", phrase: false },
-			{ value: ":x", phrase: false },
+			{ value: "fix", phrase: false, negated: false },
+			{ value: "login page", phrase: true, negated: false },
+			{ value: "flaky", phrase: false, negated: true },
+			{ value: ":x", phrase: false, negated: false },
 		]);
+	});
+
+	it("negates bare words and quoted phrases with a leading -", () => {
+		expect(ok('-"login page" -bug foo-bar -x-y -ünï').text).toEqual([
+			{ value: "login page", phrase: true, negated: true },
+			{ value: "bug", phrase: false, negated: true },
+			{ value: "foo-bar", phrase: false, negated: false },
+			{ value: "x-y", phrase: false, negated: true },
+			{ value: "ünï", phrase: false, negated: true },
+		]);
+		expect(ok('"-not negated"').text).toEqual([
+			{ value: "-not negated", phrase: true, negated: false },
+		]);
+	});
+
+	it("mixes negated text with key terms", () => {
+		const q = ok("status:open -flaky -prio:4 fix");
+		expect(q.filters.map((f) => [f.key, f.negated])).toEqual([
+			["status", false],
+			["prio", true],
+		]);
+		expect(q.text.map((t) => [t.value, t.negated])).toEqual([
+			["flaky", true],
+			["fix", false],
+		]);
+	});
+
+	it("a lone or doubled dash is an error spanning the term", () => {
+		expect(errs("a - b")).toEqual([
+			{
+				message: "- must be followed by a word or phrase to exclude",
+				start: 2,
+				end: 3,
+			},
+		]);
+		expect(spanOf("a -- b")).toEqual(["--"]);
+		expect(spanOf("--x")).toEqual(["--x"]);
+		expect(spanOf('-"a b')).toEqual(['"a b']);
+		expect(spanOf('-""')).toEqual(['-""']);
 	});
 });
 
@@ -295,17 +334,21 @@ describe("formatQuery", () => {
 		const q: TicketQuery = {
 			filters: [],
 			text: [
-				{ value: "a b", phrase: false },
-				{ value: "status:open", phrase: false },
-				{ value: "-is:top", phrase: false },
-				{ value: "-flaky", phrase: false },
-				{ value: "1:2", phrase: false },
+				{ value: "a b", phrase: false, negated: false },
+				{ value: "status:open", phrase: false, negated: false },
+				{ value: "-is:top", phrase: false, negated: false },
+				{ value: "-flaky", phrase: false, negated: false },
+				{ value: "1:2", phrase: false, negated: false },
+				{ value: "flaky", phrase: false, negated: true },
+				{ value: "-x", phrase: false, negated: true },
 			],
 			sort: null,
 		};
 		const s = formatQuery(q);
-		expect(s).toBe('"a b" "status:open" "-is:top" -flaky 1:2');
-		expect(ok(s).text.map((t) => t.value)).toEqual(q.text.map((t) => t.value));
+		expect(s).toBe('"a b" "status:open" "-is:top" "-flaky" 1:2 -flaky -"-x"');
+		expect(ok(s).text.map((t) => [t.value, t.negated])).toEqual(
+			q.text.map((t) => [t.value, t.negated]),
+		);
 		expect(ok(s).filters).toEqual([]);
 	});
 
@@ -332,7 +375,7 @@ describe("formatQuery", () => {
 			updated: ["<14d", ">=2026-03-01"],
 		};
 		const keys = Object.keys(values);
-		const texts = ["bug", '"login page"', "-flaky", "x,y", '"a  b"'];
+		const texts = ["bug", '"login page"', "-flaky", '-"a b"', "x,y", '"a  b"'];
 		for (let i = 0; i < 500; i++) {
 			const parts: string[] = [];
 			const n = 1 + rand(6);

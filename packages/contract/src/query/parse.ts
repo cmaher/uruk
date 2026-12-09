@@ -199,6 +199,7 @@ export function parseQuery(s: string): ParseResult {
 			query.text.push({
 				value: term.values[0]?.text ?? "",
 				phrase: term.phrase,
+				negated: term.negated,
 			});
 		} else {
 			parseKeyTerm(term, term.key, query, errors);

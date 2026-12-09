@@ -154,11 +154,21 @@ function conditions(
 	if (!query.filters.some((f) => f.key === "status")) {
 		where.push(inList("t.status", DEFAULT_QUERY_STATUSES));
 	}
-	const match = ftsMatch(query.text);
+	const match = ftsMatch(query.text.filter((t) => !t.negated));
 	if (match !== null) {
 		where.push({
 			sql: "t.id IN (SELECT rowid FROM ticket_fts WHERE ticket_fts MATCH ?)",
 			params: [match],
+		});
+	}
+	const excluded = ftsMatch(
+		query.text.filter((t) => t.negated),
+		"OR",
+	);
+	if (excluded !== null) {
+		where.push({
+			sql: "t.id NOT IN (SELECT rowid FROM ticket_fts WHERE ticket_fts MATCH ?)",
+			params: [excluded],
 		});
 	}
 	return where;
@@ -277,14 +287,18 @@ function dateCondition(column: string, d: DateValue, at: number): Condition {
 
 /**
  * The text terms as an FTS5 query: every term a quoted string (so FTS syntax
- * in user input is literal), words prefix-matched, all ANDed. Terms with no
- * letter or digit carry no tokens and are dropped; `null` when none remain.
- * Control characters (which SQLite rejects in a MATCH string) become spaces.
+ * in user input is literal), words prefix-matched, joined by `op` (ANDed for
+ * the terms a ticket must match, ORed for the ones that exclude it). Terms
+ * with no letter or digit carry no tokens and are dropped; `null` when none
+ * remain. Control characters (which SQLite rejects in a MATCH string) become spaces.
  */
-export function ftsMatch(terms: readonly TextTerm[]): string | null {
+export function ftsMatch(
+	terms: readonly TextTerm[],
+	op: "AND" | "OR" = "AND",
+): string | null {
 	const parts = terms
 		.map((t) => ({ ...t, value: t.value.replace(CONTROL_CHARS, " ") }))
 		.filter((t) => /[\p{L}\p{N}]/u.test(t.value))
 		.map((t) => `"${t.value.replaceAll('"', '""')}"${t.phrase ? "" : "*"}`);
-	return parts.length ? parts.join(" AND ") : null;
+	return parts.length ? parts.join(` ${op} `) : null;
 }

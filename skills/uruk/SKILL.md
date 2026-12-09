@@ -39,7 +39,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 
 ### Query language (`-q`) and saved views (`--view`)
 
-`uruk ticket list -q '<query>'` searches with the query language instead of the filter flags — every project unless the query has a `project:` term (mixing `-q`/`--view` with `-p`, `--status`, `--type`, `--all`, `--children`, `--parent`, `--tree` or `--feature` is exit 2). Terms are whitespace-separated and ANDed; `key:a,b` ORs values; `-key:v` negates; bare words and `"phrases"` are full-text (prefix) search.
+`uruk ticket list -q '<query>'` searches with the query language instead of the filter flags — every project unless the query has a `project:` term (mixing `-q`/`--view` with `-p`, `--status`, `--type`, `--all`, `--children`, `--parent`, `--tree` or `--feature` is exit 2). Terms are whitespace-separated and ANDed; `key:a,b` ORs values; `-key:v` negates; bare words and `"phrases"` are full-text (prefix) search, and `-word` / `-"phrase"` exclude tickets matching them (a dash inside a word, `foo-bar`, is not negation; a lone `-` is an error).
 
 | Key | Values |
 |---|---|
