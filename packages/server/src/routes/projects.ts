@@ -18,6 +18,15 @@ export function projectRoutes(mount: Mount, m: Managers): void {
 		({ params, body }) => m.projects.update(params.key, body),
 		project,
 	);
+	mount(routes.projectDeletion, ({ params }) =>
+		m.projects.deletion(params.key),
+	);
+	// Tickets, edges and IDs vanish across projects: clients refetch everything.
+	mount(
+		routes.deleteProject,
+		({ params }) => m.projects.delete(params.key),
+		() => () => RESET,
+	);
 	// A new key re-keys every ticket ID in the project: clients refetch everything.
 	mount(
 		routes.renameProject,

@@ -109,6 +109,7 @@ Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features 
 | `uruk project show [key] --output json` | Project (default: cwd's) incl. `brain`, `brain_section` (default `projects/<key>`) and absolute `brain_dir` |
 | `uruk project update <key> --brain <name> [--section <rel>]` / `--no-brain` | Set or clear the project's brain section |
 | `uruk project archive <key>` / `unarchive <key>` | Hide a project from the web UI's pickers (or restore it); its tickets, IDs and queries keep working. `project list` shows every project with an ARCHIVED date; JSON has `archived_at` |
+| `uruk project delete <key> --confirm <key>` | Permanently delete an **archived** project with its tickets, edges, activities, meta, aliases and repo rows (children in other projects become top-level; the key is free again). Without a matching `--confirm` it prints the counts and exits 2. Brains, files and views are untouched |
 
 ## Brain
 

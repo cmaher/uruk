@@ -3,6 +3,11 @@ import { type BrainManager, brainSection } from "./brains.js";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import { canonicalPath, isWithin, now } from "./paths.js";
+import {
+	deleteProject,
+	type ProjectDeletion,
+	previewDeletion,
+} from "./project-delete.js";
 import type { Repo, RepoRow } from "./repos.js";
 import { insertAlias } from "./tickets/queries.js";
 
@@ -187,6 +192,16 @@ export class ProjectManager {
 					? null
 					: brainSection(input.brain_section);
 		return { id, section };
+	}
+
+	/** What `delete` would remove; refuses an active project. */
+	deletion(key: string): ProjectDeletion {
+		return previewDeletion(this.db, this.row(key));
+	}
+
+	/** Deletes an archived project and everything it owns (see `deleteProject`). */
+	delete(key: string): ProjectDeletion {
+		return deleteProject(this.db, this.row(key));
 	}
 
 	/**

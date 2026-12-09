@@ -36,6 +36,7 @@ import {
 import {
 	createProjectRequest,
 	createRepoRequest,
+	projectDeletionSchema,
 	projectListResponse,
 	projectSchema,
 	renameProjectRequest,
@@ -175,6 +176,18 @@ export const routes = {
 		path: "/api/projects/:key",
 		body: updateProjectRequest,
 		response: projectSchema,
+	},
+	/** Counts what deleteProject would remove; invalid_argument for an active project. */
+	projectDeletion: {
+		method: "GET",
+		path: "/api/projects/:key/deletion",
+		response: projectDeletionSchema,
+	},
+	/** Only an archived project; removes it and its tickets for good. */
+	deleteProject: {
+		method: "DELETE",
+		path: "/api/projects/:key",
+		response: projectDeletionSchema,
 	},
 	renameProject: {
 		method: "POST",

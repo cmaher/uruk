@@ -40,6 +40,19 @@ export const updateProjectRequest = z.strictObject({
 	archived: z.boolean().optional(),
 });
 
+/** What deleting an archived project removes; `unparented` children in other projects become top-level. */
+export const projectDeletionSchema = z.object({
+	key: projectKey,
+	tickets: z.number().int(),
+	edges: z.number().int(),
+	activities: z.number().int(),
+	meta: z.number().int(),
+	aliases: z.number().int(),
+	repos: z.number().int(),
+	unparented: z.number().int(),
+});
+export type ProjectDeletion = z.infer<typeof projectDeletionSchema>;
+
 export const renameProjectRequest = z.strictObject({ new_key: projectKey });
 
 export const repoSchema = z.object({

@@ -23,6 +23,7 @@ const project = {
 	brain: "main",
 	brain_section: "projects/gs",
 	brain_dir: "/b/main/projects/gs",
+	archived_at: now,
 	created_at: now,
 	updated_at: now,
 };
@@ -270,6 +271,7 @@ describe("routes", () => {
 			.sort();
 		expect(pairs).toEqual([
 			"DELETE /api/brains/:name",
+			"DELETE /api/projects/:key",
 			"DELETE /api/projects/:key/repos/:name",
 			"DELETE /api/tickets/:ref/blocks/:blockerRef",
 			"DELETE /api/tickets/:ref/links/:otherRef",
@@ -287,6 +289,7 @@ describe("routes", () => {
 			"GET /api/health",
 			"GET /api/projects",
 			"GET /api/projects/:key",
+			"GET /api/projects/:key/deletion",
 			"GET /api/projects/:key/repos",
 			"GET /api/resolve",
 			"GET /api/roadmaps",

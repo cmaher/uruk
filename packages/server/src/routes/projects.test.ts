@@ -1,4 +1,4 @@
-import { routes } from "@uruk/contract";
+import { type ChangeEvent, routes } from "@uruk/contract";
 import { expect, test } from "vitest";
 import { testApp } from "../testing.js";
 
@@ -109,4 +109,38 @@ test("archive and unarchive through update; list keeps archived projects", async
 			{ body: { archived: false } },
 		),
 	).toMatchObject({ archived_at: null });
+});
+
+test("delete refuses an active project, then removes an archived one and resets clients", async () => {
+	const t = testApp();
+	await t.ok(routes.createProject, {}, { body: { key: "gs" } });
+	await t.ok(routes.createTicket, {}, { body: { project: "gs", title: "a" } });
+	for (const route of [routes.projectDeletion, routes.deleteProject]) {
+		expect(await t.fail(route, { key: "gs" })).toMatchObject({
+			status: 400,
+			code: "invalid_argument",
+		});
+	}
+	await t.ok(routes.updateProject, { key: "gs" }, { body: { archived: true } });
+	const counts = {
+		key: "gs",
+		tickets: 1,
+		edges: 0,
+		activities: 0,
+		meta: 0,
+		aliases: 0,
+		repos: 0,
+		unparented: 0,
+	};
+	expect(await t.ok(routes.projectDeletion, { key: "gs" })).toEqual(counts);
+	const events: ChangeEvent[] = [];
+	t.hub.subscribe((event) => events.push(event));
+	expect(await t.ok(routes.deleteProject, { key: "gs" })).toEqual(counts);
+	expect(events).toEqual([{ kind: "reset", ids: [] }]);
+	expect(await t.fail(routes.getProject, { key: "gs" })).toMatchObject({
+		status: 404,
+	});
+	expect(await t.fail(routes.getTicket, { ref: "gs-1" })).toMatchObject({
+		status: 404,
+	});
 });

@@ -71,6 +71,37 @@ test("project archive and unarchive; list shows every project", async () => {
 	).toBeNull();
 });
 
+test("project delete needs an archived project and --confirm <key>", async () => {
+	const { json, run } = e2e();
+	await json(["project", "add", "gs"]);
+	await json(["ticket", "create", "a", "-p", "gs"]);
+	const active = await run(["project", "delete", "gs", "--confirm", "gs"]);
+	expect(active.code).toBe(1);
+	expect(active.stderr).toMatch(/archive it first/);
+	await json(["project", "archive", "gs"]);
+
+	for (const args of [[], ["--confirm", "ur"]]) {
+		const dry = await run(["project", "delete", "gs", ...args]);
+		expect(dry.code).toBe(2);
+		expect(dry.stdout).toMatch(/^Would delete project gs: 1 tickets, /);
+		expect(dry.stderr).toMatch(/--confirm gs/);
+	}
+	expect(await json<Project[]>(["project", "list"])).toHaveLength(1);
+
+	const done = await run([
+		"project",
+		"delete",
+		"gs",
+		"--confirm",
+		"gs",
+		"--output",
+		"json",
+	]);
+	expect(done.code).toBe(0);
+	expect(JSON.parse(done.stdout).data).toMatchObject({ key: "gs", tickets: 1 });
+	expect(await json<Project[]>(["project", "list"])).toEqual([]);
+});
+
 test("repo add/list/remove default the project from the cwd", async () => {
 	const { dir, json } = e2e();
 	mkdirSync(join(dir, "app"), { recursive: true });

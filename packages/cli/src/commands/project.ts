@@ -1,6 +1,7 @@
-import { type Project, routes } from "@uruk/contract";
+import { type Project, type ProjectDeletion, routes } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
+import { UsageError } from "../errors.js";
 import { clearable, exclusive, requireChange } from "../options.js";
 import { emit, fields, table } from "../output.js";
 import { projectKey } from "../resolve.js";
@@ -123,6 +124,30 @@ export function registerProject(program: Command, ctx: Ctx): void {
 	}
 
 	project
+		.command("delete")
+		.description(
+			"Delete an archived project and its tickets for good; without --confirm <key>, print what would go and exit 2",
+		)
+		.argument("<key>", "project key")
+		.option("--confirm <key>", "the project key again, to really delete")
+		.action(async (key: string, opts: { confirm?: string }) => {
+			if (opts.confirm === key) {
+				const reply = await ctx.client.call(routes.deleteProject, {
+					params: { key },
+				});
+				emit(ctx.format(), reply, (d) => `Deleted ${formatDeletion(d)}`);
+				return;
+			}
+			const reply = await ctx.client.call(routes.projectDeletion, {
+				params: { key },
+			});
+			emit(ctx.format(), reply, (d) => `Would delete ${formatDeletion(d)}`);
+			throw new UsageError(
+				`nothing deleted; pass --confirm ${key} to delete project ${key}`,
+			);
+		});
+
+	project
 		.command("rename")
 		.description("Change a project's key; old ticket IDs keep resolving")
 		.argument("<old>", "current key")
@@ -148,4 +173,8 @@ function formatProject(p: Project): string {
 		["Created", p.created_at],
 		["Updated", p.updated_at],
 	]);
+}
+
+function formatDeletion(d: ProjectDeletion): string {
+	return `project ${d.key}: ${d.tickets} tickets, ${d.edges} edges, ${d.activities} activities, ${d.meta} meta, ${d.aliases} aliases, ${d.repos} repos; ${d.unparented} children in other projects become top-level`;
 }
