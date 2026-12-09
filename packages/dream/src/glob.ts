@@ -1,4 +1,4 @@
-import { type Dirent, existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join as pathJoin } from "node:path";
 
 /**
@@ -121,18 +121,28 @@ function readDirOrEmpty(dir: string): string[] {
 	}
 }
 
-/** Directories below `dir`, not following symlinks (a link back up would loop). */
-function descendantDirs(dir: string): string[] {
-	let entries: Dirent[];
+/**
+ * Directories below `dir`, following symlinked directories as `glob::glob`'s `**` does. A link
+ * back to a directory already on the path (a loop) is not descended again.
+ */
+function descendantDirs(dir: string, ancestors = realpaths([dir])): string[] {
+	return readDirOrEmpty(dir).flatMap((name) => {
+		const p = pathJoin(dir, name);
+		const real = realDir(p);
+		if (real === null || ancestors.has(real)) return [];
+		return [p, ...descendantDirs(p, new Set([...ancestors, real]))];
+	});
+}
+
+function realpaths(dirs: string[]): Set<string> {
+	return new Set(dirs.flatMap((d) => realDir(d) ?? []));
+}
+
+/** The real path of `p` when it is (or links to) a directory; `null` on any error. */
+function realDir(p: string): string | null {
 	try {
-		entries = readdirSync(dir, { withFileTypes: true });
+		return statSync(p).isDirectory() ? realpathSync(p) : null;
 	} catch {
-		return [];
+		return null;
 	}
-	return entries
-		.filter((e) => e.isDirectory())
-		.flatMap((e) => {
-			const p = pathJoin(dir, e.name);
-			return [p, ...descendantDirs(p)];
-		});
 }

@@ -1,5 +1,6 @@
 import { routes } from "@uruk/contract";
 import {
+	DreamError,
 	dreamCandidates,
 	dreamCheck,
 	dreamConfig,
@@ -16,7 +17,7 @@ import {
 } from "@uruk/dream";
 import { type Command, InvalidArgumentError } from "commander";
 import type { Ctx } from "../context.js";
-import { ServerError, UsageError } from "../errors.js";
+import { FailedError, ServerError, UsageError } from "../errors.js";
 import { nonEmpty } from "../options.js";
 import { noProject, resolveCwd } from "../resolve.js";
 
@@ -41,16 +42,18 @@ export function registerDream(program: Command, ctx: Ctx): void {
 		)
 		.option("--brain <name>", "brain (default: the cwd's project's brain)")
 		.option("-p, --project <key>", "print this project's brain_dir instead")
-		.action(async (opts: BrainOpts & { project?: string }) => {
-			if (opts.project !== undefined && opts.brain !== undefined) {
-				throw new UsageError("pass --brain or --project, not both");
-			}
-			const path =
-				opts.project === undefined
-					? await brainRoot(ctx, opts)
-					: await projectBrainDir(ctx, opts.project);
-			print(ctx, { brain: path }, () => path);
-		});
+		.action(
+			failing(async (opts: BrainOpts & { project?: string }) => {
+				if (opts.project !== undefined && opts.brain !== undefined) {
+					throw new UsageError("pass --brain or --project, not both");
+				}
+				const path =
+					opts.project === undefined
+						? await brainRoot(ctx, opts)
+						: await projectBrainDir(ctx, opts.project);
+				print(ctx, { brain: path }, () => path);
+			}),
+		);
 
 	const sub = (name: string, description: string) =>
 		dream
@@ -59,66 +62,83 @@ export function registerDream(program: Command, ctx: Ctx): void {
 			.option("--brain <name>", "brain (default: the cwd's project's brain)");
 
 	sub("config", "Validate the DREAM.md config block and print it").action(
-		async (opts: BrainOpts) =>
+		failing(async (opts: BrainOpts) =>
 			print(ctx, dreamConfig(await brainRoot(ctx, opts))),
+		),
 	);
 	sub(
 		"lint",
 		"Broken links, index gaps, orphans, long index entries, empty and unlisted folders",
-	).action(async (opts: BrainOpts) =>
-		print(ctx, dreamLint(await brainRoot(ctx, opts))),
+	).action(
+		failing(async (opts: BrainOpts) =>
+			print(ctx, dreamLint(await brainRoot(ctx, opts))),
+		),
 	);
 	sub(
 		"refs",
 		"Scratch streams: status, recorded and discovered refs, last change",
-	).action(async (opts: BrainOpts) =>
-		print(ctx, dreamRefs(await brainRoot(ctx, opts))),
+	).action(
+		failing(async (opts: BrainOpts) =>
+			print(ctx, dreamRefs(await brainRoot(ctx, opts))),
+		),
 	);
 	sub(
 		"check",
 		"Check active streams' refs (tickets through uruk, other kinds by their DREAM.md command) and record the results",
-	).action(async (opts: BrainOpts) =>
-		print(
-			ctx,
-			await dreamCheck(await brainRoot(ctx, opts), {
-				ticketLookup: ticketLookup(ctx),
-			}),
+	).action(
+		failing(async (opts: BrainOpts) =>
+			print(
+				ctx,
+				await dreamCheck(await brainRoot(ctx, opts), {
+					ticketLookup: ticketLookup(ctx),
+				}),
+			),
 		),
 	);
 	sub(
 		"candidates",
 		"Classify active streams for promotion from cached checks; never runs checks",
-	).action(async (opts: BrainOpts) =>
-		print(ctx, dreamCandidates(await brainRoot(ctx, opts))),
+	).action(
+		failing(async (opts: BrainOpts) =>
+			print(ctx, dreamCandidates(await brainRoot(ctx, opts))),
+		),
 	);
 	sub(
 		"status",
 		"Where the last run stopped: newest report, run commit, uncommitted paths, 'Needs a human' items",
-	).action(async (opts: BrainOpts) =>
-		print(ctx, dreamStatus(await brainRoot(ctx, opts))),
+	).action(
+		failing(async (opts: BrainOpts) =>
+			print(ctx, dreamStatus(await brainRoot(ctx, opts))),
+		),
 	);
 	sub(
 		"harvest",
 		"New messages from idle agent transcripts and changed memory files named by [harvest]",
-	).action(async (opts: BrainOpts) =>
-		print(ctx, dreamHarvest(await brainRoot(ctx, opts))),
+	).action(
+		failing(async (opts: BrainOpts) =>
+			print(ctx, dreamHarvest(await brainRoot(ctx, opts))),
+		),
 	);
 	sub("try", "Parse TEXT as a ref of KIND and run its check once")
 		.argument("<kind>", "ref kind")
 		.argument("<text>", "ref text")
-		.action(async (kind: string, text: string, opts: BrainOpts) =>
-			print(
-				ctx,
-				await dreamTry(await brainRoot(ctx, opts), kind, text, {
-					ticketLookup: ticketLookup(ctx),
-				}),
+		.action(
+			failing(async (kind: string, text: string, opts: BrainOpts) =>
+				print(
+					ctx,
+					await dreamTry(await brainRoot(ctx, opts), kind, text, {
+						ticketLookup: ticketLookup(ctx),
+					}),
+				),
 			),
 		);
 	sub(
 		"review",
 		"Durable docs by review due date; `pick` is what to review this run",
-	).action(async (opts: BrainOpts) =>
-		print(ctx, dreamReview(await brainRoot(ctx, opts))),
+	).action(
+		failing(async (opts: BrainOpts) =>
+			print(ctx, dreamReview(await brainRoot(ctx, opts))),
+		),
 	);
 	sub("reviewed", "Record a review of each FILE and adapt its review interval")
 		.argument(
@@ -133,29 +153,48 @@ export function registerDream(program: Command, ctx: Ctx): void {
 			collect,
 		)
 		.action(
-			async (
-				args: string[],
-				opts: BrainOpts & { note?: string; at?: string[] },
-			) => {
-				const outcome = args.at(-1) as string;
-				const files = args.slice(0, -1);
-				if (!(OUTCOMES as readonly string[]).includes(outcome)) {
-					throw new UsageError(
-						`the last argument must be the outcome (${OUTCOMES.join(" or ")}), got '${outcome}'`,
+			failing(
+				async (
+					args: string[],
+					opts: BrainOpts & { note?: string; at?: string[] },
+				) => {
+					const outcome = args.at(-1) as string;
+					const files = args.slice(0, -1);
+					if (!(OUTCOMES as readonly string[]).includes(outcome)) {
+						throw new UsageError(
+							`the last argument must be the outcome (${OUTCOMES.join(" or ")}), got '${outcome}'`,
+						);
+					}
+					if (files.length === 0) {
+						throw new UsageError("name at least one FILE before the outcome");
+					}
+					const recs = dreamReviewed(
+						await brainRoot(ctx, opts),
+						files,
+						outcome as Outcome,
+						{ note: opts.note, at: opts.at },
 					);
-				}
-				if (files.length === 0) {
-					throw new UsageError("name at least one FILE before the outcome");
-				}
-				const recs = dreamReviewed(
-					await brainRoot(ctx, opts),
-					files,
-					outcome as Outcome,
-					{ note: opts.note, at: opts.at },
-				);
-				print(ctx, recs);
-			},
+					print(ctx, recs);
+				},
+			),
 		);
+}
+
+/**
+ * A dream failure (bad DREAM.md, a git or I/O error, a bad FILE) exits 1, as `ur dream` does;
+ * exit 2 stays for CLI usage errors.
+ */
+function failing<A extends unknown[]>(
+	fn: (...args: A) => void | Promise<void>,
+): (...args: A) => Promise<void> {
+	return async (...args) => {
+		try {
+			await fn(...args);
+		} catch (e) {
+			if (e instanceof DreamError) throw new FailedError(e.message);
+			throw e;
+		}
+	};
 }
 
 /** Commander parser for repeatable values; also keeps them non-empty. */
@@ -176,7 +215,7 @@ async function brainRoot(ctx: Ctx, opts: BrainOpts): Promise<string> {
 
 async function cwdBrain(ctx: Ctx): Promise<string> {
 	const resolved = await resolveCwd(ctx);
-	if (!resolved) throw noProject(ctx);
+	if (!resolved) throw noProject(ctx, " <key> (dream path) or --brain <name>,");
 	const { key, brain } = resolved.project;
 	if (brain === null) {
 		throw new UsageError(

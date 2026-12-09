@@ -29,9 +29,14 @@ run candidates candidates
 run status status
 run harvest harvest
 run harvest-again harvest
+# Verbatim too, with the brain's path as <BRAIN>.
+BRAIN="$brain" node -e 'process.stdout.write(require("fs").readFileSync(process.argv[1],"utf8").split(process.env.BRAIN).join("<BRAIN>"))' \
+	"$brain/.dream/state.json" >"$out/state-harvest.json"
 run review review
 run reviewed reviewed reference/deep/leaf.md ./reference/indexed.md unchanged --note checked
 run review-after review
+run reviewed-at reviewed reference/orphan.md changed --at example-repo=HEAD~1
+run review-at review
 run try-ticket try ticket EX-2
 run try-pr try pr "PR #7"
 run try-bad try pr nope

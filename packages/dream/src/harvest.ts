@@ -10,7 +10,13 @@
  * `state.json` how far each returned session was read and the memory cutoff, so the next call
  * returns only what is new. Printed paths stay absolute; state keys drop the home directory.
  */
-import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+	type BigIntStats,
+	type Dirent,
+	readdirSync,
+	readFileSync,
+	statSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { type Config, expand } from "./config.js";
 import { compare, lines, parseDate } from "./files.js";
@@ -20,6 +26,14 @@ import { type SessionCursor, type State, sessionKey } from "./state.js";
 import { formatInstant, type Instant, parseInstant } from "./time.js";
 
 const REMINDER_RE = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+/**
+ * Rust's `char::is_whitespace` (Unicode White_Space), for `trim` parity: JavaScript's `trim`
+ * also strips U+FEFF and keeps U+0085.
+ */
+const SPACE =
+	/[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+/** A lone surrogate, which serde_json rejects in a `\\u` escape and `JSON.parse` accepts. */
+const LONE_SURROGATE = /\p{Cs}/u;
 const HARNESS_PREFIXES = [
 	"<task-notification",
 	"<local-command",
@@ -194,14 +208,24 @@ function expandGlobs(
 	return [...dirs].sort(compare);
 }
 
+/**
+ * `path`'s metadata, following symlinks; `null` on any error (missing, a symlink loop,
+ * unreadable), as Rust's `Path::is_dir` and `is_file` treat it.
+ */
+function stat(path: string): BigIntStats | null {
+	try {
+		return statSync(path, { bigint: true });
+	} catch {
+		return null;
+	}
+}
+
 function isDir(p: string): boolean {
-	return statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+	return stat(p)?.isDirectory() ?? false;
 }
 
 function modified(path: string): Instant | null {
-	return (
-		statSync(path, { bigint: true, throwIfNoEntry: false })?.mtimeNs ?? null
-	);
+	return stat(path)?.mtimeNs ?? null;
 }
 
 function onOrAfter(t: Instant, since: string | null): boolean {
@@ -229,7 +253,7 @@ function candidates(
 		for (const name of names) {
 			const path = join(dir, name);
 			if (!name.endsWith(".jsonl") || name === ".jsonl") continue;
-			if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+			if (!stat(path)?.isFile()) continue;
 			const m = modified(path);
 			if (m === null || m > asOf || !onOrAfter(m, since)) continue;
 			const cursor = st.harvest.sessions[sessionKey(path, home)];
@@ -274,6 +298,7 @@ function digest(c: Candidate, maxChars: number): Session {
 		} catch {
 			return; // Not JSON: a torn or foreign line is skipped, as in ur.
 		}
+		if (hasLoneSurrogate(v)) return; // Invalid JSON to serde: skipped too.
 		absorb(session, n, v);
 	});
 	for (const m of session.messages) {
@@ -345,7 +370,7 @@ function isHuman(v: unknown): boolean {
 	if (kind !== undefined) return kind === "human";
 	const content = get(v, "message", "content");
 	const first = str(content) ?? str(get(content, 0, "text")) ?? "";
-	const t = first.trimStart();
+	const t = trimRust(first, false);
 	return !HARNESS_PREFIXES.some((p) => t.startsWith(p));
 }
 
@@ -365,8 +390,26 @@ function textOf(content: unknown): string | null {
 			})
 			.join("\n\n");
 	} else return null;
-	const text = raw.replace(REMINDER_RE, "").trim();
+	const text = trimRust(raw.replace(REMINDER_RE, ""), true);
 	return text === "" ? null : text;
+}
+
+/** Rust's `trim_start` (or `trim`, with `end`). */
+function trimRust(s: string, end: boolean): string {
+	let a = 0;
+	let b = s.length;
+	while (a < b && SPACE.test(s[a] as string)) a += 1;
+	while (end && b > a && SPACE.test(s[b - 1] as string)) b -= 1;
+	return s.slice(a, b);
+}
+
+function hasLoneSurrogate(v: unknown): boolean {
+	if (typeof v === "string") return LONE_SURROGATE.test(v);
+	if (Array.isArray(v)) return v.some(hasLoneSurrogate);
+	if (typeof v !== "object" || v === null) return false;
+	return Object.entries(v).some(
+		([k, x]) => LONE_SURROGATE.test(k) || hasLoneSurrogate(x),
+	);
 }
 
 function memoryFiles(

@@ -1,4 +1,4 @@
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Config } from "./config.js";
@@ -140,6 +140,62 @@ describe("harvest", () => {
 		);
 		expect(report.errors.map((e) => e.path)).toEqual([f]);
 		expect(cursors).toEqual([]);
+	});
+
+	it("skips symlink loops and unreadable entries instead of failing", () => {
+		const b = tempDir();
+		mkdirSync(join(b, "t/a"), { recursive: true });
+		symlinkSync("loop", join(b, "t/loop"));
+		symlinkSync("bad.jsonl", join(b, "t/a/bad.jsonl"));
+		const f = join(b, "t/a/s.jsonl");
+		writeFileSync(f, `${HUMAN}\n`);
+		setMtime(f, 7200);
+		const c = cfg();
+		const { report } = harvest(b, c, emptyState(), defaultAsOf(c, NOW), HOME);
+		expect(report.sessions.map((s) => s.session)).toEqual(["s"]);
+	});
+
+	it("** descends into symlinked directories, once around a loop", () => {
+		const b = tempDir();
+		mkdirSync(join(b, "real"), { recursive: true });
+		mkdirSync(join(b, "t"));
+		symlinkSync("../real", join(b, "t/link"));
+		symlinkSync("..", join(b, "real/up"));
+		const f = join(b, "real/s.jsonl");
+		writeFileSync(f, `${HUMAN}\n`);
+		setMtime(f, 7200);
+		const c = Config.parse('```toml\n[harvest]\ntranscripts = ["t/**"]\n```\n');
+		const { report } = harvest(b, c, emptyState(), defaultAsOf(c, NOW), HOME);
+		expect(report.sessions.map((s) => s.file)).toEqual([
+			join(b, "t/link/s.jsonl"),
+		]);
+	});
+
+	it("trims like Rust and skips lines serde_json rejects", () => {
+		const b = tempDir();
+		mkdirSync(join(b, "t/a"), { recursive: true });
+		const f = join(b, "t/a/s.jsonl");
+		const user = (text: string) =>
+			JSON.stringify({ type: "user", message: { content: text } });
+		writeFileSync(
+			f,
+			[
+				// U+FEFF is not whitespace to Rust: this is not a harness message.
+				user("\uFEFF<command-name>x"),
+				// U+0085 is whitespace to Rust, and trimmed.
+				user("\u0085hi\u0085"),
+				'{"type":"user","message":{"content":"lone \\ud800"}}',
+				user("ok"),
+			].join("\n"),
+		);
+		setMtime(f, 7200);
+		const c = cfg();
+		const { report } = harvest(b, c, emptyState(), defaultAsOf(c, NOW), HOME);
+		expect(report.sessions[0]?.messages.map((m) => [m.line, m.text])).toEqual([
+			[1, "\uFEFF<command-name>x"],
+			[2, "hi"],
+			[4, "ok"],
+		]);
 	});
 
 	it("config rejects bad harvest values", () => {

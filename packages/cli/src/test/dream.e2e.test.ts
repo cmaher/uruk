@@ -138,11 +138,12 @@ test("dream resolves the cwd's brain and checks ticket refs through uruk", async
 	}
 });
 
-test("dream usage errors exit 2", async () => {
+test("dream usage errors exit 2; dream failures exit 1", async () => {
 	const { run, cwd, dir } = await setup();
 	const noProject = await run(["dream", "lint"], { cwd: dir });
 	expect(noProject.code).toBe(2);
 	expect(noProject.stderr).toContain("no project for");
+	expect(noProject.stderr).toContain("--brain <name>");
 
 	const badOutcome = await run(["dream", "reviewed", "a.md", "maybe"], { cwd });
 	expect(badOutcome.code).toBe(2);
@@ -151,7 +152,7 @@ test("dream usage errors exit 2", async () => {
 	const notDurable = await run(["dream", "reviewed", "../x.md", "changed"], {
 		cwd,
 	});
-	expect(notDurable.code).toBe(2);
+	expect(notDurable.code).toBe(1);
 	expect(notDurable.stderr).toContain("not a durable doc");
 
 	const badAt = await run(
@@ -160,7 +161,7 @@ test("dream usage errors exit 2", async () => {
 			cwd,
 		},
 	);
-	expect(badAt.code).toBe(2);
+	expect(badAt.code).toBe(1);
 	expect(badAt.stderr).toContain("expected <repo>=<sha>");
 
 	const unknownBrain = await run(["dream", "lint", "--brain", "nope"]);

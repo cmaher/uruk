@@ -51,6 +51,20 @@
       "checked_at": "2026-12-08"
     }
   },
-  "reviews": {},
+  "reviews": {
+    "reference/orphan.md": {
+      "last_reviewed": "2025-01-01",
+      "interval_days": 30,
+      "history": [
+        {
+          "date": "2025-01-01",
+          "outcome": "unchanged",
+          "at": {
+            "example-repo": "860c8979232595ae871ed1326f7b5a0e5dd0a7e2"
+          }
+        }
+      ]
+    }
+  },
   "last_run": "2026-12-08"
 }

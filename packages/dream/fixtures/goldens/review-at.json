@@ -1,0 +1,46 @@
+{
+	"changes_since": {},
+	"docs": [
+		{
+			"changed_reviews": 1,
+			"due": "2026-12-23",
+			"file": "reference/orphan.md",
+			"interval_days": 15,
+			"last_reviewed": "2026-12-08",
+			"last_verified": null,
+			"overdue_days": -15,
+			"reviews": 2
+		},
+		{
+			"changed_reviews": 0,
+			"due": "2027-01-07",
+			"file": "reference/deep/leaf.md",
+			"interval_days": 30,
+			"last_reviewed": "2026-12-08",
+			"last_verified": "2025-06-01",
+			"overdue_days": -30,
+			"reviews": 1
+		},
+		{
+			"changed_reviews": 0,
+			"due": "2027-01-07",
+			"file": "reference/indexed.md",
+			"interval_days": 30,
+			"last_reviewed": "2026-12-08",
+			"last_verified": null,
+			"overdue_days": -30,
+			"reviews": 1
+		},
+		{
+			"changed_reviews": 0,
+			"due": "2027-01-07",
+			"file": "reference/unindexed.md",
+			"interval_days": 30,
+			"last_reviewed": null,
+			"last_verified": null,
+			"overdue_days": -30,
+			"reviews": 0
+		}
+	],
+	"pick": []
+}
