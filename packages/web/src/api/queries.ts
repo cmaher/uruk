@@ -1,8 +1,10 @@
 import {
 	type QueryClient,
 	type QueryKey,
+	type UseMutationOptions,
 	useMutation,
 	useQuery,
+	useQueryClient,
 } from "@tanstack/react-query";
 import { routes } from "@uruk/contract";
 import { createContext, useContext } from "react";
@@ -36,18 +38,48 @@ export function useApiQuery<N extends RouteName>(
 	const client = useApiClient();
 	return useQuery({
 		queryKey: apiKey(name, input),
-		queryFn: (): Promise<ResponseOf<N>> => client.call(routes[name], input),
+		queryFn: ({ signal }): Promise<ResponseOf<N>> =>
+			client.call(routes[name], input, { signal }),
 	});
 }
 
-/** Mutation over one route; failures are toasted by the QueryClient's MutationCache. */
-export function useApiMutation<N extends RouteName>(name: N) {
+export type ApiMutationOptions<N extends RouteName, TContext = unknown> = Omit<
+	UseMutationOptions<ResponseOf<N>, unknown, CallInput<RouteOf<N>>, TContext>,
+	"mutationFn"
+>;
+
+/**
+ * Mutation over one route. On success it first invalidates what the route
+ * touched (as a live event would), then runs the caller's `onSuccess`. The
+ * other options (`onMutate`/`onError`/`onSettled` for optimistic edits) pass
+ * through. Failures are toasted by the QueryClient's MutationCache.
+ */
+export function useApiMutation<N extends RouteName, TContext = unknown>(
+	name: N,
+	options: ApiMutationOptions<N, TContext> = {},
+) {
 	const client = useApiClient();
+	const queryClient = useQueryClient();
 	return useMutation({
+		...options,
 		mutationFn: (input: CallInput<RouteOf<N>>): Promise<ResponseOf<N>> =>
 			client.call(routes[name], input),
+		onSuccess: async (data, input, ...rest) => {
+			await invalidateForMutation(queryClient, name, input, data);
+			await options.onSuccess?.(data, input, ...rest);
+		},
 	});
 }
+
+/** Route names the views tickets will add; listed so cache rules can name them now. */
+export type PlannedRouteName =
+	| "listViews"
+	| "getView"
+	| "createView"
+	| "updateView"
+	| "deleteView"
+	| "rankView";
+export type CacheRouteName = RouteName | PlannedRouteName;
 
 export type ChangeKind = "ticket" | "feature" | "roadmap" | "project" | "view";
 
@@ -57,7 +89,10 @@ export type ChangeKind = "ticket" | "feature" | "roadmap" | "project" | "view";
  * contain, count or roll up the changed items).
  */
 const AFFECTS: Readonly<
-	Record<ChangeKind, { items: readonly string[]; lists: readonly string[] }>
+	Record<
+		ChangeKind,
+		{ items: readonly CacheRouteName[]; lists: readonly CacheRouteName[] }
+	>
 > = {
 	ticket: {
 		items: ["getTicket", "listActivities", "readyTickets"],
@@ -84,6 +119,53 @@ const AFFECTS: Readonly<
 	view: { items: ["getView"], lists: ["listViews"] },
 };
 
+/** What each mutating route changes; an unlisted mutation invalidates everything. */
+const MUTATION_KIND: Readonly<Partial<Record<CacheRouteName, ChangeKind>>> = {
+	createProject: "project",
+	updateProject: "project",
+	renameProject: "project",
+	createRepo: "project",
+	deleteRepo: "project",
+	createTicket: "ticket",
+	updateTicket: "ticket",
+	moveTicket: "ticket",
+	rankTicket: "ticket",
+	setMeta: "ticket",
+	deleteMeta: "ticket",
+	addActivity: "ticket",
+	addBlock: "ticket",
+	removeBlock: "ticket",
+	addLink: "ticket",
+	removeLink: "ticket",
+	createFeature: "feature",
+	updateFeature: "feature",
+	rankFeature: "feature",
+	createRoadmap: "roadmap",
+	updateRoadmap: "roadmap",
+	rankRoadmap: "roadmap",
+	createView: "view",
+	updateView: "view",
+	deleteView: "view",
+	rankView: "view",
+};
+
+/** Invalidates what a successful mutation touched: its path params plus the returned item's ID. */
+export function invalidateForMutation(
+	queryClient: QueryClient,
+	name: CacheRouteName,
+	input: { params?: Record<string, string> },
+	data: unknown,
+): Promise<void> {
+	const kind = MUTATION_KIND[name];
+	if (!kind) return queryClient.invalidateQueries();
+	const ids = Object.values(input.params ?? {});
+	if (typeof data === "object" && data !== null) {
+		if ("id" in data && typeof data.id === "string") ids.push(data.id);
+		if ("key" in data && typeof data.key === "string") ids.push(data.key);
+	}
+	return invalidateForChange(queryClient, kind, ids);
+}
+
 /** Invalidates the queries a change event touches. */
 export function invalidateForChange(
 	queryClient: QueryClient,
@@ -94,8 +176,7 @@ export function invalidateForChange(
 	const idSet = new Set(ids);
 	return queryClient.invalidateQueries({
 		predicate: ({ queryKey }) => {
-			const [name, input] = queryKey;
-			if (typeof name !== "string") return false;
+			const [name, input] = queryKey as [CacheRouteName, unknown];
 			if (lists.includes(name)) return true;
 			if (!items.includes(name)) return false;
 			const params = (input as { params?: Record<string, string> } | undefined)

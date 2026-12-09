@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiKey } from "../api/queries.js";
+import { ApiClient } from "../api/client.js";
+import { ApiClientContext, apiKey } from "../api/queries.js";
 import {
 	EVENTS_URL,
+	type EventSourceFactory,
 	type EventSourceLike,
 	useLiveUpdates,
 } from "./useLiveUpdates.js";
@@ -48,12 +50,21 @@ const KEYS = {
 	project: apiKey("getProject", { params: { key: "ur" } }),
 } as const;
 
-function setup() {
+let healthStatus: number;
+let unauthenticated: ReturnType<typeof vi.fn<() => void>>;
+let fetchImpl: ReturnType<typeof vi.fn<typeof fetch>>;
+
+function setup(useFactory: () => EventSourceFactory = () => factory) {
 	const qc = new QueryClient();
 	for (const key of Object.values(KEYS)) qc.setQueryData(key, {});
+	const client = new ApiClient(unauthenticated, fetchImpl);
 	const wrapper = ({ children }: { children: ReactNode }) =>
-		createElement(QueryClientProvider, { client: qc }, children);
-	const hook = renderHook(() => useLiveUpdates(factory), { wrapper });
+		createElement(
+			QueryClientProvider,
+			{ client: qc },
+			createElement(ApiClientContext, { value: client }, children),
+		);
+	const hook = renderHook(() => useLiveUpdates(useFactory()), { wrapper });
 	const invalidated = () =>
 		Object.entries(KEYS)
 			.filter(([, key]) => qc.getQueryState(key)?.isInvalidated)
@@ -64,6 +75,16 @@ function setup() {
 
 beforeEach(() => {
 	sources = [];
+	healthStatus = 200;
+	unauthenticated = vi.fn<() => void>();
+	fetchImpl = vi.fn<typeof fetch>(async () =>
+		healthStatus === 200
+			? new Response('{"data":{"status":"ok"}}')
+			: new Response(
+					'{"error":{"code":"unauthenticated","message":"log in"}}',
+					{ status: healthStatus },
+				),
+	);
 	vi.useFakeTimers();
 });
 afterEach(() => {
@@ -100,15 +121,22 @@ describe("useLiveUpdates", () => {
 		expect(invalidated()).toEqual(Object.keys(KEYS).sort());
 	});
 
-	it("ignores malformed events", () => {
-		const { invalidated } = setup();
-		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-		act(() => sources[0]?.send({ kind: "nope" }));
-		expect(invalidated()).toEqual([]);
-		expect(error).toHaveBeenCalledOnce();
+	it("treats unknown kinds and unparsable data as invalidate-all, not errors", () => {
+		const error = vi.spyOn(console, "error");
+		const first = setup();
+		act(() => sources[0]?.send({ kind: "settings", ids: ["x"] }));
+		expect(first.invalidated()).toEqual(Object.keys(KEYS).sort());
+		const second = setup();
+		act(() =>
+			sources[1]?.onmessage?.(
+				new MessageEvent("message", { data: "not json" }),
+			),
+		);
+		expect(second.invalidated()).toEqual(Object.keys(KEYS).sort());
+		expect(error).not.toHaveBeenCalled();
 	});
 
-	it("reconnects with backoff and refetches everything after reconnecting", () => {
+	it("reconnects with backoff, checking auth first, and refetches everything after", async () => {
 		const { hook, invalidated } = setup();
 		act(() => {
 			sources[0]?.open();
@@ -116,19 +144,37 @@ describe("useLiveUpdates", () => {
 		});
 		expect(sources[0]?.closed).toBe(true);
 		expect(hook.result.current).toBe("reconnecting");
-		act(() => vi.advanceTimersByTime(999));
+		await act(() => vi.advanceTimersByTimeAsync(999));
 		expect(sources).toHaveLength(1);
-		act(() => vi.advanceTimersByTime(1));
+		await act(() => vi.advanceTimersByTimeAsync(1));
+		expect(fetchImpl).toHaveBeenCalledWith("/api/health", expect.anything());
 		expect(sources).toHaveLength(2);
 		act(() => sources[1]?.fail());
-		act(() => vi.advanceTimersByTime(1999));
+		await act(() => vi.advanceTimersByTimeAsync(1999));
 		expect(sources).toHaveLength(2);
-		act(() => vi.advanceTimersByTime(1));
+		await act(() => vi.advanceTimersByTimeAsync(1));
 		expect(sources).toHaveLength(3);
 		expect(invalidated()).toEqual([]);
 		act(() => sources[2]?.open());
 		expect(hook.result.current).toBe("open");
 		expect(invalidated()).toEqual(Object.keys(KEYS).sort());
+	});
+
+	it("stops reconnecting and goes to login help when the session is gone", async () => {
+		setup();
+		healthStatus = 401;
+		act(() => sources[0]?.fail());
+		await act(() => vi.advanceTimersByTimeAsync(60_000));
+		expect(unauthenticated).toHaveBeenCalledOnce();
+		expect(sources).toHaveLength(1);
+	});
+
+	it("keeps one stream when the factory changes identity across renders", () => {
+		const { hook } = setup(() => (url: string) => factory(url));
+		hook.rerender();
+		hook.rerender();
+		expect(sources).toHaveLength(1);
+		expect(sources[0]?.closed).toBe(false);
 	});
 
 	it("closes the stream on unmount", () => {

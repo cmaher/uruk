@@ -8,7 +8,20 @@ import {
 	loginHelpRedirect,
 } from "../app.js";
 import { ToastStore } from "../toast.js";
-import { ApiClient, ApiError, apiPath, formatError } from "./client.js";
+import {
+	ApiClient,
+	ApiError,
+	apiPath,
+	formatError,
+	isAbort,
+} from "./client.js";
+
+/** A fetch that only settles when its signal aborts. */
+const hang: typeof fetch = (_url, init) =>
+	new Promise((_, reject) => {
+		const signal = init?.signal;
+		signal?.addEventListener("abort", () => reject(signal.reason));
+	});
 
 function reply(status: number, body: unknown): typeof fetch {
 	return vi.fn(
@@ -100,6 +113,28 @@ describe("ApiClient", () => {
 		expect(router.state.location.pathname).toBe(LOGIN_HELP_PATH);
 	});
 
+	it("times out as unreachable", async () => {
+		const client = new ApiClient(() => {}, hang, 20);
+		await expect(client.call(routes.health)).rejects.toMatchObject({
+			code: "unreachable",
+			message: expect.stringContaining("timed out"),
+		});
+	});
+
+	it("rethrows a caller abort as-is, not as an ApiError", async () => {
+		const client = new ApiClient(() => {}, hang);
+		const controller = new AbortController();
+		const pending = client.call(
+			routes.health,
+			{},
+			{ signal: controller.signal },
+		);
+		controller.abort();
+		const err = await pending.catch((e: unknown) => e);
+		expect(err).not.toBeInstanceOf(ApiError);
+		expect(isAbort(err)).toBe(true);
+	});
+
 	it("keeps an existing /api prefix", () => {
 		expect(apiPath("/api/tickets")).toBe("/api/tickets");
 		expect(apiPath("/tickets")).toBe("/api/tickets");
@@ -129,6 +164,20 @@ describe("createQueryClient", () => {
 			"error[not_found]: no ticket ur-9",
 			"error[conflict]: rank clash",
 		]);
+	});
+
+	it("does not toast a caller abort", async () => {
+		const store = new ToastStore();
+		const qc = createQueryClient(store);
+		await qc
+			.getMutationCache()
+			.build(qc, {
+				mutationFn: () =>
+					Promise.reject(new DOMException("aborted", "AbortError")),
+			})
+			.execute(undefined)
+			.catch(() => {});
+		expect(store.snapshot()).toEqual([]);
 	});
 
 	it("does not toast a 401", async () => {

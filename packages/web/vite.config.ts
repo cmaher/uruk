@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { ClientRequest } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -46,12 +47,20 @@ function addBearer(proxyReq: ClientRequest): void {
 
 export default defineConfig(({ command }) => ({
 	plugins: [react(), tailwindcss()],
+	// Bundle contract from source, so dev and build don't need its dist.
+	resolve: {
+		alias: {
+			"@uruk/contract": fileURLToPath(
+				new URL("../contract/src/index.ts", import.meta.url),
+			),
+		},
+	},
 	build: { outDir: "dist", emptyOutDir: true },
 	server:
 		command === "serve"
 			? {
 					proxy: {
-						"/api": {
+						"^/api/": {
 							target: `http://127.0.0.1:${httpPort()}`,
 							configure: (proxy) => {
 								proxy.on("proxyReq", addBearer);

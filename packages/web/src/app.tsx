@@ -5,7 +5,7 @@ import {
 	QueryClientProvider,
 } from "@tanstack/react-query";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
-import { ApiClient, ApiError, formatError } from "./api/client.js";
+import { ApiClient, ApiError, formatError, isAbort } from "./api/client.js";
 import { ApiClientContext } from "./api/queries.js";
 import {
 	FeaturePage,
@@ -37,10 +37,14 @@ export const routeTree = [
 	},
 ];
 
-/** Every failed query or mutation is toasted; a 401 is not (the client already redirected). */
+/**
+ * Every failed query or mutation is toasted; a 401 is not (the client already
+ * redirected), nor is a caller's own abort.
+ */
 export function createQueryClient(store: ToastStore): QueryClient {
 	const onError = (err: unknown) => {
 		if (err instanceof ApiError && err.status === 401) return;
+		if (isAbort(err)) return;
 		store.error(formatError(err));
 	};
 	return new QueryClient({

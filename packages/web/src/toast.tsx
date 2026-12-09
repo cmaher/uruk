@@ -3,9 +3,12 @@ import { useSyncExternalStore } from "react";
 export interface Toast {
 	id: number;
 	text: string;
+	at: number;
 }
 
 const DISMISS_MS = 8_000;
+/** The same text again within this window is not shown twice. */
+const DEDUPE_MS = 5_000;
 
 /** Module-level store so the QueryClient's caches can toast outside React. */
 export class ToastStore {
@@ -21,8 +24,12 @@ export class ToastStore {
 	readonly snapshot = (): readonly Toast[] => this.toasts;
 
 	error(text: string): void {
+		const now = Date.now();
+		if (this.toasts.some((t) => t.text === text && now - t.at < DEDUPE_MS)) {
+			return;
+		}
 		const id = this.nextId++;
-		this.set([...this.toasts, { id, text }]);
+		this.set([...this.toasts, { id, text, at: now }]);
 		setTimeout(() => this.dismiss(id), DISMISS_MS);
 	}
 

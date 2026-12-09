@@ -41,24 +41,37 @@ export function apiPath(path: string): string {
 	return path.startsWith(`${API_PREFIX}/`) ? path : `${API_PREFIX}${path}`;
 }
 
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
+export interface CallOptions {
+	/** Caller cancellation (e.g. TanStack's query signal); aborting rejects with the abort reason, not an ApiError. */
+	signal?: AbortSignal;
+}
+
 /** Same-origin fetch client for the contract routes; the session cookie authenticates. */
 export class ApiClient {
 	constructor(
 		/** Called on any 401, before the error is thrown. */
 		private readonly onUnauthenticated: () => void,
 		private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
+		private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
 	) {}
 
 	async call<R extends Route>(
 		route: R,
 		input: CallInput<R> = {},
+		options: CallOptions = {},
 	): Promise<z.output<R["response"]>> {
 		const url =
 			apiPath(buildPath(route.path, input.params)) + queryString(input.query);
+		const timeout = AbortSignal.timeout(this.timeoutMs);
 		const init: RequestInit = {
 			method: route.method,
 			credentials: "same-origin",
 			headers: { accept: "application/json" },
+			signal: options.signal
+				? AbortSignal.any([options.signal, timeout])
+				: timeout,
 		};
 		if (input.body !== undefined) {
 			const contentType = route.contentType ?? "application/json";
@@ -69,9 +82,19 @@ export class ApiClient {
 					: JSON.stringify(input.body);
 		}
 		let res: Response;
+		let text: string;
 		try {
 			res = await this.fetchImpl(url, init);
+			text = await res.text();
 		} catch (err) {
+			if (options.signal?.aborted) throw err;
+			if (timeout.aborted) {
+				throw new ApiError(
+					"unreachable",
+					`uruk-server timed out after ${this.timeoutMs / 1000}s: ${route.method} ${url}`,
+					0,
+				);
+			}
 			throw new ApiError(
 				"unreachable",
 				`uruk-server not reachable: ${err instanceof Error ? err.message : String(err)}`,
@@ -79,7 +102,6 @@ export class ApiClient {
 			);
 		}
 		if (res.status === 401) this.onUnauthenticated();
-		const text = await res.text();
 		const json = parseJson(text);
 		if (!res.ok) {
 			const parsed = errorBody.safeParse(json);
@@ -102,6 +124,11 @@ export class ApiClient {
 		}
 		return json.data as z.output<R["response"]>;
 	}
+}
+
+/** A caller-initiated abort: not an error worth showing. */
+export function isAbort(err: unknown): boolean {
+	return err instanceof DOMException && err.name === "AbortError";
 }
 
 /** `?k=v&…` from the defined entries; lists are already comma-joined strings. */
