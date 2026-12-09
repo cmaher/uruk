@@ -3,6 +3,7 @@ import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import { now } from "./paths.js";
 import type { RankTarget } from "./rank.js";
+import type { SettingsManager } from "./settings.js";
 import { parseTicketQuery } from "./tickets/query.js";
 
 /** Columns a view may show, in the order clients list them. */
@@ -61,7 +62,7 @@ interface ViewRow {
 	updated_at: string;
 }
 
-/** Created by `seedDefaults` when there are no views. */
+/** Created once by `seedDefaults`, on the first start with no views. */
 export const DEFAULT_VIEWS: readonly CreateView[] = [
 	{ name: "Open", query: "status:open,in_progress" },
 	{ name: "Ready", query: "is:ready" },
@@ -78,7 +79,10 @@ const ID_SHAPED = /^V-\d+$/i;
 
 /** Saved views: named ticket queries with columns, ordered by rank. */
 export class ViewManager {
-	constructor(private readonly db: Db) {}
+	constructor(
+		private readonly db: Db,
+		private readonly settings: SettingsManager,
+	) {}
 
 	list(): View[] {
 		const rows = this.db
@@ -181,9 +185,15 @@ export class ViewManager {
 		return toView(this.rowById(item.id));
 	}
 
-	/** Creates `DEFAULT_VIEWS` when there are no views; returns what it created. */
+	/**
+	 * Runs once per DB (the `views_seeded` flag): creates `DEFAULT_VIEWS` when
+	 * there are no views, so deleting every view later sticks. A DB that
+	 * already has views just gets the flag. Returns what it created.
+	 */
 	seedDefaults(): View[] {
 		return this.db.transaction(() => {
+			if (this.settings.internal("views_seeded") !== null) return [];
+			this.settings.setInternal("views_seeded", "1");
 			const { n } = this.db.prepare("SELECT count(*) AS n FROM view").get() as {
 				n: number;
 			};

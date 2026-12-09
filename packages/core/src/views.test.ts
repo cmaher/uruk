@@ -171,6 +171,16 @@ describe("ViewManager", () => {
 		);
 	});
 
+	test("a DB that already has views is only flagged, never seeded", () => {
+		const { views, settings } = testManagers();
+		views.create({ name: "Mine", query: "" });
+		expect(views.seedDefaults()).toEqual([]);
+		expect(settings.internal("views_seeded")).toBe("1");
+		views.delete("Mine");
+		expect(views.seedDefaults()).toEqual([]);
+		expect(settings.get()).toEqual({ theme: null });
+	});
+
 	test("seedDefaults creates the defaults only when empty", () => {
 		const { views, tickets } = testManagers();
 		const seeded = views.seedDefaults();
@@ -183,6 +193,10 @@ describe("ViewManager", () => {
 		views.delete("Ready");
 		expect(views.seedDefaults()).toEqual([]);
 		expect(views.list()).toHaveLength(2);
+		// Deleting every view sticks: seeding happens once per DB.
+		for (const v of views.list()) views.delete(v.id);
+		expect(views.seedDefaults()).toEqual([]);
+		expect(views.list()).toEqual([]);
 		// Every seeded query runs.
 		for (const v of seeded) {
 			expect(tickets.query(parseTicketQuery(v.query)).total).toBe(0);

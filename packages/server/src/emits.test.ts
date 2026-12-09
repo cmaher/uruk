@@ -94,6 +94,24 @@ test("a move lists old IDs, new IDs and the new chain", async () => {
 	]);
 });
 
+test("a move without children lists children left behind and edge partners", async () => {
+	await t.ok(routes.addLink, { ref: "gs-2", otherRef: "gs-4" });
+	await t.ok(routes.addBlock, { ref: "gs-1", blockerRef: "gs-2" });
+	expect(
+		await during(() =>
+			t.ok(
+				routes.moveTicket,
+				{ ref: "gs-2" },
+				{ body: { project: "ur", children: false } },
+			),
+		),
+	).toEqual([
+		// Old chain and ID, new ID and chain, then the child gs-3 (still in gs,
+		// now under ur-1) and the link and block partners gs-4 and gs-1.
+		{ kind: "ticket", ids: ["gs-2", "gs-1", "ur-1", "gs-3", "gs-4"] },
+	]);
+});
+
 test("a failed mutation publishes nothing", async () => {
 	expect(
 		await during(async () => {

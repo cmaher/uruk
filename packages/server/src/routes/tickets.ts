@@ -29,15 +29,20 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 			m.tickets.move(params.ref, body.project, { children: body.children }),
 		({ params }) => {
 			const before = lineages(m, [params.ref]);
-			return ({ moved }) =>
-				event("ticket", [
+			return ({ moved }) => {
+				const to = moved.map((t) => t.to);
+				return event("ticket", [
 					...before,
 					...moved.map((t) => t.from),
-					...lineages(
-						m,
-						moved.map((t) => t.to),
-					),
+					...lineages(m, to),
+					// They show the moved tickets' IDs: children left behind
+					// (children:false) and both ends of every block or link.
+					...to.flatMap((id) => [
+						...m.tickets.list({ parent: id, all: true }).map((c) => c.id),
+						...m.tickets.get(id).edges.map((e) => e.other),
+					]),
 				]);
+			};
 		},
 	);
 	mount(

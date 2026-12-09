@@ -43,6 +43,7 @@ export function createManagers(db: Db): Managers {
 	const tickets = new TicketManager(db, projects, repos);
 	const roadmaps = new RoadmapManager(db);
 	const brainLinks = new BrainLinkManager(db, brains);
+	const settings = new SettingsManager(db);
 	return {
 		brains,
 		brainIndex: new BrainIndexManager(db, brains, projects),
@@ -58,7 +59,7 @@ export function createManagers(db: Db): Managers {
 		features: new FeatureManager(db, roadmaps),
 		roadmaps,
 		importer: new ImportManager(db, projects, tickets),
-		views: new ViewManager(db),
-		settings: new SettingsManager(db),
+		views: new ViewManager(db, settings),
+		settings,
 	};
 }

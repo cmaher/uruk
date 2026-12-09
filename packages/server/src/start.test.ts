@@ -179,5 +179,18 @@ test("first start seeds the default views, a restart keeps edits", async () => {
 	const db = (await import("@uruk/core")).openDatabase(config.dbPath);
 	db.prepare("DELETE FROM view WHERE name = 'Ready'").run();
 	db.close();
-	expect(await names(await start())).toEqual(["Open", "Recently closed"]);
+	const second = await start();
+	expect(await names(second)).toEqual(["Open", "Recently closed"]);
+	// Deleting every view sticks across restarts, and the internal seed flag
+	// never shows up in the settings API.
+	await second.close();
+	started.splice(started.indexOf(second), 1);
+	const db2 = (await import("@uruk/core")).openDatabase(config.dbPath);
+	db2.prepare("DELETE FROM view").run();
+	db2.close();
+	const third = await start();
+	expect(await names(third)).toEqual([]);
+	expect(await get(third.socketPath, "/api/settings")).toEqual({
+		data: { theme: null },
+	});
 });

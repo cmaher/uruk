@@ -98,10 +98,10 @@ export const updateTicketRequest = z.strictObject({
 });
 export type UpdateTicketRequest = z.infer<typeof updateTicketRequest>;
 
-/** Query objects are strict: an unknown parameter is an error. */
-/** Largest `limit` accepted by `GET /api/tickets`. */
+/** Largest `limit` accepted by `GET /api/tickets/query`. */
 export const MAX_TICKET_PAGE = 500;
 
+/** Query objects are strict: an unknown parameter is an error. */
 export const listTicketsQuery = z.strictObject({
 	/** Comma-separated project keys. */
 	project: queryList.optional(),
