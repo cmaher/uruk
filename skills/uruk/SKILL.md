@@ -1,6 +1,6 @@
 ---
 name: uruk
-description: Use when creating, listing, updating, closing, or searching tickets/tasks/bugs/TODOs, managing dependencies, planning features/roadmaps, tracking work items, or running/troubleshooting the uruk server — uses uruk
+description: Use when creating, listing, updating, closing, or searching tickets/tasks/bugs/TODOs, managing dependencies, planning features/roadmaps, tracking work items, registering projects, managing or syncing brains, searching brain notes, or running/troubleshooting the uruk server — uses uruk
 ---
 
 # uruk: Tickets, Features, Roadmaps
@@ -72,6 +72,30 @@ Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features 
 | `uruk feature update F-3 --status in_progress` / `--roadmap R-2` / `--no-roadmap` | Edit a feature |
 | `uruk roadmap create "title" [--parent R-1]` / `list` / `show R-1` | Roadmaps |
 | `uruk feature rank F-3 --before F-2` | Order features within a roadmap (`roadmap rank` likewise) |
+
+## Projects
+
+| Command | Purpose |
+|---|---|
+| `uruk project init <key> [--root <dir>] [--brain <name>] [--github] [--name <n>]` | One idempotent setup: git init, private GitHub repo (`--github`), registration, brain section. Root defaults to cwd; prefer the `project:new` skill |
+| `uruk project show [key] --output json` | Project (default: cwd's) incl. `brain`, `brain_section` (default `projects/<key>`) and absolute `brain_dir` |
+| `uruk project update <key> --brain <name> [--section <rel>]` / `--no-brain` | Set or clear the project's brain section |
+
+## Brain
+
+Brains are git repos of markdown (`main`; `ydn` for projects under `~/ydn`): top `CLAUDE.md`, one `DREAM.md`, `shared/`, and a `projects/<key>/` section per project. uruk registers them, maps projects to sections, and indexes them for search; content stays in git. Reading and writing knowledge is the `brain` skill; consolidation is `brain:dream` (it drives `uruk dream <sub> --brain <name>`; `uruk dream --help` lists subcommands).
+
+| Command | Purpose |
+|---|---|
+| `uruk brain list` / `show <name>` | Registered brains: path, remote, `default_for` |
+| `uruk brain search "<words>" [--brain <name>] [--project <key> \| --shared] [--limit <n>]` | Full-text search, best first (all words match; `word*` prefix) |
+| `uruk brain add <name> --path <dir> [--remote <url>] [--default-for <dir>]` | Register an existing checkout (creates nothing); `update` / `remove` (never deletes files) |
+| `uruk brain clone <name> --remote <url> --path <dir> [--sections shared,projects/<key>]` | Clone (sparse with `--sections`) and register |
+| `uruk brain sections <name> [add\|remove <section>...]` | Show or change the sparse-checkout sections |
+| `uruk brain sync [<name> \| --all]` | Pull --rebase, push, reindex; stops on a conflict (resolve by hand) |
+| `uruk brain reindex [name]` | Rescan markdown into the search index |
+| `uruk brain import-ur [--dry-run] [--map <key>=<brain>...]` | Import old ur brains into `projects/<key>` sections (sources only read) |
+| `uruk dream path --brain <name>` / `--project <key>` | Brain root / a project's `brain_dir` |
 
 ## Server
 
