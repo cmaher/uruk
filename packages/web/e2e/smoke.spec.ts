@@ -35,7 +35,7 @@ async function expectLive(page: Page): Promise<void> {
 	);
 }
 
-test("smoke: login, create, query, save view, edit, rank, live update", async ({
+test("smoke: open, create, query, save view, edit, rank, live update", async ({
 	page,
 }) => {
 	const { cli, origin } = server();
@@ -68,9 +68,8 @@ test("smoke: login, create, query, save view, edit, rank, live update", async ({
 		])
 	).id;
 
-	// Log in with the link `uruk web` prints; the app lands on the first view.
-	const link = (await cliJson<{ local: string }>(["web"])).local;
-	await page.goto(link);
+	// Open the server's own address (no login); the app lands on the first view.
+	await page.goto(`${origin}/`);
 	await expect(page).toHaveURL(/\/v\/V-\d+$/);
 	await expect(page.getByRole("tab", { name: /Open/ })).toBeVisible();
 	await expectLive(page);

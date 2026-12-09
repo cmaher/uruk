@@ -1,13 +1,7 @@
 // @vitest-environment happy-dom
 import { routes } from "@uruk/contract";
-import { createMemoryRouter } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-	createQueryClient,
-	LOGIN_HELP_PATH,
-	loginHelpRedirect,
-} from "../app.js";
-import { TOKEN_KEY } from "../auth.js";
+import { describe, expect, it, vi } from "vitest";
+import { createQueryClient } from "../app.js";
 import { ToastStore } from "../toast.js";
 import { ApiClient, ApiError, formatError, isAbort } from "./client.js";
 
@@ -27,33 +21,27 @@ function reply(status: number, body: unknown): typeof fetch {
 	);
 }
 
-const unauthenticated = {
-	error: { code: "unauthenticated", message: "open the link from uruk web" },
-};
-
-afterEach(() => localStorage.clear());
-
 describe("ApiClient", () => {
-	it("sends the stored token as a bearer header, and none without one", async () => {
-		const fetchImpl = reply(200, { data: { status: "ok" } });
-		const client = new ApiClient(() => {}, fetchImpl);
+	it("sends no credentials; writes always declare JSON, body or not", async () => {
+		const fetchImpl = reply(200, { data: { id: "V-1" } });
+		const client = new ApiClient(fetchImpl);
 		await client.call(routes.health);
-		localStorage.setItem(TOKEN_KEY, "tok-1");
-		await client.call(routes.health);
-		const auth = (n: number) =>
-			new Headers(vi.mocked(fetchImpl).mock.calls[n]?.[1]?.headers).get(
-				"authorization",
-			);
-		expect(auth(0)).toBeNull();
-		expect(auth(1)).toBe("Bearer tok-1");
-		expect(
-			vi.mocked(fetchImpl).mock.calls[1]?.[1]?.credentials,
-		).toBeUndefined();
+		await client.call(routes.deleteView, { params: { ref: "V-1" } });
+		const init = (n: number) => vi.mocked(fetchImpl).mock.calls[n]?.[1];
+		const header = (n: number, name: string) =>
+			new Headers(init(n)?.headers).get(name);
+		expect(header(0, "authorization")).toBeNull();
+		expect(header(1, "authorization")).toBeNull();
+		expect(init(0)?.credentials).toBeUndefined();
+		expect(header(0, "content-type")).toBeNull();
+		expect(init(1)?.method).toBe("DELETE");
+		expect(init(1)?.body).toBeUndefined();
+		expect(header(1, "content-type")).toBe("application/json");
 	});
 
 	it("sends same-origin requests under /api with params, query and JSON body", async () => {
 		const fetchImpl = reply(200, { data: { id: "ur-1" } });
-		const client = new ApiClient(() => {}, fetchImpl);
+		const client = new ApiClient(fetchImpl);
 		await client.call(routes.updateTicket, {
 			params: { ref: "ur-1" },
 			body: { title: "x" },
@@ -75,10 +63,7 @@ describe("ApiClient", () => {
 	});
 
 	it("returns the envelope data", async () => {
-		const client = new ApiClient(
-			() => {},
-			reply(200, { data: [{ key: "ur" }] }),
-		);
+		const client = new ApiClient(reply(200, { data: [{ key: "ur" }] }));
 		await expect(client.call(routes.listProjects)).resolves.toEqual([
 			{ key: "ur" },
 		]);
@@ -86,7 +71,6 @@ describe("ApiClient", () => {
 
 	it("throws ApiError with the envelope code and message", async () => {
 		const client = new ApiClient(
-			() => {},
 			reply(404, { error: { code: "not_found", message: "no ticket ur-9" } }),
 		);
 		const err = await client
@@ -97,51 +81,21 @@ describe("ApiClient", () => {
 	});
 
 	it("reports non-envelope failures and network errors", async () => {
-		const bad = new ApiClient(() => {}, reply(502, "Bad Gateway"));
+		const bad = new ApiClient(reply(502, "Bad Gateway"));
 		await expect(bad.call(routes.health)).rejects.toMatchObject({
 			code: "malformed",
 			message: "HTTP 502: Bad Gateway",
 		});
-		const down = new ApiClient(
-			() => {},
-			() => Promise.reject(new TypeError("Failed to fetch")),
+		const down = new ApiClient(() =>
+			Promise.reject(new TypeError("Failed to fetch")),
 		);
 		await expect(down.call(routes.health)).rejects.toMatchObject({
 			code: "unreachable",
 		});
 	});
 
-	it("clears the stored token and navigates to login help on 401", async () => {
-		localStorage.setItem(TOKEN_KEY, "stale");
-		const router = createMemoryRouter([{ path: "*", element: null }], {
-			initialEntries: ["/projects"],
-		});
-		const client = new ApiClient(
-			loginHelpRedirect(router),
-			reply(401, unauthenticated),
-		);
-		await expect(client.call(routes.listProjects)).rejects.toMatchObject({
-			code: "unauthenticated",
-			status: 401,
-		});
-		expect(router.state.location.pathname).toBe(LOGIN_HELP_PATH);
-		expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
-	});
-
-	it("keeps the token on other errors", async () => {
-		localStorage.setItem(TOKEN_KEY, "tok-1");
-		const client = new ApiClient(
-			() => {},
-			reply(403, { error: { code: "forbidden", message: "no" } }),
-		);
-		await expect(client.call(routes.health)).rejects.toMatchObject({
-			status: 403,
-		});
-		expect(localStorage.getItem(TOKEN_KEY)).toBe("tok-1");
-	});
-
 	it("times out as unreachable", async () => {
-		const client = new ApiClient(() => {}, hang, 20);
+		const client = new ApiClient(hang, 20);
 		await expect(client.call(routes.health)).rejects.toMatchObject({
 			code: "unreachable",
 			message: expect.stringContaining("timed out"),
@@ -149,7 +103,7 @@ describe("ApiClient", () => {
 	});
 
 	it("rethrows a caller abort as-is, not as an ApiError", async () => {
-		const client = new ApiClient(() => {}, hang);
+		const client = new ApiClient(hang);
 		const controller = new AbortController();
 		const pending = client.call(
 			routes.health,
@@ -160,53 +114,6 @@ describe("ApiClient", () => {
 		const err = await pending.catch((e: unknown) => e);
 		expect(err).not.toBeInstanceOf(ApiError);
 		expect(isAbort(err)).toBe(true);
-	});
-});
-
-describe("ApiClient 401 handling", () => {
-	it("leaves a newer token alone when a request with an older one gets 401", async () => {
-		localStorage.setItem(TOKEN_KEY, "old");
-		const onUnauthenticated = vi.fn();
-		const client = new ApiClient(onUnauthenticated, async () => {
-			localStorage.setItem(TOKEN_KEY, "new"); // a login finished meanwhile
-			return new Response(JSON.stringify(unauthenticated), { status: 401 });
-		});
-		await expect(client.call(routes.health)).rejects.toMatchObject({
-			status: 401,
-		});
-		expect(localStorage.getItem(TOKEN_KEY)).toBe("new");
-		expect(onUnauthenticated).not.toHaveBeenCalled();
-	});
-
-	it("does not clear or redirect when a probed token is refused", async () => {
-		localStorage.setItem(TOKEN_KEY, "stored");
-		const onUnauthenticated = vi.fn();
-		const fetchImpl = reply(401, unauthenticated);
-		const client = new ApiClient(onUnauthenticated, fetchImpl);
-		await expect(
-			client.call(routes.health, {}, { token: "probe" }),
-		).rejects.toMatchObject({ status: 401 });
-		expect(
-			new Headers(vi.mocked(fetchImpl).mock.calls[0]?.[1]?.headers).get(
-				"authorization",
-			),
-		).toBe("Bearer probe");
-		expect(localStorage.getItem(TOKEN_KEY)).toBe("stored");
-		expect(onUnauthenticated).not.toHaveBeenCalled();
-	});
-
-	it("replaces the history entry when sending the user to login help", async () => {
-		const router = createMemoryRouter([{ path: "*", element: null }], {
-			initialEntries: ["/", "/projects"],
-			initialIndex: 1,
-		});
-		const client = new ApiClient(
-			loginHelpRedirect(router),
-			reply(401, unauthenticated),
-		);
-		await client.call(routes.listProjects).catch(() => {});
-		expect(router.state.location.pathname).toBe(LOGIN_HELP_PATH);
-		expect(router.state.historyAction).toBe("REPLACE");
 	});
 });
 
@@ -245,19 +152,6 @@ describe("createQueryClient", () => {
 					Promise.reject(new DOMException("aborted", "AbortError")),
 			})
 			.execute(undefined)
-			.catch(() => {});
-		expect(store.snapshot()).toEqual([]);
-	});
-
-	it("does not toast a 401", async () => {
-		const store = new ToastStore();
-		const qc = createQueryClient(store);
-		await qc
-			.fetchQuery({
-				queryKey: ["listProjects"],
-				queryFn: () =>
-					Promise.reject(new ApiError("unauthenticated", "x", 401)),
-			})
 			.catch(() => {});
 		expect(store.snapshot()).toEqual([]);
 	});

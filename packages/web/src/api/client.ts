@@ -1,6 +1,5 @@
 import { type CallInput, type Route, routeUrl } from "@uruk/contract";
 import { z } from "zod";
-import { browserTokens, type TokenStore } from "../auth.js";
 
 /** An error the API answered with (or `unreachable`/`malformed` when it didn't), shown as `error[code]: message`. */
 export class ApiError extends Error {
@@ -14,10 +13,7 @@ export class ApiError extends Error {
 	}
 }
 
-/**
- * Loose on purpose: the SPA must render codes this build doesn't know yet
- * (e.g. `unauthenticated`, `forbidden`) rather than fail to parse them.
- */
+/** Loose on purpose: the SPA must render codes this build doesn't know yet. */
 const errorBody = z.object({
 	error: z.object({ code: z.string(), message: z.string() }),
 });
@@ -27,58 +23,17 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 export interface CallOptions {
 	/** Caller cancellation (e.g. TanStack's query signal); aborting rejects with the abort reason, not an ApiError. */
 	signal?: AbortSignal;
-	/**
-	 * Use this token instead of the stored one (the login page probing a new
-	 * token); a 401 then neither clears the stored token nor redirects.
-	 */
-	token?: string;
 }
 
 /**
- * Same-origin fetch client for the contract routes. Every request carries
- * `Authorization: Bearer <stored token>`; the browser sends no cookies.
+ * Same-origin fetch client for the contract routes. uruk has no
+ * authentication: exposure is controlled by where the server binds.
  */
 export class ApiClient {
 	constructor(
-		/** Called on any 401 (after the stored token is cleared), before the error is thrown. */
-		private readonly onUnauthenticated: () => void,
 		private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
 		private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
-		private readonly tokens: TokenStore = browserTokens,
 	) {}
-
-	private headers(
-		accept: string,
-		token: string | null,
-	): Record<string, string> {
-		return token ? { accept, authorization: `Bearer ${token}` } : { accept };
-	}
-
-	/**
-	 * The error for a non-2xx reply. A 401 for the stored token drops it and
-	 * leaves for login help; one for a token that has since been replaced
-	 * (a stale request) or for a probed token changes nothing.
-	 */
-	private failure(
-		status: number,
-		text: string,
-		sent: { token: string | null; stored: boolean },
-	): ApiError {
-		if (status === 401 && sent.stored && this.tokens.get() === sent.token) {
-			this.tokens.clear();
-			this.onUnauthenticated();
-		}
-		const parsed = errorBody.safeParse(parseJson(text));
-		if (parsed.success) {
-			const { code, message } = parsed.data.error;
-			return new ApiError(code, message, status);
-		}
-		return new ApiError(
-			status === 401 ? "unauthenticated" : "malformed",
-			`HTTP ${status}: ${text.trim().slice(0, 200)}`,
-			status,
-		);
-	}
 
 	/**
 	 * Opens a long-lived `text/event-stream` (EventSource can't send headers).
@@ -88,14 +43,11 @@ export class ApiClient {
 		path: string,
 		signal: AbortSignal,
 	): Promise<ReadableStream<Uint8Array>> {
-		const token = this.tokens.get();
 		const res = await this.fetchImpl(path, {
-			headers: this.headers("text/event-stream", token),
+			headers: { accept: "text/event-stream" },
 			signal,
 		});
-		if (!res.ok) {
-			throw this.failure(res.status, await res.text(), { token, stored: true });
-		}
+		if (!res.ok) throw failure(res.status, await res.text());
 		if (!res.body)
 			throw new ApiError("malformed", "event stream has no body", res.status);
 		return res.body;
@@ -108,20 +60,20 @@ export class ApiClient {
 	): Promise<z.output<R["response"]>> {
 		const url = routeUrl(route, input);
 		const timeout = AbortSignal.timeout(this.timeoutMs);
-		const sent =
-			options.token === undefined
-				? { token: this.tokens.get(), stored: true }
-				: { token: options.token, stored: false };
+		const contentType = route.contentType ?? "application/json";
 		const init: RequestInit = {
 			method: route.method,
-			headers: this.headers("application/json", sent.token),
+			// Every write declares its type, body or not: the server refuses
+			// a non-JSON write over TCP (cross-site "simple" requests).
+			headers:
+				route.method === "GET"
+					? { accept: "application/json" }
+					: { accept: "application/json", "content-type": contentType },
 			signal: options.signal
 				? AbortSignal.any([options.signal, timeout])
 				: timeout,
 		};
 		if (input.body !== undefined) {
-			const contentType = route.contentType ?? "application/json";
-			init.headers = { ...init.headers, "content-type": contentType };
 			init.body =
 				contentType === "text/plain"
 					? String(input.body)
@@ -147,7 +99,7 @@ export class ApiClient {
 				0,
 			);
 		}
-		if (!res.ok) throw this.failure(res.status, text, sent);
+		if (!res.ok) throw failure(res.status, text);
 		const json = parseJson(text);
 		if (typeof json !== "object" || json === null || !("data" in json)) {
 			throw new ApiError(
@@ -163,6 +115,20 @@ export class ApiClient {
 /** A caller-initiated abort: not an error worth showing. */
 export function isAbort(err: unknown): boolean {
 	return err instanceof DOMException && err.name === "AbortError";
+}
+
+/** The error for a non-2xx reply. */
+function failure(status: number, text: string): ApiError {
+	const parsed = errorBody.safeParse(parseJson(text));
+	if (parsed.success) {
+		const { code, message } = parsed.data.error;
+		return new ApiError(code, message, status);
+	}
+	return new ApiError(
+		"malformed",
+		`HTTP ${status}: ${text.trim().slice(0, 200)}`,
+		status,
+	);
 }
 
 function parseJson(text: string): unknown {

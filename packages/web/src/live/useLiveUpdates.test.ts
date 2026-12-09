@@ -3,7 +3,6 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, ApiError } from "../api/client.js";
 import { apiKey } from "../api/queries.js";
-import { TOKEN_KEY } from "../auth.js";
 import { providers, seededKeys } from "../test/harness.js";
 import {
 	EVENTS_URL,
@@ -65,8 +64,6 @@ const KEYS = {
 } as const;
 const ALL = Object.keys(KEYS).sort();
 
-let healthStatus: number;
-let unauthenticated: ReturnType<typeof vi.fn<() => void>>;
 let fetchImpl: ReturnType<typeof vi.fn<typeof fetch>>;
 
 /** Lets pending stream reads and promises settle. */
@@ -77,7 +74,7 @@ function setup(
 	useFactory: () => EventStreamFactory | undefined = () => factory,
 ) {
 	const { qc, invalidated } = seededKeys(KEYS);
-	const wrapper = providers(qc, new ApiClient(unauthenticated, fetchImpl));
+	const wrapper = providers(qc, new ApiClient(fetchImpl));
 	const hook = renderHook(() => useLiveUpdates(useFactory()), { wrapper });
 	return { qc, hook, invalidated };
 }
@@ -85,21 +82,13 @@ function setup(
 beforeEach(() => {
 	streams = [];
 	streamError = undefined;
-	healthStatus = 200;
-	unauthenticated = vi.fn<() => void>();
-	fetchImpl = vi.fn<typeof fetch>(async () =>
-		healthStatus === 200
-			? new Response('{"data":{"status":"ok"}}')
-			: new Response(
-					'{"error":{"code":"unauthenticated","message":"log in"}}',
-					{ status: healthStatus },
-				),
+	fetchImpl = vi.fn<typeof fetch>(
+		async () => new Response('{"data":{"status":"ok"}}'),
 	);
 	vi.useFakeTimers();
 });
 afterEach(() => {
 	vi.useRealTimers();
-	localStorage.clear();
 });
 
 describe("useLiveUpdates", () => {
@@ -111,8 +100,7 @@ describe("useLiveUpdates", () => {
 		expect(hook.result.current).toBe("open");
 	});
 
-	it("by default fetches the stream with the stored bearer token", async () => {
-		localStorage.setItem(TOKEN_KEY, "tok-1");
+	it("by default fetches the stream with no credentials", async () => {
 		const s = new FakeStream(EVENTS_URL, new AbortController().signal);
 		fetchImpl.mockResolvedValueOnce(new Response(s.stream));
 		const { hook } = setup(() => undefined);
@@ -120,9 +108,8 @@ describe("useLiveUpdates", () => {
 		expect(hook.result.current).toBe("open");
 		const [url, init] = fetchImpl.mock.calls[0] ?? [];
 		expect(url).toBe("/api/events");
-		expect(new Headers(init?.headers).get("authorization")).toBe(
-			"Bearer tok-1",
-		);
+		expect(new Headers(init?.headers).get("authorization")).toBeNull();
+		expect(init?.credentials).toBeUndefined();
 		expect(new Headers(init?.headers).get("accept")).toBe("text/event-stream");
 	});
 
@@ -183,7 +170,7 @@ describe("useLiveUpdates", () => {
 		}
 	});
 
-	it("reconnects with backoff, probing health first, and refetches everything after", async () => {
+	it("reconnects with backoff and refetches everything after", async () => {
 		const { hook, invalidated } = setup();
 		await flush();
 		streams[0]?.fail();
@@ -192,7 +179,6 @@ describe("useLiveUpdates", () => {
 		await advance(999);
 		expect(streams).toHaveLength(1);
 		await advance(1);
-		expect(fetchImpl).toHaveBeenCalledWith("/api/health", expect.anything());
 		expect(streams).toHaveLength(2);
 		expect(hook.result.current).toBe("open");
 		expect(invalidated()).toEqual(ALL);
@@ -215,25 +201,6 @@ describe("useLiveUpdates", () => {
 		expect(streams).toHaveLength(2);
 		await advance(1);
 		expect(streams).toHaveLength(3);
-	});
-
-	it("stops when the health probe says the session is gone", async () => {
-		setup();
-		await flush();
-		healthStatus = 401;
-		streams[0]?.fail();
-		await flush();
-		await advance(60_000);
-		expect(unauthenticated).toHaveBeenCalledOnce();
-		expect(streams).toHaveLength(1);
-	});
-
-	it("stops when the stream itself is refused with 401", async () => {
-		streamError = new ApiError("unauthenticated", "log in", 401);
-		const { hook } = setup();
-		await advance(60_000);
-		expect(fetchImpl).not.toHaveBeenCalled();
-		expect(hook.result.current).toBe("connecting");
 	});
 
 	it("keeps one stream when the factory changes identity across renders", async () => {

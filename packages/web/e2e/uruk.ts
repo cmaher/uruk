@@ -3,7 +3,6 @@ import {
 	chmodSync,
 	existsSync,
 	mkdtempSync,
-	readFileSync,
 	realpathSync,
 	rmSync,
 	writeFileSync,
@@ -75,7 +74,7 @@ export async function startUruk(): Promise<Uruk> {
 	};
 	const origin = `http://127.0.0.1:${port}`;
 	try {
-		await waitForServer(origin, join(home, "token"), server, () => log);
+		await waitForServer(origin, server, () => log);
 	} catch (err) {
 		await stop();
 		throw err;
@@ -83,10 +82,9 @@ export async function startUruk(): Promise<Uruk> {
 	return { origin, cli, stop };
 }
 
-/** Polls `/api/health` with the token until it answers 200 (bounded). */
+/** Polls `/api/health` until it answers 200 (bounded). */
 async function waitForServer(
 	origin: string,
-	tokenPath: string,
 	server: ChildProcess,
 	log: () => string,
 ): Promise<void> {
@@ -95,16 +93,11 @@ async function waitForServer(
 		if (server.exitCode !== null) {
 			throw new Error(`uruk-server exited (${server.exitCode}):\n${log()}`);
 		}
-		if (existsSync(tokenPath)) {
-			const token = readFileSync(tokenPath, "utf8").trim();
-			const ok = await fetch(`${origin}/api/health`, {
-				headers: { authorization: `Bearer ${token}` },
-			}).then(
-				(res) => res.ok,
-				() => false,
-			);
-			if (ok) return;
-		}
+		const ok = await fetch(`${origin}/api/health`).then(
+			(res) => res.ok,
+			() => false,
+		);
+		if (ok) return;
 		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
 	throw new Error(
@@ -143,7 +136,6 @@ function freePort(): Promise<number> {
 function cleanEnv(extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 	const {
 		URUK_URL: _url,
-		URUK_TOKEN: _token,
 		OUTPUT_FORMAT: _format,
 		URUK_TIMEOUT_MS: _timeout,
 		...rest

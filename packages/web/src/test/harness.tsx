@@ -104,7 +104,7 @@ export function renderAt(
 	const store = new ToastStore();
 	const queryClient = createQueryClient(store);
 	queryClient.setDefaultOptions({ queries: { retry: false } });
-	const client = new ApiClient(() => {}, fetchImpl);
+	const client = new ApiClient(fetchImpl);
 	const router = createMemoryRouter(routes, { initialEntries: [path] });
 	render(
 		<QueryClientProvider client={queryClient}>

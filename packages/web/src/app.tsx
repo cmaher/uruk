@@ -7,8 +7,6 @@ import {
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { ApiClient, ApiError, formatError, isAbort } from "./api/client.js";
 import { ApiClientContext } from "./api/queries.js";
-import { LOGIN_HELP_PATH, LoginPage } from "./pages/LoginPage.js";
-import { LoginHelpPage } from "./pages/Pages.js";
 import { FeaturePage } from "./planning/FeaturePage.js";
 import { RoadmapsPage } from "./planning/RoadmapsPage.js";
 import { ProjectsPage } from "./projects/ProjectsPage.js";
@@ -17,11 +15,7 @@ import { TicketPage } from "./ticket/TicketPage.js";
 import { ToastContext, Toaster, type ToastStore } from "./toast.js";
 import { HomeRedirect, ViewPage } from "./views/ViewPage.js";
 
-export { LOGIN_HELP_PATH };
-
 export const routeTree = [
-	{ path: LOGIN_HELP_PATH, element: <LoginHelpPage /> },
-	{ path: "/login", element: <LoginPage /> },
 	{
 		element: <Layout />,
 		children: [
@@ -36,13 +30,9 @@ export const routeTree = [
 	},
 ];
 
-/**
- * Every failed query or mutation is toasted; a 401 is not (the client already
- * redirected), nor is a caller's own abort.
- */
+/** Every failed query or mutation is toasted, except a caller's own abort. */
 export function createQueryClient(store: ToastStore): QueryClient {
 	const onError = (err: unknown) => {
-		if (err instanceof ApiError && err.status === 401) return;
 		if (isAbort(err)) return;
 		store.error(formatError(err));
 	};
@@ -57,25 +47,10 @@ export function createQueryClient(store: ToastStore): QueryClient {
 	});
 }
 
-/** Minimal router surface the 401 handler needs (browser or memory router). */
-interface Navigator {
-	state: { location: { pathname: string } };
-	navigate(to: string, options?: { replace?: boolean }): Promise<void>;
-}
-
-/** Sends the user to the login-help page on a 401 (once, not from that page itself). */
-export function loginHelpRedirect(router: Navigator): () => void {
-	return () => {
-		if (router.state.location.pathname !== LOGIN_HELP_PATH) {
-			void router.navigate(LOGIN_HELP_PATH, { replace: true });
-		}
-	};
-}
-
 /** Builds the app's singletons once, outside React rendering. */
 export function createApp(store: ToastStore) {
 	const router = createBrowserRouter(routeTree);
-	const client = new ApiClient(loginHelpRedirect(router));
+	const client = new ApiClient();
 	const queryClient = createQueryClient(store);
 	return { router, client, queryClient, store };
 }

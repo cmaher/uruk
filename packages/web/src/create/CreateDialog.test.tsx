@@ -46,7 +46,9 @@ describe("CreateDialog", () => {
 			name: "project",
 		}) as HTMLSelectElement;
 		await waitFor(() => expect(project.value).toBe("gs"));
-		fireEvent.change(await screen.findByRole("combobox", { name: "repo" }), {
+		// The repo options load after the project: wait for the one to pick.
+		await screen.findByRole("option", { name: "api" });
+		fireEvent.change(screen.getByRole("combobox", { name: "repo" }), {
 			target: { value: "api" },
 		});
 		fireEvent.change(field("title"), { target: { value: "Fix it" } });

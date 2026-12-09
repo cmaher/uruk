@@ -1,16 +1,12 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { changeEventSchema, routes } from "@uruk/contract";
 import { useEffect, useRef, useState } from "react";
-import { ApiError } from "../api/client.js";
 import { invalidateForChange, useApiClient } from "../api/queries.js";
 import { SseParser } from "./sse.js";
 
 export type LiveStatus = "connecting" | "open" | "reconnecting";
 
-/**
- * Opens the event stream; the default is `ApiClient.stream` (fetch with the
- * bearer token, since EventSource can't send headers). Injectable for tests.
- */
+/** Opens the event stream; the default is `ApiClient.stream`. Injectable for tests. */
 export type EventStreamFactory = (
 	url: string,
 	signal: AbortSignal,
@@ -44,14 +40,9 @@ export function applyChange(queryClient: QueryClient, data: string): void {
 	}
 }
 
-const isUnauthenticated = (err: unknown) =>
-	err instanceof ApiError && err.status === 401;
-
 /**
  * Streams `/api/events` and invalidates queries by change kind and IDs. When
- * the stream fails or ends it reconnects with exponential backoff; each
- * reconnect first calls `health`, and any 401 (probe or stream) has already
- * sent the user to login help, so it stops instead of looping. After a
+ * the stream fails or ends it reconnects with exponential backoff. After a
  * reconnect every query is invalidated, since events may have been missed.
  */
 export function useLiveUpdates(factory?: EventStreamFactory): LiveStatus {
@@ -83,24 +74,15 @@ export function useLiveUpdates(factory?: EventStreamFactory): LiveStatus {
 					if (done) break;
 					parser.feed(decoder.decode(value, { stream: true }));
 				}
-			} catch (err) {
-				if (controller.signal.aborted || isUnauthenticated(err)) return;
+			} catch {
+				// Failed or dropped: reconnect below.
 			}
 			if (controller.signal.aborted) return;
 			setStatus("reconnecting");
-			timer = setTimeout(reconnect, backoffMs(attempt));
+			timer = setTimeout(connect, backoffMs(attempt));
 			attempt++;
 		};
 
-		const reconnect = async () => {
-			try {
-				await client.call(routes.health);
-			} catch (err) {
-				if (isUnauthenticated(err)) return;
-				// Anything else: the stream's own failure drives the next backoff.
-			}
-			if (!controller.signal.aborted) void connect();
-		};
 		void connect();
 
 		return () => {

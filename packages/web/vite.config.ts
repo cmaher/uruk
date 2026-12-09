@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type ProxyOptions } from "vite";
 
 const DEFAULT_HTTP_PORT = 7477;
 const urukHome = process.env.URUK_HOME ?? join(homedir(), ".uruk");
@@ -23,6 +23,25 @@ function httpPort(): number {
 	return match?.[1] ? Number(match[1]) : DEFAULT_HTTP_PORT;
 }
 
+/**
+ * `/api` to the local server, presented as same-origin to it: its
+ * drive-by guard wants Host to be the server's own address and any Origin
+ * to match it, so both are rewritten from the dev origin to the target.
+ */
+export function devProxy(target: string): ProxyOptions {
+	return {
+		target,
+		changeOrigin: true,
+		configure: (proxy) => {
+			proxy.on("proxyReq", (req) => {
+				if (req.getHeader("origin") !== undefined) {
+					req.setHeader("origin", target);
+				}
+			});
+		},
+	};
+}
+
 export default defineConfig(({ command }) => ({
 	plugins: [react(), tailwindcss()],
 	// Bundle contract from source, so dev and build don't need its dist.
@@ -37,13 +56,7 @@ export default defineConfig(({ command }) => ({
 	server:
 		command === "serve"
 			? {
-					proxy: {
-						"^/api/": {
-							// Forwards the SPA's own Authorization only: log in to the dev
-							// origin with /login#token=… like production.
-							target: `http://127.0.0.1:${httpPort()}`,
-						},
-					},
+					proxy: { "^/api/": devProxy(`http://127.0.0.1:${httpPort()}`) },
 				}
 			: {},
 }));

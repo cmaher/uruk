@@ -14,7 +14,7 @@ import {
 } from "./queries.js";
 
 const wrap = (qc: QueryClient, fetchImpl: typeof fetch) =>
-	providers(qc, new ApiClient(() => {}, fetchImpl));
+	providers(qc, new ApiClient(fetchImpl));
 
 const ok = (data: unknown): typeof fetch =>
 	vi.fn(async () => new Response(JSON.stringify({ data })));
