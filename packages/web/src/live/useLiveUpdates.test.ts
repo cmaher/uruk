@@ -75,7 +75,9 @@ function setup(
 ) {
 	const { qc, invalidated } = seededKeys(KEYS);
 	const wrapper = providers(qc, new ApiClient(fetchImpl));
-	const hook = renderHook(() => useLiveUpdates(useFactory()), { wrapper });
+	const hook = renderHook(() => useLiveUpdates(useFactory(), null), {
+		wrapper,
+	});
 	return { qc, hook, invalidated };
 }
 
