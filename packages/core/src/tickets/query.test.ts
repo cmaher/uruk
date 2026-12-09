@@ -80,6 +80,19 @@ describe("TicketManager.query", () => {
 		expect(q("prio:=1")).toEqual(["gs-1"]);
 	});
 
+	test("archived projects' tickets show only when a term names a project", () => {
+		const { q, projects } = fixture();
+		projects.add({ key: "zz" });
+		projects.update("ur", { archived: true });
+		expect(q("")).toEqual(["gs-2", "gs-1", "gs-3", "gs-5"]);
+		expect(q("logging")).toEqual([]);
+		expect(q("-project:zz")).toEqual(["gs-2", "gs-1", "gs-3", "gs-5"]);
+		expect(q("project:ur")).toEqual(["ur-1"]);
+		expect(q("project:gs,ur prio:2")).toEqual(["gs-3", "ur-1"]);
+		projects.update("ur", { archived: false });
+		expect(q("logging")).toEqual(["ur-1"]);
+	});
+
 	test("feature, parent and repo with none and negation", () => {
 		const { q } = fixture();
 		expect(q("feature:F-1")).toEqual(["gs-2"]);

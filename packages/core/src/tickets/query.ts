@@ -154,6 +154,13 @@ function conditions(
 	if (!query.filters.some((f) => f.key === "status")) {
 		where.push(inList("t.status", DEFAULT_QUERY_STATUSES));
 	}
+	// Archived projects' tickets show only when a (non-negated) term names a project.
+	if (!query.filters.some((f) => f.key === "project" && !f.negated)) {
+		where.push({
+			sql: "t.project_id NOT IN (SELECT id FROM project WHERE archived_at IS NOT NULL)",
+			params: [],
+		});
+	}
 	const match = ftsMatch(query.text.filter((t) => !t.negated));
 	if (match !== null) {
 		where.push({

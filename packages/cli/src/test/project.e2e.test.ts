@@ -71,6 +71,27 @@ test("project archive and unarchive; list shows every project", async () => {
 	).toBeNull();
 });
 
+test("unscoped queries skip archived projects; naming one or -p includes it", async () => {
+	const { json } = e2e();
+	await json(["project", "add", "gs"]);
+	await json(["project", "add", "ur"]);
+	await json(["ticket", "create", "a", "-p", "gs"]);
+	await json(["ticket", "create", "b", "-p", "ur"]);
+	await json(["project", "archive", "ur"]);
+	const ids = async (args: string[]) =>
+		(await json<{ id: string }[]>(["ticket", "list", ...args])).map(
+			(t) => t.id,
+		);
+	const queried = async (q: string) =>
+		(
+			await json<{ tickets: { id: string }[] }>(["ticket", "list", "-q", q])
+		).tickets.map((t) => t.id);
+	expect(await queried("status:open")).toEqual(["gs-1"]);
+	expect(await queried("project:ur")).toEqual(["ur-1"]);
+	expect(await ids(["-p", "ur"])).toEqual(["ur-1"]);
+	expect(await ids(["--all"])).toEqual(["gs-1", "ur-1"]);
+});
+
 test("project delete needs an archived project and --confirm <key>", async () => {
 	const { json, run } = e2e();
 	await json(["project", "add", "gs"]);

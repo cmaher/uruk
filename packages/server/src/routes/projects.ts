@@ -13,10 +13,11 @@ export function projectRoutes(mount: Mount, m: Managers): void {
 	mount(routes.listProjects, () => m.projects.list());
 	mount(routes.createProject, ({ body }) => m.projects.add(body), project);
 	mount(routes.getProject, ({ params }) => m.projects.get(params.key));
+	// (Un)archiving changes which tickets unscoped queries match: refetch everything.
 	mount(
 		routes.updateProject,
 		({ params, body }) => m.projects.update(params.key, body),
-		project,
+		({ body }) => (body.archived === undefined ? project() : () => RESET),
 	);
 	mount(routes.projectDeletion, ({ params }) =>
 		m.projects.deletion(params.key),

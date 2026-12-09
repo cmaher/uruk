@@ -144,3 +144,23 @@ test("delete refuses an active project, then removes an archived one and resets 
 		status: 404,
 	});
 });
+
+test("archiving resets clients and hides the project's tickets from unscoped queries", async () => {
+	const t = testApp();
+	await t.ok(routes.createProject, {}, { body: { key: "gs" } });
+	await t.ok(routes.createTicket, {}, { body: { project: "gs", title: "a" } });
+	const ids = async (q: string) =>
+		(await t.ok(routes.queryTickets, {}, { query: { q } })).tickets.map(
+			(ticket) => ticket.id,
+		);
+	expect(await ids("")).toEqual(["gs-1"]);
+	const events: ChangeEvent[] = [];
+	t.hub.subscribe((event) => events.push(event));
+	await t.ok(routes.updateProject, { key: "gs" }, { body: { name: "G" } });
+	expect(events).toEqual([{ kind: "project", ids: ["gs"] }]);
+	events.length = 0;
+	await t.ok(routes.updateProject, { key: "gs" }, { body: { archived: true } });
+	expect(events).toEqual([{ kind: "reset", ids: [] }]);
+	expect(await ids("")).toEqual([]);
+	expect(await ids("project:gs")).toEqual(["gs-1"]);
+});
