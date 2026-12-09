@@ -174,6 +174,53 @@ describe("ApiClient", () => {
 	});
 });
 
+describe("ApiClient 401 handling", () => {
+	it("leaves a newer token alone when a request with an older one gets 401", async () => {
+		localStorage.setItem(TOKEN_KEY, "old");
+		const onUnauthenticated = vi.fn();
+		const client = new ApiClient(onUnauthenticated, async () => {
+			localStorage.setItem(TOKEN_KEY, "new"); // a login finished meanwhile
+			return new Response(JSON.stringify(unauthenticated), { status: 401 });
+		});
+		await expect(client.call(routes.health)).rejects.toMatchObject({
+			status: 401,
+		});
+		expect(localStorage.getItem(TOKEN_KEY)).toBe("new");
+		expect(onUnauthenticated).not.toHaveBeenCalled();
+	});
+
+	it("does not clear or redirect when a probed token is refused", async () => {
+		localStorage.setItem(TOKEN_KEY, "stored");
+		const onUnauthenticated = vi.fn();
+		const fetchImpl = reply(401, unauthenticated);
+		const client = new ApiClient(onUnauthenticated, fetchImpl);
+		await expect(
+			client.call(routes.health, {}, { token: "probe" }),
+		).rejects.toMatchObject({ status: 401 });
+		expect(
+			new Headers(vi.mocked(fetchImpl).mock.calls[0]?.[1]?.headers).get(
+				"authorization",
+			),
+		).toBe("Bearer probe");
+		expect(localStorage.getItem(TOKEN_KEY)).toBe("stored");
+		expect(onUnauthenticated).not.toHaveBeenCalled();
+	});
+
+	it("replaces the history entry when sending the user to login help", async () => {
+		const router = createMemoryRouter([{ path: "*", element: null }], {
+			initialEntries: ["/", "/projects"],
+			initialIndex: 1,
+		});
+		const client = new ApiClient(
+			loginHelpRedirect(router),
+			reply(401, unauthenticated),
+		);
+		await client.call(routes.listProjects).catch(() => {});
+		expect(router.state.location.pathname).toBe(LOGIN_HELP_PATH);
+		expect(router.state.historyAction).toBe("REPLACE");
+	});
+});
+
 describe("createQueryClient", () => {
 	it("toasts failed queries and mutations as error[code]: message", async () => {
 		const store = new ToastStore();

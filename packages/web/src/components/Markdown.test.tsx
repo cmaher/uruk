@@ -34,4 +34,25 @@ describe("Markdown", () => {
 		expect(hrefs.length).toBe(1);
 		for (const href of hrefs) expect(href ?? "").not.toMatch(/javascript:/i);
 	});
+	it("links external images instead of loading them (the CSP blocks them)", () => {
+		const { container } = render(
+			<Markdown
+				text={
+					"![chart](https://evil.example/x.png) ![logo](/assets/logo.png) ![](//cdn.example/y.png)"
+				}
+			/>,
+		);
+		const imgs = [...container.querySelectorAll("img")].map((i) =>
+			i.getAttribute("src"),
+		);
+		expect(imgs).toEqual(["/assets/logo.png"]);
+		const links = [...container.querySelectorAll("a")].map((a) => [
+			a.getAttribute("href"),
+			a.textContent,
+		]);
+		expect(links).toEqual([
+			["https://evil.example/x.png", "chart"],
+			["//cdn.example/y.png", "//cdn.example/y.png"],
+		]);
+	});
 });

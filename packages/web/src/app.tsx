@@ -61,14 +61,14 @@ export function createQueryClient(store: ToastStore): QueryClient {
 /** Minimal router surface the 401 handler needs (browser or memory router). */
 interface Navigator {
 	state: { location: { pathname: string } };
-	navigate(to: string): Promise<void>;
+	navigate(to: string, options?: { replace?: boolean }): Promise<void>;
 }
 
 /** Sends the user to the login-help page on a 401 (once, not from that page itself). */
 export function loginHelpRedirect(router: Navigator): () => void {
 	return () => {
 		if (router.state.location.pathname !== LOGIN_HELP_PATH) {
-			void router.navigate(LOGIN_HELP_PATH);
+			void router.navigate(LOGIN_HELP_PATH, { replace: true });
 		}
 	};
 }

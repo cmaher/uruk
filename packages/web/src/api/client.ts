@@ -47,6 +47,11 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 export interface CallOptions {
 	/** Caller cancellation (e.g. TanStack's query signal); aborting rejects with the abort reason, not an ApiError. */
 	signal?: AbortSignal;
+	/**
+	 * Use this token instead of the stored one (the login page probing a new
+	 * token); a 401 then neither clears the stored token nor redirects.
+	 */
+	token?: string;
 }
 
 /**
@@ -62,14 +67,24 @@ export class ApiClient {
 		private readonly tokens: TokenStore = browserTokens,
 	) {}
 
-	private headers(accept: string): Record<string, string> {
-		const token = this.tokens.get();
+	private headers(
+		accept: string,
+		token: string | null,
+	): Record<string, string> {
 		return token ? { accept, authorization: `Bearer ${token}` } : { accept };
 	}
 
-	/** The error for a non-2xx reply; a 401 also drops the token and leaves for login help. */
-	private failure(status: number, text: string): ApiError {
-		if (status === 401) {
+	/**
+	 * The error for a non-2xx reply. A 401 for the stored token drops it and
+	 * leaves for login help; one for a token that has since been replaced
+	 * (a stale request) or for a probed token changes nothing.
+	 */
+	private failure(
+		status: number,
+		text: string,
+		sent: { token: string | null; stored: boolean },
+	): ApiError {
+		if (status === 401 && sent.stored && this.tokens.get() === sent.token) {
 			this.tokens.clear();
 			this.onUnauthenticated();
 		}
@@ -93,11 +108,14 @@ export class ApiClient {
 		path: string,
 		signal: AbortSignal,
 	): Promise<ReadableStream<Uint8Array>> {
+		const token = this.tokens.get();
 		const res = await this.fetchImpl(apiPath(path), {
-			headers: this.headers("text/event-stream"),
+			headers: this.headers("text/event-stream", token),
 			signal,
 		});
-		if (!res.ok) throw this.failure(res.status, await res.text());
+		if (!res.ok) {
+			throw this.failure(res.status, await res.text(), { token, stored: true });
+		}
 		if (!res.body)
 			throw new ApiError("malformed", "event stream has no body", res.status);
 		return res.body;
@@ -111,9 +129,13 @@ export class ApiClient {
 		const url =
 			apiPath(buildPath(route.path, input.params)) + queryString(input.query);
 		const timeout = AbortSignal.timeout(this.timeoutMs);
+		const sent =
+			options.token === undefined
+				? { token: this.tokens.get(), stored: true }
+				: { token: options.token, stored: false };
 		const init: RequestInit = {
 			method: route.method,
-			headers: this.headers("application/json"),
+			headers: this.headers("application/json", sent.token),
 			signal: options.signal
 				? AbortSignal.any([options.signal, timeout])
 				: timeout,
@@ -146,7 +168,7 @@ export class ApiClient {
 				0,
 			);
 		}
-		if (!res.ok) throw this.failure(res.status, text);
+		if (!res.ok) throw this.failure(res.status, text, sent);
 		const json = parseJson(text);
 		if (typeof json !== "object" || json === null || !("data" in json)) {
 			throw new ApiError(

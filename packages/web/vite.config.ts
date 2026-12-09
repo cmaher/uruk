@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import type { ClientRequest } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,32 +23,6 @@ function httpPort(): number {
 	return match?.[1] ? Number(match[1]) : DEFAULT_HTTP_PORT;
 }
 
-let warnedNoToken = false;
-
-/**
- * Dev convenience: adds the bearer from `$URUK_HOME/token` (read on every
- * request, so `uruk token rotate` needs no restart) unless the SPA already
- * sent its own (a stored `/login#token=` token wins).
- */
-function addBearer(proxyReq: ClientRequest): void {
-	if (proxyReq.getHeader("authorization")) return;
-	const tokenPath = join(urukHome, "token");
-	let token: string;
-	try {
-		token = readFileSync(tokenPath, "utf8").trim();
-	} catch (err) {
-		if (!warnedNoToken) {
-			warnedNoToken = true;
-			console.error(
-				`[uruk dev proxy] no token at ${tokenPath} (${(err as Error).message}); /api requests will be 401 until uruk-server creates it`,
-			);
-		}
-		return;
-	}
-	warnedNoToken = false;
-	proxyReq.setHeader("authorization", `Bearer ${token}`);
-}
-
 export default defineConfig(({ command }) => ({
 	plugins: [react(), tailwindcss()],
 	// Bundle contract from source, so dev and build don't need its dist.
@@ -66,10 +39,9 @@ export default defineConfig(({ command }) => ({
 			? {
 					proxy: {
 						"^/api/": {
+							// Forwards the SPA's own Authorization only: log in to the dev
+							// origin with /login#token=… like production.
 							target: `http://127.0.0.1:${httpPort()}`,
-							configure: (proxy) => {
-								proxy.on("proxyReq", addBearer);
-							},
 						},
 					},
 				}
