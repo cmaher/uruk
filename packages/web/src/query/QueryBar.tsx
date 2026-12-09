@@ -2,7 +2,7 @@ import { type QueryError, type QueryTerm, termsOf } from "@uruk/contract";
 import { useEffect, useState } from "react";
 import { useApiQuery } from "../api/queries.js";
 import { isComposing } from "../components/keys.js";
-import { byProjectName, projectLabel } from "../projects/label.js";
+import { pickable, projectLabel } from "../projects/label.js";
 import { appendTerm, canonical, errorsIn, replaceTerm } from "./edit.js";
 import { type Suggestion, suggest } from "./suggest.js";
 import { TermEditor } from "./TermEditor.js";
@@ -48,7 +48,7 @@ export function QueryBar({
 	const terms = termsOf(text);
 	const result = canonical(text);
 	const errors = result.ok ? [] : result.errors;
-	const projectList = byProjectName(projects.data ?? []);
+	const projectList = pickable(projects.data);
 	const suggestions = suggest(draft, {
 		project: projectList.map((p) => p.key),
 		feature: features.data?.map((f) => f.id),

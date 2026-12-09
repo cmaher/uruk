@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { useApiQuery } from "../api/queries.js";
 import { isComposing } from "../components/keys.js";
 import { TicketPicker } from "../components/TicketPicker.js";
-import { byProjectName } from "../projects/label.js";
+import { pickable } from "../projects/label.js";
 import { resolveKey, termText } from "./edit.js";
 import { DATE_PRESETS, STATIC_VALUES } from "./suggest.js";
 
@@ -265,7 +265,7 @@ function ProjectChoices(props: {
 	onChange: (v: string[]) => void;
 }) {
 	const projects = useApiQuery("listProjects");
-	const options = byProjectName(projects.data ?? []).map((p) => ({
+	const options = pickable(projects.data, props.values).map((p) => ({
 		id: p.key,
 		title: p.name,
 	}));

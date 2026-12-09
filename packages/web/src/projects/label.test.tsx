@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { byProjectName, ProjectOptions, projectLabel } from "./label.js";
+import {
+	byProjectName,
+	ProjectOptions,
+	pickable,
+	projectLabel,
+} from "./label.js";
 
 afterEach(cleanup);
 
@@ -19,6 +24,17 @@ describe("project labels", () => {
 			{ key: "d", name: "Alpha" },
 		]);
 		expect(sorted.map((p) => p.key)).toEqual(["d", "b", "c", "a"]);
+	});
+
+	it("offers active projects plus the archived ones kept", () => {
+		const list = [
+			{ key: "a", name: "a", archived_at: "2026-01-01T00:00:00.000Z" },
+			{ key: "b", name: "b", archived_at: null },
+			{ key: "c", name: "c", archived_at: "2026-01-01T00:00:00.000Z" },
+		];
+		expect(pickable(list).map((p) => p.key)).toEqual(["b"]);
+		expect(pickable(list, ["c"]).map((p) => p.key)).toEqual(["b", "c"]);
+		expect(pickable(undefined)).toEqual([]);
 	});
 
 	it("renders options as text with the label as title and the key as value", () => {

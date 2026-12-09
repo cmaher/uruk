@@ -1,24 +1,43 @@
-import type { Project } from "@uruk/contract";
+import type { Project, ProjectDeletion } from "@uruk/contract";
 import { useState } from "react";
 import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded } from "../components/Loaded.js";
 import { Modal } from "../components/Modal.js";
 
-/** `/projects`: list, create, edit name/root_dir, rename key, repos. */
+/**
+ * `/projects`: list, create, edit name/root_dir, rename key, repos,
+ * archive/unarchive; archived projects sit in a collapsed section below and
+ * only they can be deleted.
+ */
 export function ProjectsPage() {
 	const projects = useApiQuery("listProjects");
 	return (
 		<section className="max-w-4xl space-y-3">
 			<h1 className="text-lg font-semibold">Projects</h1>
 			<Loaded query={projects}>
-				{(list) => (
-					<div className="space-y-2">
-						{list.map((p) => (
-							<ProjectCard key={p.key} project={p} />
-						))}
-					</div>
-				)}
+				{(list) => {
+					const archived = list.filter((p) => p.archived_at);
+					return (
+						<div className="space-y-2">
+							{list
+								.filter((p) => !p.archived_at)
+								.map((p) => (
+									<ProjectCard key={p.key} project={p} />
+								))}
+							{archived.length > 0 && (
+								<details className="space-y-2">
+									<summary className="cursor-pointer text-sm opacity-70">
+										Archived ({archived.length})
+									</summary>
+									{archived.map((p) => (
+										<ProjectCard key={p.key} project={p} />
+									))}
+								</details>
+							)}
+						</div>
+					);
+				}}
 			</Loaded>
 			<CreateProject />
 		</section>
@@ -85,7 +104,11 @@ function CreateProject() {
 function ProjectCard({ project }: { project: Project }) {
 	const update = useApiMutation("updateProject");
 	const [renaming, setRenaming] = useState(false);
+	const [deleting, setDeleting] = useState(false);
+	// Once a delete is sent, nothing here refetches the soon-gone project.
+	const [gone, setGone] = useState(false);
 	const params = { key: project.key };
+	const archived = project.archived_at !== null;
 	return (
 		<div className="card card-border card-sm bg-base-100">
 			<div className="card-body gap-1">
@@ -106,6 +129,25 @@ function ProjectCard({ project }: { project: Project }) {
 					>
 						Rename key…
 					</button>
+					<button
+						type="button"
+						className="btn btn-ghost btn-xs"
+						disabled={update.isPending}
+						onClick={() =>
+							update.mutate({ params, body: { archived: !archived } })
+						}
+					>
+						{archived ? "Unarchive" : "Archive"}
+					</button>
+					{archived && (
+						<button
+							type="button"
+							className="btn btn-ghost btn-xs text-error"
+							onClick={() => setDeleting(true)}
+						>
+							Delete…
+						</button>
+					)}
 				</div>
 				<div className="flex items-center gap-2 text-sm">
 					<span className="text-xs opacity-60">root_dir</span>
@@ -121,10 +163,18 @@ function ProjectCard({ project }: { project: Project }) {
 						}
 					/>
 				</div>
-				<Repos projectKey={project.key} />
+				<Repos projectKey={project.key} enabled={!gone} />
 			</div>
 			{renaming && (
 				<RenameDialog project={project} onClose={() => setRenaming(false)} />
+			)}
+			{deleting && (
+				<DeleteDialog
+					projectKey={project.key}
+					gone={gone}
+					onSend={setGone}
+					onClose={() => setDeleting(false)}
+				/>
 			)}
 		</div>
 	);
@@ -176,9 +226,85 @@ export function RenameDialog({
 	);
 }
 
-function Repos({ projectKey }: { projectKey: string }) {
+const COUNTED: readonly [Exclude<keyof ProjectDeletion, "key">, string][] = [
+	["tickets", "tickets"],
+	["activities", "activities"],
+	["meta", "metadata entries"],
+	["edges", "links and blocks"],
+	["aliases", "ID aliases"],
+	["repos", "repos (files on disk stay)"],
+	["unparented", "children in other projects made top-level"],
+];
+
+/** Deleting is for good: shows what goes and needs the key typed first. */
+function DeleteDialog({
+	projectKey,
+	gone,
+	onSend,
+	onClose,
+}: {
+	projectKey: string;
+	gone: boolean;
+	onSend: (sent: boolean) => void;
+	onClose: () => void;
+}) {
 	const params = { key: projectKey };
-	const repos = useApiQuery("listRepos", { params });
+	const counts = useApiQuery("projectDeletion", { params }, { enabled: !gone });
+	const remove = useApiMutation("deleteProject", {
+		onError: () => onSend(false),
+	});
+	const [typed, setTyped] = useState("");
+	return (
+		<Modal
+			title={`Delete project ${projectKey}`}
+			onClose={onClose}
+			actions={
+				<button
+					type="button"
+					className="btn btn-error"
+					disabled={typed !== projectKey || !counts.data || gone}
+					onClick={() => {
+						onSend(true);
+						remove.mutate({ params });
+					}}
+				>
+					Delete
+				</button>
+			}
+		>
+			<div role="alert" className="alert alert-error mb-2 text-sm">
+				This permanently deletes {projectKey} and everything in it. It cannot be
+				undone.
+			</div>
+			{counts.data && (
+				<ul aria-label="what is deleted" className="mb-2 text-sm">
+					{COUNTED.map(([field, what]) => (
+						<li key={field}>
+							{counts.data[field]} {what}
+						</li>
+					))}
+				</ul>
+			)}
+			<input
+				className="input input-sm w-full"
+				aria-label="type the project key to confirm"
+				placeholder={projectKey}
+				value={typed}
+				onChange={(e) => setTyped(e.target.value)}
+			/>
+		</Modal>
+	);
+}
+
+function Repos({
+	projectKey,
+	enabled,
+}: {
+	projectKey: string;
+	enabled: boolean;
+}) {
+	const params = { key: projectKey };
+	const repos = useApiQuery("listRepos", { params }, { enabled });
 	const add = useApiMutation("createRepo");
 	const remove = useApiMutation("deleteRepo");
 	const [name, setName] = useState("");

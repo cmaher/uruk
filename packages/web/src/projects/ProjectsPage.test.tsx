@@ -14,6 +14,24 @@ const UR = {
 	brain_dir: null,
 	created_at: null,
 	updated_at: null,
+	archived_at: null,
+};
+const OLD = {
+	...UR,
+	key: "old",
+	name: "attic",
+	root_dir: null,
+	archived_at: "2026-01-01T00:00:00.000Z",
+};
+const COUNTS = {
+	key: "old",
+	tickets: 3,
+	edges: 2,
+	activities: 5,
+	meta: 1,
+	aliases: 0,
+	repos: 1,
+	unparented: 1,
 };
 
 function api(extra: Record<string, () => unknown> = {}) {
@@ -24,6 +42,26 @@ function api(extra: Record<string, () => unknown> = {}) {
 		],
 		...extra,
 	});
+}
+
+/** ur active, old archived; `deleted` flips once DELETE succeeds. */
+function withArchived(extra: Record<string, () => unknown> = {}) {
+	let deleted = false;
+	const fake = api({
+		"GET /api/projects": () => (deleted ? [UR] : [UR, OLD]),
+		"GET /api/projects/old/repos": () =>
+			deleted
+				? errorResponse(404, "not_found", "no project old")
+				: [{ project: "old", name: "x", path: "x" }],
+		"GET /api/projects/old/deletion": () =>
+			deleted ? errorResponse(404, "not_found", "no project old") : COUNTS,
+		"DELETE /api/projects/old": () => {
+			deleted = true;
+			return COUNTS;
+		},
+		...extra,
+	});
+	return fake;
 }
 
 describe("ProjectsPage", () => {
@@ -48,6 +86,82 @@ describe("ProjectsPage", () => {
 			expect(fake.mutations()[0]?.body).toEqual({ new_key: "uk" }),
 		);
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	});
+
+	it("lists archived projects in a collapsed section below, with a count", async () => {
+		renderAt(ROUTES, "/projects", withArchived().fetchImpl);
+		await screen.findByText("attic");
+		const summary = screen.getByText("Archived (1)");
+		const details = summary.closest("details") as HTMLDetailsElement;
+		expect(details.open).toBe(false);
+		expect(details.textContent).toContain("attic");
+		expect(details.textContent).not.toContain("uruk");
+		// Active cards come first, outside the section.
+		const order = [...document.querySelectorAll(".card")].map(
+			(c) => c.querySelector(".badge")?.textContent,
+		);
+		expect(order).toEqual(["ur", "old"]);
+		fireEvent.click(summary);
+		expect(details.open).toBe(true);
+	});
+
+	it("archives and unarchives through the project update route", async () => {
+		const fake = withArchived({
+			"PATCH /api/projects/ur": () => ({ ...UR, archived_at: OLD.archived_at }),
+			"PATCH /api/projects/old": () => ({ ...OLD, archived_at: null }),
+		});
+		renderAt(ROUTES, "/projects", fake.fetchImpl);
+		fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+		fireEvent.click(screen.getByRole("button", { name: "Unarchive" }));
+		await waitFor(() =>
+			expect(fake.mutations().map((m) => [m.method, m.path, m.body])).toEqual([
+				["PATCH", "/api/projects/ur", { archived: true }],
+				["PATCH", "/api/projects/old", { archived: false }],
+			]),
+		);
+		// Only archived projects can be deleted.
+		expect(screen.getAllByRole("button", { name: "Delete…" })).toHaveLength(1);
+	});
+
+	it("deletes an archived project only after its key is typed, showing the counts", async () => {
+		const fake = withArchived();
+		const view = renderAt(ROUTES, "/projects", fake.fetchImpl);
+		fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
+		const dialog = screen.getByRole("dialog", { name: "Delete project old" });
+		const list = await within(dialog).findByRole("list", {
+			name: "what is deleted",
+		});
+		expect(
+			within(list)
+				.getAllByRole("listitem")
+				.map((li) => li.textContent),
+		).toEqual([
+			"3 tickets",
+			"5 activities",
+			"1 metadata entries",
+			"2 links and blocks",
+			"0 ID aliases",
+			"1 repos (files on disk stay)",
+			"1 children in other projects made top-level",
+		]);
+		const del = within(dialog).getByRole("button", { name: "Delete" });
+		const confirm = within(dialog).getByRole("textbox", {
+			name: "type the project key to confirm",
+		});
+		expect(del.hasAttribute("disabled")).toBe(true);
+		fireEvent.change(confirm, { target: { value: "ol" } });
+		expect(del.hasAttribute("disabled")).toBe(true);
+		fireEvent.change(confirm, { target: { value: "old" } });
+		expect(del.hasAttribute("disabled")).toBe(false);
+		expect(fake.mutations()).toEqual([]);
+		fireEvent.click(del);
+		await waitFor(() => expect(screen.queryByText("attic")).toBeNull());
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(fake.mutations().map((m) => `${m.method} ${m.path}`)).toEqual([
+			"DELETE /api/projects/old",
+		]);
+		// The gone project's repos and counts were never refetched.
+		expect(view.toasts()).toEqual([]);
 	});
 
 	it("creates a project with only the fields given", async () => {

@@ -41,7 +41,7 @@ export function ProjectSwitcher() {
 			{current && !projects.data?.some((p) => p.key === current) && (
 				<option value={current}>{current}</option>
 			)}
-			<ProjectOptions projects={projects.data} />
+			<ProjectOptions projects={projects.data} keep={current} />
 		</select>
 	);
 }

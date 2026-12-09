@@ -18,6 +18,7 @@ function setup(create: Handler, tickets: unknown[] = []) {
 		"GET /api/projects": () => [
 			{ key: "ur", name: "uruk" },
 			{ key: "gs", name: "gstation" },
+			{ key: "old", name: "attic", archived_at: "2026-01-01T00:00:00.000Z" },
 		],
 		"GET /api/features": () => [],
 		"GET /api/tickets": () => tickets,
@@ -104,6 +105,15 @@ describe("CreateDialog", () => {
 		});
 		expect(router.state.location.pathname).toBe("/");
 		expect(closed()).toBe(0);
+	});
+
+	it("never defaults to an archived project, even the last-used one", async () => {
+		localStorage.setItem(LAST_PROJECT_KEY, "old");
+		setup(() => ticket("ur-1"));
+		const project = screen.getByRole("combobox", {
+			name: "project",
+		}) as HTMLSelectElement;
+		await waitFor(() => expect(project.value).toBe("ur"));
 	});
 
 	it("keeps the dialog and every value when creating fails", async () => {

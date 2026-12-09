@@ -76,6 +76,7 @@ function setup(
 		"GET /api/projects": () => [
 			{ key: "ur", name: "uruk" },
 			{ key: "gs", name: "gstation" },
+			{ key: "old", name: "attic", archived_at: "2026-01-01T00:00:00.000Z" },
 		],
 		"GET /api/features": () => [],
 		...Object.fromEntries(

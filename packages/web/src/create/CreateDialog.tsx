@@ -51,7 +51,7 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 	useEffect(() => {
 		if (project || !projects.data?.length) return;
 		const last = localStorage.getItem(LAST_PROJECT_KEY);
-		const keys = projects.data.map((p) => p.key);
+		const keys = projects.data.filter((p) => !p.archived_at).map((p) => p.key);
 		setProject(last && keys.includes(last) ? last : (keys[0] ?? ""));
 	}, [project, projects.data]);
 
@@ -148,7 +148,7 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 						value={project}
 						onChange={(e) => chooseProject(e.target.value)}
 					>
-						<ProjectOptions projects={projects.data} />
+						<ProjectOptions projects={projects.data} keep={project} />
 					</select>
 					<select
 						className="select select-sm"

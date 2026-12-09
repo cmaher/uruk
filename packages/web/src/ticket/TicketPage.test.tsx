@@ -39,6 +39,7 @@ function api(
 		"GET /api/projects": () => [
 			{ key: "ur", name: "uruk" },
 			{ key: "gs", name: "gstation" },
+			{ key: "old", name: "attic", archived_at: "2026-01-01T00:00:00.000Z" },
 		],
 		[`GET /api/projects/${detail.project}/repos`]: () => [],
 		...extra,
@@ -200,6 +201,12 @@ describe("TicketPage", () => {
 			name: "target project",
 		});
 		await within(dialog).findByRole("option", { name: "gstation · gs" });
+		// Not the ticket's own project, nor an archived one.
+		expect(
+			within(dialog)
+				.getAllByRole("option")
+				.map((o) => o.textContent),
+		).toEqual(["Choose a project…", "gstation · gs"]);
 		fireEvent.change(select, { target: { value: "gs" } });
 		fireEvent.click(within(dialog).getByRole("checkbox"));
 		fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));

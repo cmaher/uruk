@@ -24,6 +24,7 @@ function api() {
 		"GET /api/projects": () => [
 			{ key: "ur", name: "uruk" },
 			{ key: "gs", name: "gstation" },
+			{ key: "old", name: "attic", archived_at: "2026-01-01T00:00:00.000Z" },
 		],
 		"GET /api/features": () => [
 			{
@@ -136,6 +137,16 @@ describe("QueryBar", () => {
 		expect(canonical()).toBe(
 			"status:open,in_progress project:ur,gs feature:none,F-1",
 		);
+	});
+
+	it("the project picker keeps a chosen archived project, by name", async () => {
+		renderAt(ROUTES, "/", api().fetchImpl);
+		type("project:old");
+		fireEvent.click(screen.getByRole("button", { name: "edit project:old" }));
+		const editor = screen.getByRole("dialog", { name: "edit project:old" });
+		expect(
+			await within(editor).findByRole("checkbox", { name: "attic old" }),
+		).toBeTruthy();
 	});
 
 	it("sets a date chip from a preset", async () => {

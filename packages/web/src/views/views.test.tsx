@@ -53,6 +53,7 @@ function setup(path = "/", failSave = false) {
 		"GET /api/projects": () => [
 			{ key: "ur", name: "uruk" },
 			{ key: "gs", name: "gstation" },
+			{ key: "old", name: "attic", archived_at: "2026-01-01T00:00:00.000Z" },
 		],
 		"GET /api/features": () => [],
 		"GET /api/tickets/query": () => ({ tickets: [ticket("ur-1")], total: 1 }),
@@ -131,6 +132,22 @@ describe("view tabs", () => {
 		expect(router.state.location.pathname).toBe("/v/V-1");
 		fireEvent.keyDown(document.body, { key: "1" });
 		expect(router.state.location.pathname).toBe("/v/V-2");
+	});
+
+	it("the project switcher still shows an archived project the query names", async () => {
+		setup("/v/V-1");
+		await waitFor(() => expect(projectSelect().disabled).toBe(false));
+		await waitFor(() => screen.getByRole("option", { name: "gstation · gs" }));
+		const query = screen.getByRole("textbox", { name: "query" });
+		fireEvent.change(query, { target: { value: "project:old" } });
+		fireEvent.keyDown(query, { key: "Enter" });
+		await waitFor(() => expect(projectSelect().value).toBe("old"));
+		expect(Array.from(projectSelect().options).map((o) => o.text)).toEqual([
+			"All projects",
+			"attic · old",
+			"gstation · gs",
+			"uruk · ur",
+		]);
 	});
 
 	it("the project switcher rewrites the tab's project term; Save persists it and clears the dot", async () => {
