@@ -4,8 +4,8 @@ import { type Managers, testManagers } from "@uruk/core";
 import type { Hono } from "hono";
 import type { z } from "zod";
 import { createApp } from "./app.js";
-import { type AppEnv, SOCKET_ENV } from "./auth.js";
 import { ChangeHub } from "./changes.js";
+import { type AppEnv, SOCKET_ENV } from "./guard.js";
 
 type Init = { body?: unknown; query?: Record<string, string> };
 
@@ -32,7 +32,7 @@ export interface TestApp {
 
 /**
  * A fresh app over an in-memory DB, for `app.request()` tests. Requests go in
- * as socket requests; there is no token file, so anything else fails.
+ * as socket requests.
  */
 export function testApp(): TestApp {
 	const m = testManagers();
@@ -40,7 +40,6 @@ export function testApp(): TestApp {
 	const app = createApp(m, {
 		hub,
 		checkResponses: true,
-		tokenPath: "/nonexistent/uruk-test-token",
 	});
 	const request = async (path: string, init?: RequestInit) =>
 		app.request(path, init, SOCKET_ENV);

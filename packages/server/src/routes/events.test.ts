@@ -1,29 +1,21 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
 import { routes } from "@uruk/contract";
 import { testManagers } from "@uruk/core";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createApp } from "../app.js";
-import { SOCKET_ENV } from "../auth.js";
 import { ChangeHub } from "../changes.js";
+import { SOCKET_ENV } from "../guard.js";
 
-const TOKEN = "t".repeat(43);
-let dir: string;
 let hub: ChangeHub;
 let app: ReturnType<typeof createApp>;
 let server: Server | undefined;
 
 beforeEach(() => {
-	dir = mkdtempSync(join(tmpdir(), "uruk-events-"));
-	writeFileSync(join(dir, "token"), TOKEN);
 	hub = new ChangeHub();
 	app = createApp(testManagers(), {
 		hub,
-		tokenPath: join(dir, "token"),
 		heartbeatMs: 30,
 	});
 });
@@ -35,7 +27,6 @@ afterEach(async () => {
 		s.closeAllConnections();
 		await new Promise((resolve) => s.close(resolve));
 	}
-	rmSync(dir, { recursive: true, force: true });
 });
 
 /** Reads an event stream as raw blocks (each ended by a blank line). */
@@ -125,21 +116,10 @@ async function listen(): Promise<string> {
 	return `http://127.0.0.1:${(tcp.address() as AddressInfo).port}`;
 }
 
-test("over TCP the stream needs the bearer token", async () => {
-	const url = await listen();
-	const res = await fetch(url + routes.events.path);
-	expect(res.status).toBe(401);
-	expect(await res.json()).toMatchObject({
-		error: { code: "unauthenticated" },
-	});
-	expect(hub.size).toBe(0);
-});
-
-test("over TCP a client that disconnects is unsubscribed", async () => {
+test("over TCP the stream needs no credentials; a client that disconnects is unsubscribed", async () => {
 	const url = await listen();
 	const controller = new AbortController();
 	const res = await fetch(url + routes.events.path, {
-		headers: { authorization: `Bearer ${TOKEN}` },
 		signal: controller.signal,
 	});
 	expect(res.status).toBe(200);

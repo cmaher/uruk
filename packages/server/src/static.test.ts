@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { testManagers } from "@uruk/core";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createApp } from "./app.js";
-import { SOCKET_ENV } from "./auth.js";
+import { SOCKET_ENV } from "./guard.js";
 
 let root: string;
 let dist: string;
@@ -24,10 +24,7 @@ afterEach(() => {
 });
 
 async function request(path: string, webDist = dist): Promise<Response> {
-	const app = createApp(testManagers(), {
-		tokenPath: join(root, "no-token"),
-		webDist,
-	});
+	const app = createApp(testManagers(), { webDist });
 	return app.request(path, {}, SOCKET_ENV);
 }
 

@@ -5,10 +5,9 @@ import { dirname, join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
 import { createManagers, type Db, migrate, openDatabase } from "@uruk/core";
 import { createApp } from "./app.js";
-import { SOCKET_ENV } from "./auth.js";
 import { assertLoopback, loadConfig, type ServerConfig } from "./config.js";
+import { SOCKET_ENV } from "./guard.js";
 import { acquireDbLock } from "./lock.js";
-import { ensureToken } from "./token.js";
 
 /** macOS `sun_path` holds 104 bytes including the terminating NUL. */
 const MAX_SOCKET_PATH_BYTES = 103;
@@ -31,8 +30,8 @@ export interface StartOptions {
 /**
  * Takes the DB's single-writer lock, opens and migrates the DB (files 0600)
  * and serves the app on the Unix socket (mode 0600) and, when `http_port` is
- * set, on loopback TCP. Socket requests are trusted; TCP requests go through
- * the app's auth (token file created 0600 here). Refuses to start when
+ * set, on loopback TCP. There is no authentication: TCP requests only pass
+ * the app's request guard (Host, JSON and Origin checks). Refuses to start when
  * another live server holds the DB lock or answers on the socket, or the
  * port is taken; a stale lock or socket left by a crash is replaced.
  */
@@ -53,7 +52,6 @@ export async function startServer(
 	mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
 	mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
 	if (config.httpPort !== undefined) assertLoopback(config.httpHost);
-	withUmask(() => ensureToken(config.tokenPath));
 
 	const lockPath = acquireDbLock(dbPath);
 	let db: Db | undefined;
@@ -64,10 +62,10 @@ export async function startServer(
 		const managers = createManagers(db);
 		// The default views, once per DB (see ViewManager.seedDefaults).
 		managers.views.seedDefaults();
-		const app = createApp(managers, {
-			tokenPath: config.tokenPath,
-			...(options.webDist === undefined ? {} : { webDist: options.webDist }),
-		});
+		const app = createApp(
+			managers,
+			options.webDist === undefined ? {} : { webDist: options.webDist },
+		);
 		const socketServer = createAdaptorServer({
 			fetch: (req, env) => app.fetch(req, { ...env, ...SOCKET_ENV }),
 		}) as Server;

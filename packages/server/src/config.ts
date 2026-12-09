@@ -10,14 +10,12 @@ export interface ServerConfig {
 	home: string;
 	socketPath: string;
 	dbPath: string;
-	/** `$URUK_HOME/token`: the TCP listener's bearer token (0600). */
-	tokenPath: string;
 	/** TCP port for the web UI and remote API; absent = no TCP listener. 0 = ephemeral (tests). */
 	httpPort?: number;
 	/** Loopback address the TCP listener binds (`http_host`, default 127.0.0.1). */
 	httpHost: string;
 	/** `[remote]`: the CLI talks to this server instead of the local one; uruk-server ignores it. */
-	remote?: { url: string; token: string };
+	remote?: { url: string };
 }
 
 const configFile = z.strictObject({
@@ -25,9 +23,7 @@ const configFile = z.strictObject({
 	db_path: z.string().min(1).optional(),
 	http_port: z.int().min(1).max(65535).optional(),
 	http_host: z.string().min(1).optional(),
-	remote: z
-		.strictObject({ url: z.string().min(1), token: z.string().min(1) })
-		.optional(),
+	remote: z.strictObject({ url: z.string().min(1) }).optional(),
 });
 
 /**
@@ -45,7 +41,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		home,
 		socketPath: configPath(home, file.socket_path ?? "server.sock"),
 		dbPath: configPath(home, file.db_path ?? "uruk.db"),
-		tokenPath: join(home, "token"),
 		...(file.http_port === undefined ? {} : { httpPort: file.http_port }),
 		httpHost,
 		...(file.remote === undefined ? {} : { remote: file.remote }),
@@ -89,6 +84,11 @@ function parseConfig(path: string): z.infer<typeof configFile> {
 	} catch (err) {
 		throw new Error(`invalid config ${path}: ${syntaxError(err)}`);
 	}
+	if (isRecord(raw) && isRecord(raw.remote) && "token" in raw.remote) {
+		throw new Error(
+			`invalid config ${path}: [remote] token: authentication was removed from uruk; delete \`token\``,
+		);
+	}
 	const result = configFile.safeParse(raw);
 	if (!result.success) {
 		throw new Error(`invalid config ${path}: ${z.prettifyError(result.error)}`);
@@ -96,9 +96,13 @@ function parseConfig(path: string): z.infer<typeof configFile> {
 	return result.data;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
+
 /**
- * The TOML error's reason and position only: its message carries a code frame
- * quoting the file, which may hold a `[remote]` token.
+ * The TOML error's reason and position only, without the multi-line code
+ * frame its message carries.
  */
 function syntaxError(err: unknown): string {
 	if (!(err instanceof TomlError)) return "not valid TOML";

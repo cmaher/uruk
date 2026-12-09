@@ -1,6 +1,6 @@
 # uruk
 
-Ticket engine: a TypeScript redesign of ur that keeps tickets and drops agent orchestration. One `uruk-server` per OS user owns a SQLite DB (`~/.uruk/uruk.db`) and serves HTTP/JSON over a Unix socket and, when `http_port` is set, loopback TCP with bearer-token auth, where it also serves the web UI; the `uruk` CLI is a thin client.
+Ticket engine: a TypeScript redesign of ur that keeps tickets and drops agent orchestration. One `uruk-server` per OS user owns a SQLite DB (`~/.uruk/uruk.db`) and serves HTTP/JSON over a Unix socket and, when `http_port` is set, loopback TCP, where it also serves the web UI; the `uruk` CLI is a thin client.
 
 ## Structure
 
@@ -8,7 +8,7 @@ pnpm workspace (`packages/*`):
 
 - `packages/contract/` - zod request/response schemas, error codes, `{data}` / `{error}` envelopes, shared routes. Depends only on zod.
 - `packages/core/` - DB open + migrations, domain managers, all business rules. No HTTP. Depends on contract (shared enums and the query language).
-- `packages/server/` - Hono app over the socket and loopback TCP: validate with contract, call core, map errors; token auth on TCP, live change events, the built web UI.
+- `packages/server/` - Hono app over the socket and loopback TCP: validate with contract, call core, map errors; a credential-free request guard on TCP, live change events, the built web UI.
 - `packages/dream/` - the mechanical half of the brain:dream skill (a library; `uruk dream` wires it in).
 - `packages/web/` - the browser UI: React + Vite SPA over the `/api` routes.
 - `packages/cli/` - `uruk` binary: HTTP client over the socket (or a remote server), plus `uruk server`.
@@ -19,6 +19,7 @@ Each package has its own `CLAUDE.md`.
 
 ## Code Style
 
+- No authentication, ever: no tokens, logins, cookies, API keys or permission checks on uruk's own API. Exposure is controlled by binding (Unix socket, loopback TCP, tailnet via `tailscale serve`).
 - Domain logic lives in `*Manager` classes. Managers take their dependencies (db handle, other managers, config) through the constructor and hold no data; data is passed through method parameters. Never construct sub-managers internally — inject them from above.
 - Keep files under about 500 lines and functions small and coherent. Split along natural boundaries, not arbitrary slices.
 - Never write TODO stubs or placeholder implementations.

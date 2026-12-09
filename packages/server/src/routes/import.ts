@@ -3,8 +3,8 @@ import type { Managers } from "@uruk/core";
 import { UrukError } from "@uruk/core";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import type { AppEnv } from "../auth.js";
 import { RESET } from "../emits.js";
+import type { AppEnv } from "../guard.js";
 import type { Mount } from "../mount.js";
 
 /** Largest `ur ticket export` accepted (bytes). */

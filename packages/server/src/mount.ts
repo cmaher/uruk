@@ -3,9 +3,9 @@ import type { ChangeEvent, Route } from "@uruk/contract";
 import { UrukError } from "@uruk/core";
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
-import type { AppEnv } from "./auth.js";
 import type { ChangeHub } from "./changes.js";
 import { invalidRequest } from "./errors.js";
+import type { AppEnv } from "./guard.js";
 
 /** `:name` placeholders of a contract path, as a union of names. */
 type ParamNames<P extends string> =

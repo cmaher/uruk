@@ -1,8 +1,8 @@
 import { type ChangeEvent, routes } from "@uruk/contract";
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import type { AppEnv } from "../auth.js";
 import type { ChangeHub } from "../changes.js";
+import type { AppEnv } from "../guard.js";
 
 export const HEARTBEAT_MS = 25_000;
 

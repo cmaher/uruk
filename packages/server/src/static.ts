@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Hono } from "hono";
-import { type AppEnv, isApiPath } from "./auth.js";
+import { type AppEnv, isApiPath } from "./guard.js";
 
 /** `packages/web/dist`, from both `src/` (tests) and `dist/` (built). */
 export const DEFAULT_WEB_DIST = fileURLToPath(

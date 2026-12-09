@@ -1,19 +1,17 @@
 import {
-	chmodSync,
 	mkdirSync,
 	mkdtempSync,
-	readFileSync,
+	readdirSync,
 	rmSync,
-	statSync,
 	writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { SECURITY_HEADERS } from "./auth.js";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { loadConfig, type ServerConfig } from "./config.js";
+import { SECURITY_HEADERS } from "./guard.js";
 import { type RunningServer, startServer } from "./start.js";
 import { socketGet } from "./testing.js";
 
@@ -21,7 +19,7 @@ let home: string;
 let config: ServerConfig;
 let server: RunningServer;
 let url: string;
-let token: string;
+let port: string;
 
 beforeEach(async () => {
 	home = join(mkdtempSync(join(tmpdir(), "uruk-http-")), "home");
@@ -32,7 +30,7 @@ beforeEach(async () => {
 	config = { ...loadConfig({ URUK_HOME: home }), httpPort: 0 };
 	server = await startServer(config, { handleSignals: false, webDist: dist });
 	url = server.httpUrl ?? "";
-	token = readFileSync(config.tokenPath, "utf8").trim();
+	port = new URL(url).port;
 });
 
 afterEach(async () => {
@@ -42,69 +40,189 @@ afterEach(async () => {
 
 const overSocket = (path: string) => socketGet(server.socketPath, path);
 
-function call(path: string, init: RequestInit = {}): Promise<Response> {
-	return fetch(url + path, { redirect: "manual", ...init });
+interface Raw {
+	status: number;
+	headers: Record<string, string | string[] | undefined>;
+	body: string;
 }
 
-const createProject = (headers: Record<string, string>) =>
-	call("/api/projects", {
+/** A raw TCP request: fetch won't send an arbitrary Host. */
+function raw(
+	path: string,
+	init: {
+		method?: string;
+		headers?: Record<string, string>;
+		body?: string;
+	} = {},
+): Promise<Raw> {
+	return new Promise((resolve, reject) => {
+		const req = request(
+			{
+				hostname: "127.0.0.1",
+				port,
+				path,
+				method: init.method ?? "GET",
+				headers: init.headers ?? {},
+				agent: false,
+			},
+			(res) => {
+				let body = "";
+				res.on("data", (chunk) => {
+					body += chunk;
+				});
+				res.on("end", () =>
+					resolve({ status: res.statusCode ?? 0, headers: res.headers, body }),
+				);
+			},
+		);
+		req.on("error", reject);
+		req.end(init.body);
+	});
+}
+
+const newKey = () => `p${Math.random().toString(36).slice(2, 8)}`;
+
+/** POST /api/projects with a JSON body unless `headers` says otherwise. */
+const createProject = (headers: Record<string, string> = {}) =>
+	raw("/api/projects", {
 		method: "POST",
 		headers: { "content-type": "application/json", ...headers },
-		body: JSON.stringify({ key: `p${Math.random().toString(36).slice(2, 8)}` }),
+		body: JSON.stringify({ key: newKey() }),
 	});
 
-const bearer = () => ({ authorization: `Bearer ${token}` });
+const code = (res: Raw) =>
+	(JSON.parse(res.body) as { error?: { code: string } }).error?.code;
 
-test("the token file is 32 random bytes base64url, mode 0600", () => {
-	expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-	expect(statSync(config.tokenPath).mode & 0o777).toBe(0o600);
+test("TCP /api needs no credentials: both listeners serve the same app", async () => {
 	expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-});
-
-test("both listeners serve the same app; only the socket skips auth", async () => {
 	expect(await overSocket("/api/health")).toMatchObject({
 		status: 200,
 		body: JSON.stringify({ data: { status: "ok" } }),
 	});
-	const res = await call("/api/health", { headers: bearer() });
+	const res = await fetch(`${url}/api/health`);
 	expect(await res.json()).toEqual({ data: { status: "ok" } });
-});
-
-test("TCP /api without a bearer token is a 401 envelope, unknown /api too", async () => {
-	for (const path of ["/api/health", "/api/nope", "/api"]) {
-		const res = await call(path);
-		expect(res.status).toBe(401);
-		expect(await res.json()).toMatchObject({
-			error: { code: "unauthenticated" },
-		});
-	}
-	const unknown = await call("/api/nope", { headers: bearer() });
+	const unknown = await fetch(`${url}/api/nope`);
 	expect(unknown.status).toBe(404);
 	expect(await unknown.json()).toMatchObject({ error: { code: "not_found" } });
+	// What a CLI in remote mode sends: plain fetch, JSON body, no Origin.
+	const created = await fetch(`${url}/api/projects`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ key: newKey() }),
+	});
+	expect(created.status).toBe(200);
 });
 
-test.each(["Bearer wrong", "Bearer ", "Basic abc", "Token x", "Bearer a b"])(
-	"authorization %j is a 401",
-	async (authorization) => {
-		const res = await call("/api/health", { headers: { authorization } });
-		expect(res.status).toBe(401);
+test("no token file or other credential is ever created in URUK_HOME", () => {
+	const files = readdirSync(home);
+	expect(files).not.toContain("token");
+	for (const file of files) expect(file).toMatch(/^(server\.sock|uruk\.db)/);
+});
+
+test.each([
+	"127.0.0.1:PORT",
+	"localhost:PORT",
+	"LOCALHOST:PORT",
+	"mini.tail1234.ts.net",
+	"mini.tail1234.ts.net:7477",
+])("Host %s is served", async (host) => {
+	const res = await raw("/api/health", {
+		headers: { host: host.replace("PORT", port) },
+	});
+	expect(res.status).toBe(200);
+});
+
+test.each([
+	"evil.example:PORT",
+	"evil.example",
+	"127.0.0.1",
+	"127.0.0.1:1",
+	"localhost:1",
+	"ts.net",
+	"evil.ts.net.example.com:PORT",
+])(
+	"Host %s (DNS rebinding, another port) is a 403 on every path",
+	async (host) => {
+		for (const path of ["/api/health", "/"]) {
+			const res = await raw(path, {
+				headers: { host: host.replace("PORT", port) },
+			});
+			expect(res.status).toBe(403);
+			expect(code(res)).toBe("forbidden");
+		}
 	},
 );
 
-test.each(["bearer", "BEARER", "Bearer"])(
-	"the %s scheme is case-insensitive",
-	async (scheme) => {
-		const res = await call("/api/health", {
-			headers: { authorization: `${scheme} ${token}` },
-		});
-		expect(res.status).toBe(200);
+test("a same-origin JSON POST works, with or without Origin", async () => {
+	expect((await createProject()).status).toBe(200);
+	expect((await createProject({ origin: url })).status).toBe(200);
+	expect(
+		(
+			await createProject({
+				origin: `http://localhost:${port}`,
+				host: `localhost:${port}`,
+			})
+		).status,
+	).toBe(200);
+	// Through `tailscale serve`: https on the tailnet name.
+	expect(
+		(
+			await createProject({
+				origin: "https://mini.tail1234.ts.net",
+				host: "mini.tail1234.ts.net",
+			})
+		).status,
+	).toBe(200);
+});
+
+test.each([
+	"http://evil.example",
+	"null",
+	`http://localhost:${"PORT"}`,
+	"http://127.0.0.1:1",
+	"https://other.tail1234.ts.net",
+])("a POST from Origin %s is a 403", async (origin) => {
+	const res = await createProject({ origin: origin.replace("PORT", port) });
+	expect(res.status).toBe(403);
+	expect(code(res)).toBe("forbidden");
+});
+
+test.each([
+	"text/plain",
+	"text/plain;charset=UTF-8",
+	"application/x-www-form-urlencoded",
+	"multipart/form-data; boundary=x",
+])(
+	"a cross-site simple POST (%s) is a 403 even without Origin",
+	async (type) => {
+		const res = await createProject({ "content-type": type });
+		expect(res.status).toBe(403);
+		expect(code(res)).toBe("forbidden");
 	},
 );
+
+test("a body without Content-Type is a 403; no body at all passes the guard", async () => {
+	const untyped = await raw("/api/projects", {
+		method: "POST",
+		headers: { "content-length": "16" },
+		body: '{"key":"abcdef"}',
+	});
+	expect(untyped.status).toBe(403);
+	// Bodyless mutations (delete, add-link) send no Content-Type; this one
+	// reaches validation.
+	const empty = await raw("/api/projects", { method: "POST" });
+	expect(code(empty)).toBe("invalid_argument");
+});
+
+test("socket requests skip the guard", async () => {
+	const res = await overSocket("/api/health");
+	expect(res.headers["content-security-policy"]).toBeUndefined();
+});
 
 test.each(["/", "/login", "/t/uruk-1", "/assets/index-abc.js"])(
-	"the SPA shell %s is served over TCP without a token",
+	"the SPA shell %s is served over TCP",
 	async (path) => {
-		const res = await call(path);
+		const res = await fetch(url + path);
 		expect(res.status).toBe(200);
 		expect(await res.text()).toContain(
 			path.startsWith("/assets/") ? "app()" : "spa",
@@ -112,67 +230,27 @@ test.each(["/", "/login", "/t/uruk-1", "/assets/index-abc.js"])(
 	},
 );
 
-test("no response ever sets a cookie", async () => {
-	for (const [path, init] of [
-		["/login", {}],
-		[`/login?token=${token}`, {}],
-		["/", {}],
-		["/api/health", { headers: bearer() }],
-		["/api/health", {}],
-	] as const) {
-		const res = await call(path, init);
-		expect(res.headers.get("set-cookie")).toBeNull();
-	}
-});
-
 test.each([
 	["shell", "/", {}],
 	["asset", "/assets/index-abc.js", {}],
-	["api", "/api/health", "bearer"],
-	["401", "/api/health", {}],
-	["404", "/api/nope", "bearer"],
+	["api", "/api/health", {}],
+	["404", "/api/nope", {}],
+	["403", "/api/health", { host: "evil.example" }],
 ] as const)(
-	"TCP %s responses carry the hardening headers",
-	async (_, path, auth) => {
-		const res = await call(
-			path,
-			auth === "bearer" ? { headers: bearer() } : {},
-		);
+	"TCP %s responses carry the hardening headers and no cookie",
+	async (_, path, headers) => {
+		const res = await raw(path, { headers });
 		expect(
 			Object.fromEntries(
-				Object.keys(SECURITY_HEADERS).map((h) => [h, res.headers.get(h)]),
+				Object.keys(SECURITY_HEADERS).map((h) => [
+					h,
+					res.headers[h.toLowerCase()],
+				]),
 			),
 		).toEqual(SECURITY_HEADERS);
-		expect(res.headers.get("content-security-policy")).toContain(
-			"script-src 'self';",
-		);
+		expect(res.headers["set-cookie"]).toBeUndefined();
 	},
 );
-
-test("socket responses are unchanged: no hardening headers", async () => {
-	const res = await overSocket("/api/health");
-	expect(res.headers["content-security-policy"]).toBeUndefined();
-});
-
-test("bearer mutations need no Origin; a foreign Origin is irrelevant", async () => {
-	expect((await createProject(bearer())).status).toBe(200);
-	const foreign = await createProject({
-		...bearer(),
-		origin: "http://evil.example",
-	});
-	expect(foreign.status).toBe(200);
-	expect((await createProject({ origin: url })).status).toBe(401);
-});
-
-test("rewriting the token file rejects the old token at once", async () => {
-	const rotated = "r".repeat(43);
-	writeFileSync(config.tokenPath, `${rotated}\n`);
-	expect((await call("/api/health", { headers: bearer() })).status).toBe(401);
-	const ok = await call("/api/health", {
-		headers: { authorization: `Bearer ${rotated}` },
-	});
-	expect(ok.status).toBe(200);
-});
 
 test("raw traversal paths over TCP never leave the web dist", async () => {
 	for (const path of [
@@ -229,39 +307,4 @@ test("startServer refuses a non-loopback httpHost even if config was built by ha
 			{ handleSignals: false },
 		),
 	).rejects.toThrow("http_host 0.0.0.0 is not a loopback address");
-});
-
-test("a broken token file is a clear 500 on every TCP /api request, logged once", async () => {
-	const log = vi.spyOn(console, "error").mockImplementation(() => {});
-	try {
-		writeFileSync(config.tokenPath, "short-secret\n");
-		for (const headers of [
-			bearer(),
-			{},
-			{ authorization: "Bearer short-secret" },
-		]) {
-			const res = await call("/api/health", { headers });
-			expect(res.status).toBe(500);
-			const { error } = (await res.json()) as { error: { message: string } };
-			expect(error.message).toContain(config.tokenPath);
-			expect(error.message).toContain("run `uruk token rotate`");
-			expect(error.message).not.toContain("short-secret");
-		}
-		expect(log).toHaveBeenCalledOnce();
-		expect(String(log.mock.calls[0]?.[0])).toContain("uruk token rotate");
-
-		// Fixed, then unreadable: reported again, naming the cause.
-		writeFileSync(config.tokenPath, `${token}\n`);
-		expect((await call("/api/health", { headers: bearer() })).status).toBe(200);
-		chmodSync(config.tokenPath, 0o000);
-		const res = await call("/api/health", { headers: bearer() });
-		expect(res.status).toBe(500);
-		expect(await res.text()).toContain("EACCES");
-		expect(log).toHaveBeenCalledTimes(2);
-		// The shell needs no token and still loads.
-		expect((await call("/")).status).toBe(200);
-	} finally {
-		chmodSync(config.tokenPath, 0o600);
-		log.mockRestore();
-	}
 });

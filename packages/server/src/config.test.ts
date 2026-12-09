@@ -19,7 +19,6 @@ test("defaults to ~/.uruk without URUK_HOME", () => {
 		home: join(homedir(), ".uruk"),
 		socketPath: join(homedir(), ".uruk", "server.sock"),
 		dbPath: join(homedir(), ".uruk", "uruk.db"),
-		tokenPath: join(homedir(), ".uruk", "token"),
 		httpHost: "127.0.0.1",
 	});
 });
@@ -29,7 +28,6 @@ test("URUK_HOME relocates everything when config.toml is absent", () => {
 		home,
 		socketPath: join(home, "server.sock"),
 		dbPath: join(home, "uruk.db"),
-		tokenPath: join(home, "token"),
 		httpHost: "127.0.0.1",
 	});
 });
@@ -90,21 +88,30 @@ test.each(["0", "70000", '"7477"', "74.5"])(
 	},
 );
 
-test("[remote] (for the CLI) is parsed and must have exactly url and token", () => {
+test("[remote] (for the CLI) is parsed and must have exactly url", () => {
 	const path = join(home, "config.toml");
-	writeFileSync(path, '[remote]\nurl = "https://h:7477"\ntoken = "t"\n');
+	writeFileSync(path, '[remote]\nurl = "https://h:7477"\n');
 	expect(loadConfig({ URUK_HOME: home }).remote).toEqual({
 		url: "https://h:7477",
-		token: "t",
 	});
-	writeFileSync(path, '[remote]\nurl = "https://h:7477"\n');
+	writeFileSync(path, '[remote]\nurl = "https://h:7477"\nother = "x"\n');
 	expect(() => loadConfig({ URUK_HOME: home })).toThrow("invalid config");
 });
 
+test("a leftover [remote] token is a clear error, never silently accepted", () => {
+	writeFileSync(
+		join(home, "config.toml"),
+		'[remote]\nurl = "https://h:7477"\ntoken = "t"\n',
+	);
+	expect(() => loadConfig({ URUK_HOME: home })).toThrow(
+		"[remote] token: authentication was removed from uruk; delete `token`",
+	);
+});
+
 test.each([
-	["unquoted", "[remote]\ntoken = SECRET-abc123\n"],
-	["unterminated", '[remote]\ntoken = "SECRET-abc123\n'],
-])("a %s [remote] token never appears in the parse error", (_name, text) => {
+	["unquoted", "[remote]\nurl = https://h\n"],
+	["unterminated", '[remote]\nurl = "https://h\n'],
+])("a %s value is a one-line error naming line and column", (_name, text) => {
 	writeFileSync(join(home, "config.toml"), text);
 	let message = "";
 	try {
@@ -113,5 +120,4 @@ test.each([
 		message = (err as Error).message;
 	}
 	expect(message).toMatch(/^invalid config .*: .+ at line 2, column \d+$/);
-	expect(message).not.toContain("SECRET");
 });

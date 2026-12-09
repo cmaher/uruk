@@ -1,9 +1,9 @@
 import { routes } from "@uruk/contract";
 import type { Managers } from "@uruk/core";
 import { Hono } from "hono";
-import { type AppEnv, authMiddleware } from "./auth.js";
 import { ChangeHub } from "./changes.js";
 import { handleError, handleNotFound } from "./errors.js";
+import { type AppEnv, requestGuard } from "./guard.js";
 import { type MountOptions, mounter } from "./mount.js";
 import { brainRoutes } from "./routes/brains.js";
 import { dreamRoutes } from "./routes/dream.js";
@@ -18,8 +18,6 @@ import { viewRoutes } from "./routes/views.js";
 import { DEFAULT_WEB_DIST, staticRoutes } from "./static.js";
 
 export interface AppOptions extends Partial<MountOptions> {
-	/** Token file checked by the auth middleware on every TCP `/api` request. */
-	tokenPath: string;
 	/** Built SPA directory (default `packages/web/dist`). */
 	webDist?: string;
 	/** Live-update heartbeat interval (default 25s; tests shorten it). */
@@ -27,17 +25,18 @@ export interface AppOptions extends Partial<MountOptions> {
 }
 
 /**
- * The one app served on both listeners. Auth is always mounted; only requests
- * the socket listener tags with `SOCKET_ENV` skip it.
+ * The one app served on both listeners, with no authentication. The request
+ * guard is always mounted; only requests the socket listener tags with
+ * `SOCKET_ENV` skip it.
  */
 export function createApp(
 	managers: Managers,
-	options: AppOptions,
+	options: AppOptions = {},
 ): Hono<AppEnv> {
 	const app = new Hono<AppEnv>();
 	app.onError(handleError);
 	app.notFound(handleNotFound);
-	app.use(authMiddleware(options));
+	app.use(requestGuard);
 	const hub = options.hub ?? new ChangeHub();
 	const mount = mounter(app, { ...options, hub });
 	eventRoutes(app, hub, options.heartbeatMs);

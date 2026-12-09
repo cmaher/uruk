@@ -11,10 +11,6 @@
 		"./config": {
 			"types": "./dist/config.d.ts",
 			"default": "./dist/config.js"
-		},
-		"./token": {
-			"types": "./dist/token.d.ts",
-			"default": "./dist/token.js"
 		}
 	},
 	"dependencies": {

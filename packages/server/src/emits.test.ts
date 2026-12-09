@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { type ChangeEvent, type Route, routes } from "@uruk/contract";
 import { Hono } from "hono";
 import { beforeEach, expect, test } from "vitest";
-import type { AppEnv } from "./auth.js";
 import { ChangeHub } from "./changes.js";
+import type { AppEnv } from "./guard.js";
 import { mounter } from "./mount.js";
 import { type TestApp, testApp } from "./testing.js";
 
