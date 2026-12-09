@@ -5,7 +5,7 @@ import { type Config, trimSlashes } from "./config.js";
 import * as files from "./files.js";
 import { compare, join, parent } from "./files.js";
 import { type Layout, PROJECTS, SHARED } from "./layout.js";
-import { allMatches } from "./regex.js";
+import { allMatches, rustRegex } from "./regex.js";
 
 const LONG_ENTRY_WORDS = 25;
 const INDEX = "CLAUDE.md";
@@ -15,14 +15,18 @@ const LINE_REF_EXAMPLES = 5;
  * `path/to/file.ext:123` or `file.ext:12-34` for a source file: line numbers go stale with the
  * next edit to that file.
  */
-const LINE_REF_RE =
-	/\b[\w./-]*\w\.(?:rs|go|py|ts|tsx|js|jsx|java|kt|rb|sol|sql|proto|lua|sh|ya?ml|tf):\d+(?:-\d+)?\b/g;
+const LINE_REF_RE = rustRegex(
+	String.raw`\b[\w./-]*\w\.(?:rs|go|py|ts|tsx|js|jsx|java|kt|rb|sol|sql|proto|lua|sh|ya?ml|tf):\d+(?:-\d+)?\b`,
+	true,
+);
 /**
  * Follow-on citations that lean on a file named earlier: `` `:84` ``, `(:464-505)`, or an
  * abbreviated file alias such as `(WWM:455-457)`.
  */
-const FOLLOW_ON_RE =
-	/`:\d+(?:-\d+)?`|\((?:[A-Z][A-Z0-9]{1,5})?:\d+(?:-\d+)?\)/g;
+const FOLLOW_ON_RE = rustRegex(
+	String.raw`\x60:\d+(?:-\d+)?\x60|\((?:[A-Z][A-Z0-9]{1,5})?:\d+(?:-\d+)?\)`,
+	true,
+);
 
 export interface LintReport {
 	broken_links: BrokenLink[];

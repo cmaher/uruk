@@ -6,7 +6,8 @@ import { isActive, type Ref, type RefsReport, refKey } from "./refs.js";
 import { compileRust } from "./regex.js";
 import type { State } from "./state.js";
 
-const TIMEOUT_MS = 60_000;
+/** How long a check command may run before its state is `timeout`. */
+export const TIMEOUT_MS = 60_000;
 const WORKERS = 8;
 
 export const TICKET_STATUSES = ["open", "closed", "missing"] as const;
@@ -14,12 +15,15 @@ export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
 /**
  * Resolves a ticket id natively (uruk) instead of running the DREAM.md check command. A closed
- * or missing ticket is done; an open one is not. Errors propagate: nothing is recorded.
+ * ticket is done and an open one is not; a missing one is unknown, so a typo is rechecked next
+ * time and left for a human. Errors propagate: nothing is recorded.
  */
 export type TicketLookup = (id: string) => Promise<TicketStatus>;
 
 export interface CheckOptions {
 	ticketLookup?: TicketLookup;
+	/** Check command timeout (default `TIMEOUT_MS`). */
+	timeoutMs?: number;
 	/** The ref kind `ticketLookup` resolves (default `ticket`). */
 	ticketKind?: string;
 }
@@ -173,12 +177,12 @@ export async function runOne(
 	if (viaLookup(r, opts)) {
 		if (r.problem !== undefined) return ["unparsed", null];
 		const status = await opts.ticketLookup(r.id);
-		return [status, status !== "open"];
+		return [status, status === "missing" ? null : status === "closed"];
 	}
 	if (kind.check === null) return ["uncheckable", null];
 	const cmd = argv(cfg, r);
 	if (cmd === null) return ["unparsed", null];
-	const result = await run(cmd);
+	const result = await run(cmd, opts.timeoutMs ?? TIMEOUT_MS);
 	if (!result.ok) return [result.state, null];
 	let state: string;
 	if (kind.state !== null) {
@@ -218,34 +222,50 @@ function extract(
 type RunResult = { ok: true; stdout: string } | { ok: false; state: string };
 
 /** Run argv with a timeout; stdout on exit 0, else a state naming the failure. */
-function run(cmd: string[]): Promise<RunResult> {
+function run(cmd: string[], timeoutMs: number): Promise<RunResult> {
 	return new Promise((resolve) => {
 		const [file, ...args] = cmd as [string, ...string[]];
-		const child = spawn(file, args, { stdio: ["ignore", "pipe", "ignore"] });
+		// Its own process group, so a timeout kills whatever the command started too: a shell's
+		// child holding stdout open would otherwise keep `close` from ever firing.
+		const child = spawn(file, args, {
+			stdio: ["ignore", "pipe", "ignore"],
+			detached: true,
+		});
 		const chunks: Buffer[] = [];
-		let timedOut = false;
+		let settled = false;
+		const settle = (r: RunResult) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(r);
+		};
 		const timer = setTimeout(() => {
-			timedOut = true;
-			child.kill("SIGKILL");
-		}, TIMEOUT_MS);
+			if (child.pid !== undefined) {
+				try {
+					process.kill(-child.pid, "SIGKILL");
+				} catch (e) {
+					// The group already exited between the timer firing and the kill.
+					if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e;
+				}
+			}
+			child.stdout.destroy();
+			settle({ ok: false, state: "timeout" });
+		}, timeoutMs);
 		child.stdout.on("data", (c: Buffer) => chunks.push(c));
 		child.on("error", (e: NodeJS.ErrnoException) => {
-			clearTimeout(timer);
-			resolve({
+			settle({
 				ok: false,
 				state: e.code === "ENOENT" ? "missing-command" : "spawn-failed",
 			});
 		});
 		child.on("close", (code) => {
-			clearTimeout(timer);
-			if (timedOut) resolve({ ok: false, state: "timeout" });
-			else if (code === 0) {
-				resolve({
+			if (code === 0) {
+				settle({
 					ok: true,
 					stdout: Buffer.concat(chunks).toString("utf8").trim(),
 				});
-			} else if (code !== null) resolve({ ok: false, state: `exit-${code}` });
-			else resolve({ ok: false, state: "killed" });
+			} else if (code !== null) settle({ ok: false, state: `exit-${code}` });
+			else settle({ ok: false, state: "killed" });
 		});
 	});
 }

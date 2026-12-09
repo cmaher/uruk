@@ -12,7 +12,12 @@ import { z } from "zod";
 import { DreamError } from "./errors.js";
 import { compare, isDate, normalize } from "./files.js";
 import { Glob } from "./glob.js";
-import { type CompiledRegex, compileRust, escapeRegex } from "./regex.js";
+import {
+	type CompiledRegex,
+	compileRust,
+	escapeRegex,
+	rustRegex,
+} from "./regex.js";
 
 export const ROLES = [
 	"durable",
@@ -25,7 +30,7 @@ export type Role = (typeof ROLES)[number];
 
 const BLOCK_RE = /^```toml[^\n]*\n(.*?)^```/ms;
 /** Repo names: the key form frontmatter `- <key>: <value>` items parse. */
-const REPO_NAME_RE = /^[\w-]+$/;
+const REPO_NAME_RE = rustRegex(String.raw`^[\w-]+$`);
 const PLACEHOLDER_RE = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
 const int = z.number().int();
@@ -260,10 +265,12 @@ export class Config {
 	}
 }
 
-/** A folder path names a directory in the brain: relative, never climbing out. */
+/**
+ * A folder path names a directory in the brain once its slashes are trimmed (as ur uses it:
+ * `/reference/` is `reference`, `.` the root); it must never climb out with `..`.
+ */
 function insideBrain(path: string): boolean {
-	const p = normalize(path.replace(/\/+$/, ""));
-	return p !== null && p !== "";
+	return normalize(trimSlashes(path)) !== null;
 }
 
 export function trimSlashes(path: string): string {

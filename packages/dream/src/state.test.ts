@@ -105,6 +105,17 @@ describe("state", () => {
 		expect(saved.endsWith("}\n")).toBe(true);
 	});
 
+	it("re-emits unknown nested objects with sorted keys, as serde_json does", () => {
+		const st = parseState(
+			'{"zz": {"b": 1, "a": [{"y": 1, "x": 2}]}, "refs": {}}',
+			"state.json",
+			HOME,
+		);
+		expect(serializeState(st)).toContain(
+			'"zz": {\n    "a": [\n      {\n        "x": 2,\n        "y": 1\n      }\n    ],\n    "b": 1\n  }',
+		);
+	});
+
 	it("an absent file is the empty state; a malformed one is an error", () => {
 		const brain = tempDir();
 		expect(serializeState(loadState(brain, HOME))).toBe(

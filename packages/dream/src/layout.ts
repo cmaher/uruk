@@ -3,12 +3,13 @@
  * project; DREAM.md folder paths (`reference`, `working`) are relative to each section. A brain
  * with neither `shared/` nor `projects/` (an ur brain) is one section: the brain root.
  *
- * Only sections present on disk are listed, so a sparse checkout checks what it has.
+ * Only sections present on disk are listed, so a sparse checkout checks what it has. Paths
+ * outside a sparse checkout's set are absent: links into them cannot be judged here.
  */
 import { readdirSync, statSync } from "node:fs";
 import { join as pathJoin } from "node:path";
 import type { Config, Role } from "./config.js";
-import { compare, join } from "./files.js";
+import { compare, git, join, lines } from "./files.js";
 
 export const SHARED = "shared";
 export const PROJECTS = "projects";
@@ -17,6 +18,7 @@ export class Layout {
 	private constructor(
 		/** Section paths, brain-relative; `[""]` for a single-section brain. */
 		readonly sections: string[],
+		private readonly sparse: Sparse | null,
 	) {}
 
 	static load(brain: string): Layout {
@@ -26,7 +28,8 @@ export class Layout {
 			})?.isDirectory() ?? false;
 		const shared = isDir(SHARED);
 		const projects = isDir(PROJECTS);
-		if (!shared && !projects) return new Layout([""]);
+		const sparse = loadSparse(brain);
+		if (!shared && !projects) return new Layout([""], sparse);
 		const sections = shared ? [SHARED] : [];
 		if (projects) {
 			const keys = readdirSync(pathJoin(brain, PROJECTS), {
@@ -37,7 +40,7 @@ export class Layout {
 				.sort(compare);
 			sections.push(...keys);
 		}
-		return new Layout(sections);
+		return new Layout(sections, sparse);
 	}
 
 	/** Whether the brain is the single root section (ur's layout). */
@@ -52,19 +55,18 @@ export class Layout {
 	}
 
 	/**
-	 * Whether `rel` lies in a section that is not checked out (a sparse checkout): links into it
-	 * cannot be checked here.
+	 * Whether `rel` (a file or a directory) is outside a sparse checkout's set: not checked out
+	 * here, so links into it cannot be judged. In a full checkout nothing is absent.
 	 */
 	isAbsent(rel: string): boolean {
-		if (this.flat) return false;
-		const parts = rel.split("/");
-		const section =
-			parts[0] === SHARED
-				? SHARED
-				: parts[0] === PROJECTS && parts.length > 2
-					? join(PROJECTS, parts[1] as string)
-					: null;
-		return section !== null && !this.sections.includes(section);
+		const sp = this.sparse;
+		if (sp === null) return false;
+		const inside = sp.dirs.some(
+			(d) => rel === d || rel.startsWith(`${d}/`) || d.startsWith(`${rel}/`),
+		);
+		if (inside) return false;
+		// Cone mode always checks out top-level files; a top-level directory must be listed.
+		return rel.includes("/") || sp.topDirs.has(rel);
 	}
 
 	/** `rel` relative to its section (unchanged outside any section). */
@@ -84,4 +86,24 @@ export class Layout {
 	isOffLimits(cfg: Config, rel: string): boolean {
 		return cfg.isOffLimits(rel) || cfg.isOffLimits(this.local(rel));
 	}
+}
+
+interface Sparse {
+	/** `git sparse-checkout list`: the directories checked out. */
+	dirs: string[];
+	/** Top-level directories at HEAD. */
+	topDirs: Set<string>;
+}
+
+/** The sparse-checkout set, or `null` for a full checkout (or no git). */
+function loadSparse(brain: string): Sparse | null {
+	if (git(brain, ["config", "--bool", "core.sparseCheckout"]) !== "true") {
+		return null;
+	}
+	const list = git(brain, ["sparse-checkout", "list"]) ?? "";
+	const dirs = lines(list)
+		.map((l) => l.replace(/^\/+|\/+$/g, ""))
+		.filter((l) => l !== "");
+	const top = git(brain, ["ls-tree", "-d", "--name-only", "HEAD"]) ?? "";
+	return { dirs, topDirs: new Set(lines(top)) };
 }

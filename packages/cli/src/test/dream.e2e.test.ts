@@ -81,7 +81,12 @@ test("dream resolves the cwd's brain and checks ticket refs through uruk", async
 		summary: Record<string, number>;
 		refs: Record<string, { state: string; done: boolean | null }>;
 	}>(["dream", "check", "--brain", "main"]);
-	expect(check.summary).toMatchObject({ total: 3, done: 2, not_done: 1 });
+	expect(check.summary).toMatchObject({
+		total: 3,
+		done: 1,
+		not_done: 1,
+		unknown: 1,
+	});
 	expect(check.refs["ticket:gs-1"]).toMatchObject({
 		state: "closed",
 		done: true,
@@ -92,7 +97,7 @@ test("dream resolves the cwd's brain and checks ticket refs through uruk", async
 	});
 	expect(check.refs["ticket:gs-99"]).toMatchObject({
 		state: "missing",
-		done: true,
+		done: null,
 	});
 	const state = JSON.parse(
 		readFileSync(join(brain, ".dream/state.json"), "utf8"),

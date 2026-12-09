@@ -31,7 +31,9 @@ export function newestReport(brain: string): Report | null {
 		throw new DreamError(`reading ${dir}: ${(e as Error).message}`);
 	}
 	const dates = names
-		.filter((n) => n.endsWith(".md") && isDate(n.slice(0, -3)))
+		.filter(
+			(n) => n.length === 13 && n.endsWith(".md") && isDate(n.slice(0, -3)),
+		)
 		.map((n) => n.slice(0, -3))
 		.sort();
 	const newest = dates.at(-1);

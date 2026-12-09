@@ -77,8 +77,7 @@ export function schedule(
 		const text = files.read(brain, file);
 		const lv = files.lastVerified(text, files.frontmatter(text));
 		const rec = state.reviews[file];
-		const last =
-			rec && files.isDate(rec.last_reviewed) ? rec.last_reviewed : null;
+		const last = rec ? files.parseDate(rec.last_reviewed) : null;
 		const interval = rec?.interval_days ?? initial;
 		// Never reviewed: due one interval after its last verification, else after it last
 		// changed (git, or mtime when history starts at `brain: init`).

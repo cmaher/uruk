@@ -46,6 +46,12 @@ id = "{key}"
 patterns = ['(?P<key>uruk-\\d+)']
 check = ["sh", "-c", "exit 9"]
 done = ["closed"]
+
+[[ref_kinds]]
+kind = "slow"
+patterns = ['S-\\d+']
+check = ["sh", "-c", "sleep 5; echo x"]
+done = ["x"]
 \`\`\``);
 
 const one = (kind: string, v: string, lookup?: TicketLookup) =>
@@ -104,7 +110,8 @@ describe("check", () => {
 		};
 		expect(await one("ticket", "uruk-1", lookup)).toEqual(["closed", true]);
 		expect(await one("ticket", "uruk-2", lookup)).toEqual(["open", false]);
-		expect(await one("ticket", "uruk-3", lookup)).toEqual(["missing", true]);
+		// A missing ticket (a typo?) is unknown, so it is checked again next run.
+		expect(await one("ticket", "uruk-3", lookup)).toEqual(["missing", null]);
 		expect(await one("ticket", "nope", lookup)).toEqual(["unparsed", null]);
 		expect(seen).toEqual(["uruk-1", "uruk-2", "uruk-3"]);
 		// Other kinds still run their commands; without a lookup the command runs.
@@ -116,6 +123,15 @@ describe("check", () => {
 		await expect(one("ticket", "uruk-1", failing)).rejects.toThrow(
 			"server down",
 		);
+	});
+
+	it("times out a command whose child keeps stdout open", async () => {
+		const start = Date.now();
+		const r = await runOne(CFG, parseRef(CFG, "slow", "S-1"), {
+			timeoutMs: 200,
+		});
+		expect(r).toEqual(["timeout", null]);
+		expect(Date.now() - start).toBeLessThan(2000);
 	});
 
 	it("does not re-run refs cached as done", async () => {

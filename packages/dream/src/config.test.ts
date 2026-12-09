@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Config, expand, fill, fillEscaped } from "./config.js";
+import { isDate, parseDate } from "./files.js";
 import { Glob } from "./glob.js";
-import { compileRust } from "./regex.js";
+import { compileRust, escapeRegex } from "./regex.js";
 import { SAMPLE } from "./testing.js";
 
 function parseError(text: string): string {
@@ -12,6 +13,9 @@ function parseError(text: string): string {
 	}
 	throw new Error("parsed");
 }
+
+const folder = (path: string) =>
+	`\`\`\`toml\n[[folders]]\npath = ${JSON.stringify(path)}\nrole = "durable"\n\`\`\`\n`;
 
 describe("config", () => {
 	it("parses the sample and fills defaults", () => {
@@ -88,10 +92,28 @@ describe("config", () => {
 		expect(parseError('```toml\noff_limits = ["a/***"]\n```\n')).toContain(
 			"off_limits",
 		);
-		for (const path of ["../x", "/etc", "a/../..", ""]) {
-			const text = `\`\`\`toml\n[[folders]]\npath = ${JSON.stringify(path)}\nrole = "durable"\n\`\`\`\n`;
-			expect(parseError(text)).toContain("is outside the brain");
+		for (const path of ["../x", "/../x", "a/../.."]) {
+			expect(parseError(folder(path))).toContain("is outside the brain");
 		}
+	});
+
+	it("accepts folder paths with slashes at either end, and the root, as ur does", () => {
+		for (const path of ["/reference/", "reference/", ".", "/"]) {
+			expect(() => Config.parse(folder(path))).not.toThrow();
+		}
+		const cfg = Config.parse(folder("/reference/"));
+		expect(cfg.folders("durable")).toEqual(["reference"]);
+	});
+
+	it("reads one-digit months and days in dates, as chrono's %Y-%m-%d does", () => {
+		expect(
+			Config.parse('```toml\n[harvest]\nsince = "2026-1-5"\n```\n').raw.harvest
+				.since,
+		).toBe("2026-1-5");
+		expect(isDate("2026-1-5")).toBe(true);
+		expect(parseDate("2026-1-5")).toBe("2026-01-05");
+		expect(isDate("2026-2-30")).toBe(false);
+		expect(isDate("2026-001-05")).toBe(false);
 	});
 
 	it("fill substitutes known names only", () => {
@@ -106,8 +128,26 @@ describe("rust regex and glob syntax", () => {
 	it("translates named groups and leading flags", () => {
 		const re = compileRust("(?mi)^(?P<a>x)\\(?P<b>(?<c>y)");
 		expect(re.names).toEqual(["a", "c"]);
-		expect(re.regex.flags).toBe("gim");
+		expect(re.regex.flags).toBe("gimu");
+		expect(() => compileRust("a(?i)b")).toThrow("only supported at the start");
 		expect(() => compileRust("(?x)a")).toThrow("unsupported inline flag");
+	});
+
+	it("has Rust's Unicode classes, POSIX classes and escapes", () => {
+		const first = (p: string, t: string) =>
+			compileRust(p).regex.exec(t)?.[0] ?? null;
+		expect(first("T-[[:digit:]]+", "see T-42.")).toBe("T-42");
+		expect(first("[[:alpha:]_]+", "été x_y")).toBe("t");
+		expect(first(String.raw`\p{L}+`, "1 Ünïcode")).toBe("Ünïcode");
+		expect(first(String.raw`\pL+`, "1 Ünïcode")).toBe("Ünïcode");
+		expect(first(String.raw`\w+`, "café au lait")).toBe("café");
+		expect(first(String.raw`\d+`, "x ٣٤ y")).toBe("٣٤");
+		expect(first(String.raw`\bé\w*`, "un été")).toBe("été");
+		expect(first(String.raw`a\#b\&c\~d\-e`, "a#b&c~d-e")).toBe("a#b&c~d-e");
+		expect(first(String.raw`[\w-]+`, "x-ü!")).toBe("x-ü");
+		expect(first("[]a]+", "b]a]")).toBe("]a]");
+		const v = "a#b&c~d-e.f";
+		expect(first(`^${escapeRegex(v)}$`, v)).toBe(v);
 	});
 
 	it("matches globs like glob::Pattern", () => {

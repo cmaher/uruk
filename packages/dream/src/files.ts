@@ -3,23 +3,28 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join as pathJoin, relative, sep } from "node:path";
 import { DreamError } from "./errors.js";
+import { rustRegex } from "./regex.js";
 
 const SKIP_DIRS = new Set([".git", ".dream"]);
 const TEXT_EXTS = new Set(["md", "markdown", "txt"]);
 /** Absolute links into the brain as ur workers saw it (the container mount point). */
 const MOUNT_PREFIX = "/brain/";
 
-const LINK_RE = /\[[^\]]*\]\(([^)\s]+)\)/g;
+// ur's patterns, in Rust syntax so `\w`, `\s` and `\d` keep their Unicode meaning.
+const LINK_RE = rustRegex(String.raw`\[[^\]]*\]\(([^)\s]+)\)`, true);
 /**
  * `@path` imports: the target must look like a path (contain `/` or `.`), so a line that starts
  * with an `@mention` is not mistaken for one.
  */
-const IMPORT_RE = /^@(\S*[./]\S*)/gm;
-const URL_RE = /^[A-Za-z][\w+.-]*:/;
-const LAST_VERIFIED_RE = /^Last verified:\s*(\d{4}-\d{2}-\d{2})/im;
-const FM_REF_RE = /^\s+-\s*([\w-]+)\s*:\s*(.+)$/;
-const FM_KEY_RE = /^([\w-]+)\s*:\s*(.*)$/;
-const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const IMPORT_RE = rustRegex(String.raw`(?m)^@(\S*[./]\S*)`, true);
+const URL_RE = rustRegex(String.raw`^[A-Za-z][\w+.-]*:`);
+const LAST_VERIFIED_RE = rustRegex(
+	String.raw`(?mi)^Last verified:\s*(\d{4}-\d{2}-\d{2})`,
+);
+const FM_REF_RE = rustRegex(String.raw`^\s+-\s*([\w-]+)\s*:\s*(.+)$`);
+const FM_KEY_RE = rustRegex(String.raw`^([\w-]+)\s*:\s*(.*)$`);
+/** chrono's `%Y-%m-%d`: month and day take one or two digits. */
+const DATE_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
 
 /** Byte-order string comparison, the order Rust's sorted strings and `BTreeMap` keys use. */
 export function compare(a: string, b: string): number {
@@ -201,20 +206,30 @@ export function lastVerified(
 ): string | null {
 	const raw =
 		fm?.fields.get("last-verified") ?? LAST_VERIFIED_RE.exec(text)?.[1];
-	return raw !== undefined && isDate(raw) ? raw : null;
+	return raw === undefined ? null : parseDate(raw);
 }
 
-/** A real calendar date written `YYYY-MM-DD`. */
-export function isDate(text: string): boolean {
+/**
+ * A real calendar date as chrono's `%Y-%m-%d` reads it (`2026-1-5` too), written back as
+ * `YYYY-MM-DD`; `null` when `text` is not one.
+ */
+export function parseDate(text: string): string | null {
 	const m = DATE_RE.exec(text);
-	if (!m) return false;
+	if (!m) return null;
 	const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
 	const date = new Date(Date.UTC(y, mo - 1, d));
-	return (
+	const valid =
 		date.getUTCFullYear() === y &&
 		date.getUTCMonth() === mo - 1 &&
-		date.getUTCDate() === d
-	);
+		date.getUTCDate() === d;
+	if (!valid) return null;
+	const p = (n: number) => String(n).padStart(2, "0");
+	return `${m[1]}-${p(mo)}-${p(d)}`;
+}
+
+/** Whether `text` is a date `parseDate` reads. */
+export function isDate(text: string): boolean {
+	return parseDate(text) !== null;
 }
 
 /**

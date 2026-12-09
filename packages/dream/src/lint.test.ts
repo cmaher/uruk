@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Config } from "./config.js";
 import { Layout } from "./layout.js";
 import { type IndexedFile, lint } from "./lint.js";
-import { SAMPLE, tempDir, write } from "./testing.js";
+import { gitRun, SAMPLE, tempDir, write } from "./testing.js";
 
 const names = (v: IndexedFile[]) => v.map((f) => f.file);
 
@@ -102,21 +102,57 @@ describe("lint", () => {
 		expect(r.unlisted_folders).toEqual(["misc", "projects/hyp/scratchpad"]);
 	});
 
+	it("line refs follow Rust's Unicode word characters", () => {
+		const b = tempDir();
+		write(b, "DREAM.md", SAMPLE);
+		write(b, "reference/CLAUDE.md", "- [N](n.md)\n");
+		write(b, "reference/n.md", "see ünï/fïle.ts:12 and é.ts:3\n");
+		expect(run(b).line_refs[0]?.examples.map((e) => e.ref)).toEqual([
+			"ünï/fïle.ts:12",
+			"é.ts:3",
+		]);
+	});
+
 	it("a sparse checkout lints only the sections present", () => {
 		const b = tempDir();
+		gitRun(b, ["init", "-q"]);
+		write(b, "DREAM.md", SAMPLE);
+		write(b, "shared/reference/a.md", "x");
+		write(b, "projects/other/x.md", "x");
+		write(b, "projects/hyp/reference/CLAUDE.md", "- [B](b.md)\n");
+		write(
+			b,
+			"projects/hyp/reference/b.md",
+			"[shared](../../../shared/reference/a.md) [other](../../other/x.md) " +
+				"[dir](../../other/) [gone](gone.md)",
+		);
+		gitRun(b, ["add", "-A"]);
+		gitRun(b, ["commit", "-q", "-m", "init"]);
+		gitRun(b, ["sparse-checkout", "set", "projects/hyp"]);
+		expect(Layout.load(b).sections).toEqual(["projects/hyp"]);
+		const r = run(b);
+		// Links outside the sparse set are not judged; a missing file inside it is broken.
+		expect(r.broken_links.map((l) => l.resolved)).toEqual([
+			"projects/hyp/reference/gone.md",
+		]);
+		expect(r.unlisted_folders).toEqual([]);
+	});
+
+	it("in a full checkout, links to a missing section are broken", () => {
+		const b = tempDir();
+		gitRun(b, ["init", "-q"]);
 		write(b, "DREAM.md", SAMPLE);
 		write(b, "projects/hyp/reference/CLAUDE.md", "- [B](b.md)\n");
 		write(
 			b,
 			"projects/hyp/reference/b.md",
-			"[shared](../../../shared/reference/a.md) [other](../../other/x.md) [gone](gone.md)",
+			"[shared](../../../shared/reference/a.md) [dir](../../other/)",
 		);
-		expect(Layout.load(b).sections).toEqual(["projects/hyp"]);
-		const r = run(b);
-		// Links into sections not checked out are not judged; a missing file in hyp is broken.
-		expect(r.broken_links.map((l) => l.resolved)).toEqual([
-			"projects/hyp/reference/gone.md",
+		gitRun(b, ["add", "-A"]);
+		gitRun(b, ["commit", "-q", "-m", "init"]);
+		expect(run(b).broken_links.map((l) => l.resolved)).toEqual([
+			"shared/reference/a.md",
+			"projects/other",
 		]);
-		expect(r.unlisted_folders).toEqual([]);
 	});
 });

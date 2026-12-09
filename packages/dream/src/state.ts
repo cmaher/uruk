@@ -148,9 +148,20 @@ export function serializeState(st: State): string {
 	for (const [k, v] of Object.entries(st.extra).sort(([a], [b]) =>
 		compare(a, b),
 	)) {
-		out[k] = v;
+		out[k] = sortedDeep(v);
 	}
 	return `${JSON.stringify(out, null, 2)}\n`;
+}
+
+/** Unknown values with every nested object's keys sorted, as ur's `serde_json::Map` writes them. */
+function sortedDeep(v: unknown): unknown {
+	if (Array.isArray(v)) return v.map(sortedDeep);
+	if (typeof v !== "object" || v === null) return v;
+	return Object.fromEntries(
+		Object.entries(v)
+			.sort(([a], [b]) => compare(a, b))
+			.map(([k, x]) => [k, sortedDeep(x)]),
+	);
 }
 
 export function saveState(brain: string, st: State): void {

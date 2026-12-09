@@ -62,4 +62,13 @@ describe("files", () => {
 		);
 		expect(lastVerified("Last verified: 2025-02-30\n", null)).toBeNull();
 	});
+
+	it("frontmatter keys and ref kinds may be Unicode; dates may have one-digit parts", () => {
+		const text =
+			"---\nstätus: ok\nrefs:\n  - tïcket: T-1\nlast-verified: 2026-1-5\n---\n";
+		const fm = frontmatter(text);
+		expect(fm?.fields.get("stätus")).toBe("ok");
+		expect(fm?.refs).toEqual([["tïcket", "T-1"]]);
+		expect(lastVerified(text, fm)).toBe("2026-01-05");
+	});
 });

@@ -13,7 +13,7 @@
 import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type Config, expand } from "./config.js";
-import { compare, lines } from "./files.js";
+import { compare, lines, parseDate } from "./files.js";
 import { expandGlob } from "./glob.js";
 import { localDate } from "./refs.js";
 import { type SessionCursor, type State, sessionKey } from "./state.js";
@@ -117,6 +117,8 @@ export function harvest(
 	home: string | null,
 ): Harvested {
 	const h = cfg.raw.harvest;
+	// Validated with the config; compared as `YYYY-MM-DD` (`2026-1-5` is `2026-01-05`).
+	const since = h.since === null ? null : parseDate(h.since);
 	const errors: ReadError[] = [];
 	const globs: GlobMatch[] = [];
 	const transcriptDirs = expandGlobs(
@@ -131,7 +133,7 @@ export function harvest(
 	const cursors: [string, number][] = [];
 	let remaining = 0;
 	let skipped = 0;
-	for (const c of candidates(transcriptDirs, st, asOf, h.since, home, errors)) {
+	for (const c of candidates(transcriptDirs, st, asOf, since, home, errors)) {
 		if (sessions.length === h.max_sessions) {
 			remaining += 1;
 			continue;
@@ -152,7 +154,7 @@ export function harvest(
 			? null
 			: parseInstant(st.harvest.memory_as_of);
 	const inWindow = (m: Instant) =>
-		m <= asOf && (after === null || m > after) && onOrAfter(m, h.since);
+		m <= asOf && (after === null || m > after) && onOrAfter(m, since);
 	const memory = memoryFiles(memoryDirs, inWindow, h.max_message_chars, errors);
 	return {
 		report: {
