@@ -3,6 +3,7 @@ import type { Route } from "@uruk/contract";
 import { UrukError } from "@uruk/core";
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
+import type { AppEnv } from "./auth.js";
 import { invalidRequest } from "./errors.js";
 
 /** `:name` placeholders of a contract path, as a union of names. */
@@ -45,7 +46,7 @@ export interface MountOptions {
  * with the route's schemas (failures are `invalid_argument`) and the result is
  * wrapped in the `{data}` envelope.
  */
-export function mounter(app: Hono, options: MountOptions = {}): Mount {
+export function mounter(app: Hono<AppEnv>, options: MountOptions = {}): Mount {
 	return (route, handler) => {
 		app.on(route.method, route.path, async (c) => {
 			const query = route.query

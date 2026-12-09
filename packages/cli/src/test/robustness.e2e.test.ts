@@ -305,7 +305,7 @@ test("an invalid OUTPUT_FORMAT is a usage error before any request", async () =>
 test("--output json is byte-for-byte the server's response body", async () => {
 	const { json, run, socketPath } = e2e();
 	await json(["project", "add", "gs", "--name", "G"]);
-	const body = await rawGet(socketPath, "/projects/gs");
+	const body = await rawGet(socketPath, "/api/projects/gs");
 	const res = await run(["--output", "json", "project", "show", "gs"]);
 	expect(res.stdout).toBe(`${body}\n`);
 });

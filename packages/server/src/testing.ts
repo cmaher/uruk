@@ -3,12 +3,15 @@ import { type Managers, testManagers } from "@uruk/core";
 import type { Hono } from "hono";
 import type { z } from "zod";
 import { createApp } from "./app.js";
+import { type AppEnv, SOCKET_ENV } from "./auth.js";
 
 type Init = { body?: unknown; query?: Record<string, string> };
 
 export interface TestApp {
-	app: Hono;
+	app: Hono<AppEnv>;
 	m: Managers;
+	/** `app.request` as if over the socket (no auth). */
+	request(path: string, init?: RequestInit): Promise<Response>;
 	/** Calls a contract route; asserts a 200 whose `data` matches the route's response schema. */
 	ok<R extends Route>(
 		route: R,
@@ -23,17 +26,25 @@ export interface TestApp {
 	): Promise<{ status: number; code: string; message: string }>;
 }
 
-/** A fresh app over an in-memory DB, for `app.request()` tests. */
+/**
+ * A fresh app over an in-memory DB, for `app.request()` tests. Requests go in
+ * as socket requests; there is no token file, so anything else fails.
+ */
 export function testApp(): TestApp {
 	const m = testManagers();
-	const app = createApp(m, { checkResponses: true });
+	const app = createApp(m, {
+		checkResponses: true,
+		tokenPath: "/nonexistent/uruk-test-token",
+	});
+	const request = async (path: string, init?: RequestInit) =>
+		app.request(path, init, SOCKET_ENV);
 	const send = (
 		route: Route,
 		params: Record<string, string> = {},
 		init: Init = {},
 	) => {
 		const query = init.query ? `?${new URLSearchParams(init.query)}` : "";
-		return app.request(buildPath(route.path, params) + query, {
+		return request(buildPath(route.path, params) + query, {
 			method: route.method,
 			...(init.body === undefined
 				? {}
@@ -51,6 +62,7 @@ export function testApp(): TestApp {
 	return {
 		app,
 		m,
+		request,
 		async ok<R extends Route>(
 			route: R,
 			params?: Record<string, string>,

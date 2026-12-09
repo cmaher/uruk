@@ -39,8 +39,8 @@ test("unknown query parameters are rejected by name", async () => {
 });
 
 test("a repeated query parameter asks for a comma-separated list", async () => {
-	const { app } = testApp();
-	const res = await app.request("/tickets?status=open&status=closed");
+	const t = testApp();
+	const res = await t.request("/api/tickets?status=open&status=closed");
 	expect(res.status).toBe(400);
 	expect(await res.json()).toEqual({
 		error: {
@@ -61,11 +61,11 @@ test("an invalid rank body says exactly one of before/after is required", async 
 });
 
 test("unknown route is a not_found envelope", async () => {
-	const { app } = testApp();
-	const res = await app.request("/nope");
+	const t = testApp();
+	const res = await t.request("/api/nope");
 	expect(res.status).toBe(404);
 	expect(await res.json()).toEqual({
-		error: { code: "not_found", message: "no route for GET /nope" },
+		error: { code: "not_found", message: "no route for GET /api/nope" },
 	});
 });
 
@@ -115,9 +115,9 @@ test("unknown body field is rejected", async () => {
 });
 
 test("malformed or missing JSON body is 400 invalid_argument", async () => {
-	const { app } = testApp();
+	const t = testApp();
 	for (const body of ["{not json", undefined]) {
-		const res = await app.request("/projects", { method: "POST", body });
+		const res = await t.request("/api/projects", { method: "POST", body });
 		expect(res.status).toBe(400);
 		expect(await res.json()).toEqual({
 			error: { code: "invalid_argument", message: "request body must be JSON" },

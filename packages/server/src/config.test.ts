@@ -19,6 +19,8 @@ test("defaults to ~/.uruk without URUK_HOME", () => {
 		home: join(homedir(), ".uruk"),
 		socketPath: join(homedir(), ".uruk", "server.sock"),
 		dbPath: join(homedir(), ".uruk", "uruk.db"),
+		tokenPath: join(homedir(), ".uruk", "token"),
+		httpHost: "127.0.0.1",
 	});
 });
 
@@ -27,6 +29,8 @@ test("URUK_HOME relocates everything when config.toml is absent", () => {
 		home,
 		socketPath: join(home, "server.sock"),
 		dbPath: join(home, "uruk.db"),
+		tokenPath: join(home, "token"),
+		httpHost: "127.0.0.1",
 	});
 });
 
@@ -54,3 +58,34 @@ test("unknown keys and bad TOML are rejected", () => {
 	writeFileSync(join(home, "config.toml"), "socket_path = \n");
 	expect(() => loadConfig({ URUK_HOME: home })).toThrow("invalid config");
 });
+
+test("http_port and http_host enable a loopback TCP listener", () => {
+	writeFileSync(
+		join(home, "config.toml"),
+		'http_port = 7477\nhttp_host = "::1"\n',
+	);
+	expect(loadConfig({ URUK_HOME: home })).toMatchObject({
+		httpPort: 7477,
+		httpHost: "::1",
+	});
+	writeFileSync(join(home, "config.toml"), 'http_host = "127.0.0.2"\n');
+	expect(loadConfig({ URUK_HOME: home }).httpHost).toBe("127.0.0.2");
+});
+
+test.each(["0.0.0.0", "::", "192.168.1.5", "100.64.0.1", "example.com"])(
+	"non-loopback http_host %s is refused",
+	(host) => {
+		writeFileSync(join(home, "config.toml"), `http_host = "${host}"\n`);
+		expect(() => loadConfig({ URUK_HOME: home })).toThrow(
+			`http_host ${host} is not a loopback address`,
+		);
+	},
+);
+
+test.each(["0", "70000", '"7477"', "74.5"])(
+	"http_port %s is invalid",
+	(port) => {
+		writeFileSync(join(home, "config.toml"), `http_port = ${port}\n`);
+		expect(() => loadConfig({ URUK_HOME: home })).toThrow("invalid config");
+	},
+);

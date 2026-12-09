@@ -39,7 +39,7 @@ test("import errors map to invalid_argument and conflict", async () => {
 
 test("a body over the size limit is rejected before parsing", async () => {
 	const t = testApp();
-	const res = await t.app.request(routes.importUr.path, {
+	const res = await t.request(routes.importUr.path, {
 		method: "POST",
 		headers: {
 			"content-type": "text/plain",

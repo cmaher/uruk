@@ -55,12 +55,12 @@ function get(socketPath: string, path: string): Promise<unknown> {
 test("serves /health over a 0600 socket in a 0700 home", async () => {
 	const server = await start();
 	expect(server.socketPath).toBe(join(home, "server.sock"));
-	expect(await get(server.socketPath, "/health")).toEqual({
+	expect(await get(server.socketPath, "/api/health")).toEqual({
 		data: { status: "ok" },
 	});
 	expect(statSync(server.socketPath).mode & 0o777).toBe(0o600);
 	expect(statSync(home).mode & 0o777).toBe(0o700);
-	expect(await get(server.socketPath, "/projects")).toEqual({ data: [] });
+	expect(await get(server.socketPath, "/api/projects")).toEqual({ data: [] });
 });
 
 test("refuses to start while a live server answers on the socket", async () => {
@@ -83,7 +83,7 @@ test("replaces a stale socket", async () => {
 	expect(statSync(config.socketPath).isSocket()).toBe(true);
 
 	const server = await start();
-	expect(await get(server.socketPath, "/health")).toEqual({
+	expect(await get(server.socketPath, "/api/health")).toEqual({
 		data: { status: "ok" },
 	});
 });
@@ -111,7 +111,11 @@ test("a second home pointing at the same db_path is refused", async () => {
 	const other = join(home, "..", "other");
 	await expect(
 		startServer(
-			{ home: other, socketPath: join(other, "s.sock"), dbPath: config.dbPath },
+			{
+				...loadConfig({ URUK_HOME: other }),
+				socketPath: join(other, "s.sock"),
+				dbPath: config.dbPath,
+			},
 			{ handleSignals: false },
 		),
 	).rejects.toThrow(`already running (pid ${process.pid})`);
@@ -125,7 +129,7 @@ test("a stale lock left by a dead pid is taken over and released on close", asyn
 	expect(readFileSync(`${config.dbPath}.lock`, "utf8")).toBe(
 		`${process.pid}\n`,
 	);
-	expect(await get(server.socketPath, "/health")).toEqual({
+	expect(await get(server.socketPath, "/api/health")).toEqual({
 		data: { status: "ok" },
 	});
 	await started.pop()?.close();

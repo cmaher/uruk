@@ -1,18 +1,22 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
-import { connect } from "node:net";
-import { dirname } from "node:path";
+import { type AddressInfo, connect } from "node:net";
+import { dirname, join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
 import { createManagers, type Db, migrate, openDatabase } from "@uruk/core";
 import { createApp } from "./app.js";
-import { loadConfig, type ServerConfig } from "./config.js";
+import { SOCKET_ENV } from "./auth.js";
+import { assertLoopback, loadConfig, type ServerConfig } from "./config.js";
 import { acquireDbLock } from "./lock.js";
+import { ensureToken } from "./token.js";
 
 /** macOS `sun_path` holds 104 bytes including the terminating NUL. */
 const MAX_SOCKET_PATH_BYTES = 103;
 
 export interface RunningServer {
 	socketPath: string;
+	/** `http://<host>:<port>` of the TCP listener, when `http_port` is set. */
+	httpUrl?: string;
 	/** Stops accepting connections, closes the DB and removes the socket. */
 	close(): Promise<void>;
 }
@@ -24,9 +28,11 @@ export interface StartOptions {
 
 /**
  * Takes the DB's single-writer lock, opens and migrates the DB (files 0600)
- * and serves the app on the Unix socket (mode 0600). Refuses to start when
- * another live server holds the DB lock or answers on the socket; a stale
- * lock or socket left by a crash is replaced.
+ * and serves the app on the Unix socket (mode 0600) and, when `http_port` is
+ * set, on loopback TCP. Socket requests are trusted; TCP requests go through
+ * the app's auth (token file created 0600 here). Refuses to start when
+ * another live server holds the DB lock or answers on the socket, or the
+ * port is taken; a stale lock or socket left by a crash is replaced.
  */
 export async function startServer(
 	config: ServerConfig = loadConfig(),
@@ -44,21 +50,65 @@ export async function startServer(
 	chmodSync(config.home, 0o700);
 	mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
 	mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
+	if (config.httpPort !== undefined) assertLoopback(config.httpHost);
+	withUmask(() => ensureToken(config.tokenPath));
 
 	const lockPath = acquireDbLock(dbPath);
 	let db: Db | undefined;
+	const servers: Server[] = [];
 	try {
 		await clearStaleSocket(socketPath);
 		db = withUmask(() => openPrivateDatabase(dbPath));
-		const app = createApp(createManagers(db));
-		const server = createAdaptorServer({ fetch: app.fetch }) as Server;
-		await listen(server, socketPath);
-		return running(server, db, lockPath, socketPath, options);
+		const app = createApp(createManagers(db), { tokenPath: config.tokenPath });
+		const socketServer = createAdaptorServer({
+			fetch: (req, env) => app.fetch(req, { ...env, ...SOCKET_ENV }),
+		}) as Server;
+		await listen(socketServer, socketPath);
+		servers.push(socketServer);
+		let httpUrl: string | undefined;
+		if (config.httpPort !== undefined) {
+			const tcp = createAdaptorServer({ fetch: app.fetch }) as Server;
+			httpUrl = await listenTcp(tcp, config);
+			servers.push(tcp);
+		}
+		return running(servers, db, lockPath, socketPath, httpUrl, options);
 	} catch (err) {
+		await Promise.all(servers.map(closeServer));
+		if (servers.length > 0) rmSync(socketPath, { force: true });
 		db?.close();
 		rmSync(lockPath, { force: true });
 		throw err;
 	}
+}
+
+/** Binds `http_host:http_port`; a taken port names the port and the config key. */
+function listenTcp(server: Server, config: ServerConfig): Promise<string> {
+	const { httpHost, httpPort } = config;
+	return new Promise((resolve, reject) => {
+		const onError = (err: NodeJS.ErrnoException) => {
+			reject(
+				err.code === "EADDRINUSE"
+					? new Error(
+							`port ${httpPort} on ${httpHost} is already in use; set a free http_port in ${join(config.home, "config.toml")}`,
+						)
+					: err,
+			);
+		};
+		server.once("error", onError);
+		server.listen(httpPort, httpHost, () => {
+			server.off("error", onError);
+			const { port } = server.address() as AddressInfo;
+			const host = httpHost.includes(":") ? `[${httpHost}]` : httpHost;
+			resolve(`http://${host}:${port}`);
+		});
+	});
+}
+
+function closeServer(server: Server): Promise<void> {
+	return new Promise((resolve, reject) => {
+		server.close((err) => (err ? reject(err) : resolve()));
+		server.closeAllConnections();
+	});
 }
 
 /** Runs `fn` with umask 077 so files it creates are private to this user. */
@@ -85,10 +135,11 @@ function openPrivateDatabase(dbPath: string): Db {
 }
 
 function running(
-	server: Server,
+	servers: Server[],
 	db: Db,
 	lockPath: string,
 	socketPath: string,
+	httpUrl: string | undefined,
 	options: StartOptions,
 ): RunningServer {
 	let closing: Promise<void> | undefined;
@@ -99,17 +150,14 @@ function running(
 		});
 	};
 	const close = () => {
-		closing ??= new Promise<void>((resolve, reject) => {
-			process.off("SIGINT", onSignal);
-			process.off("SIGTERM", onSignal);
-			server.close((err) => {
-				db.close();
-				rmSync(socketPath, { force: true });
-				rmSync(lockPath, { force: true });
-				if (err) reject(err);
-				else resolve();
-			});
-			server.closeAllConnections();
+		process.off("SIGINT", onSignal);
+		process.off("SIGTERM", onSignal);
+		closing ??= Promise.allSettled(servers.map(closeServer)).then((results) => {
+			db.close();
+			rmSync(socketPath, { force: true });
+			rmSync(lockPath, { force: true });
+			const failed = results.find((r) => r.status === "rejected");
+			if (failed) throw failed.reason;
 		});
 		return closing;
 	};
@@ -117,7 +165,7 @@ function running(
 		process.on("SIGINT", onSignal);
 		process.on("SIGTERM", onSignal);
 	}
-	return { socketPath, close };
+	return { socketPath, ...(httpUrl === undefined ? {} : { httpUrl }), close };
 }
 
 /**
