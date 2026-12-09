@@ -26,6 +26,8 @@ export interface Uruk {
 	origin: string;
 	/** Runs the workspace `uruk` CLI against this server; rejects on a non-zero exit. */
 	cli(args: string[]): Promise<string>;
+	/** Stops the server and starts it again on the same home and port. */
+	restart(): Promise<void>;
 	/** Stops the server (SIGTERM, then SIGKILL) and removes the home. */
 	stop(): Promise<void>;
 }
@@ -46,13 +48,17 @@ export async function startUruk(): Promise<Uruk> {
 	chmodSync(tailscale, 0o755);
 	const env = cleanEnv({ URUK_HOME: home, TAILSCALE: tailscale });
 
-	const server = spawn(process.execPath, [CLI, "server"], {
-		env,
-		stdio: ["ignore", "pipe", "pipe"],
-	});
+	let server: ChildProcess;
 	let log = "";
-	server.stdout?.on("data", (c: Buffer) => (log += c));
-	server.stderr?.on("data", (c: Buffer) => (log += c));
+	const spawnServer = () => {
+		server = spawn(process.execPath, [CLI, "server"], {
+			env,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		server.stdout?.on("data", (c: Buffer) => (log += c));
+		server.stderr?.on("data", (c: Buffer) => (log += c));
+	};
+	spawnServer();
 	const killOnExit = () => server.kill("SIGKILL");
 	process.once("exit", killOnExit);
 
@@ -73,13 +79,21 @@ export async function startUruk(): Promise<Uruk> {
 		}
 	};
 	const origin = `http://127.0.0.1:${port}`;
-	try {
-		await waitForServer(origin, server, () => log);
-	} catch (err) {
-		await stop();
-		throw err;
-	}
-	return { origin, cli, stop };
+	const ready = async () => {
+		try {
+			await waitForServer(origin, server, () => log);
+		} catch (err) {
+			await stop();
+			throw err;
+		}
+	};
+	await ready();
+	const restart = async () => {
+		await terminate(server);
+		spawnServer();
+		await ready();
+	};
+	return { origin, cli, restart, stop };
 }
 
 /** Polls `/api/health` until it answers 200 (bounded). */

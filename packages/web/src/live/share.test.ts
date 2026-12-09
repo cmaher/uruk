@@ -178,6 +178,20 @@ describe("shareStream", () => {
 		expect(runs).toHaveLength(3);
 	});
 
+	it("a new leader whose first connect failed resyncs everyone once", async () => {
+		fresh();
+		const [leader, a, b] = [openTab(), openTab(), openTab()];
+		await settle();
+		leader?.close();
+		await settle();
+		// The runner's failed first attempt, then a reconnect (which resyncs).
+		runs[1]?.sink.status("reconnecting");
+		runs[1]?.sink.resync();
+		runs[1]?.sink.status("open");
+		await settle();
+		expect([a?.resyncs, b?.resyncs]).toEqual([1, 1]);
+	});
+
 	it("a waiting tab that closes never leads", async () => {
 		fresh();
 		const leader = openTab();

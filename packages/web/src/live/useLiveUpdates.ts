@@ -88,11 +88,12 @@ export function runEventStream(
 /**
  * Keeps the query cache live from `/api/events`, invalidating by change kind
  * and IDs (everything after a reconnect). Tabs share one stream through
- * `share` (`shareStream`); `null` gives this tab its own.
+ * `share` (`shareStream`; default the browser's, read once per mount);
+ * `null` gives this tab its own.
  */
 export function useLiveUpdates(
 	factory?: EventStreamFactory,
-	share: Share | null = browserShare(),
+	share?: Share | null,
 ): LiveStatus {
 	const queryClient = useQueryClient();
 	const client = useApiClient();
@@ -115,7 +116,7 @@ export function useLiveUpdates(
 			(target, signal) => runEventStream(open, target, signal),
 			sink,
 			controller.signal,
-			shareRef.current,
+			shareRef.current === undefined ? browserShare() : shareRef.current,
 		);
 		return () => controller.abort();
 	}, [queryClient, client]);

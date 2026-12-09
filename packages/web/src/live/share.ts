@@ -90,7 +90,10 @@ export function shareStream(
 		leader = true;
 		const broadcast: LiveSink = {
 			data: (data) => send({ type: "data", data }),
-			resync: () => send({ type: "resync" }),
+			resync: () => {
+				takeover = false; // a reconnect's resync covers the takeover
+				send({ type: "resync" });
+			},
 			status: (next) => {
 				status = next;
 				send({ type: "status", status: next });

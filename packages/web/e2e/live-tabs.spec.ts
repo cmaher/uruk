@@ -13,7 +13,7 @@ test.afterAll(async () => {
 	await uruk?.stop();
 });
 
-test(`${TABS} tabs share one live stream, handed over when the leader closes`, async ({
+test(`${TABS} tabs share one live stream, handed over when the leader closes, resynced after a server restart`, async ({
 	context,
 }) => {
 	if (!uruk) throw new Error("uruk-server did not start");
@@ -58,4 +58,16 @@ test(`${TABS} tabs share one live stream, handed over when the leader closes`, a
 	await expect.poll(() => streams).toBe(2);
 	await title("Live handed over", rest);
 	expect(streams).toBe(2);
+
+	// The server restarts: the leader reconnects (after a 1s backoff), the
+	// change made before it does arrives through its resync, in every tab.
+	await uruk.restart();
+	await title("Live after restart", rest);
+	for (const page of rest) {
+		await expect(page.locator("[data-status]")).toHaveAttribute(
+			"data-status",
+			"open",
+		);
+	}
+	expect(streams).toBe(3);
 });
