@@ -62,12 +62,15 @@ function setup(
 	options: {
 		pageSize?: number;
 		patch?: (req: FakeRequest) => unknown;
+		/** Holds back answers to queries with a sort: term until it resolves. */
+		sortGate?: Promise<void>;
 		move?: (req: FakeRequest) => unknown;
 	} = {},
 ) {
 	const fake = fakeApi({
-		"GET /api/tickets/query": (req) => {
+		"GET /api/tickets/query": async (req) => {
 			const q = req.search.get("q") ?? "";
+			if (q.includes("sort:")) await options.sortGate;
 			if (q.startsWith("parent:ur-1")) return { tickets: KIDS, total: 2 };
 			const offset = Number(req.search.get("offset") ?? 0);
 			const limit = Number(req.search.get("limit"));
@@ -133,6 +136,29 @@ describe("TicketTable", () => {
 			["2", "2"],
 		]);
 		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+	});
+
+	it("shows a loading state, not 0 of 0, while a new query is pending", async () => {
+		let release = () => {};
+		const sortGate = new Promise<void>((r) => {
+			release = r;
+		});
+		setup({ sortGate });
+		expect(screen.getByTestId("count").textContent).toBe("Loading…");
+		await waitFor(() =>
+			expect(screen.getByTestId("count").textContent).toBe("3 of 3"),
+		);
+		expect(screen.queryByRole("status", { name: "loading" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: /Prio/ }));
+		await waitFor(() =>
+			expect(screen.getByRole("status", { name: "loading" })).toBeTruthy(),
+		);
+		expect(screen.getByTestId("count").textContent).toBe("3 of 3");
+		expect(rowTitles()).toHaveLength(3);
+		release();
+		await waitFor(() =>
+			expect(screen.queryByRole("status", { name: "loading" })).toBeNull(),
+		);
 	});
 
 	it("header sort writes sort: into the query (asc, desc, default)", async () => {

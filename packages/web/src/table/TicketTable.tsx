@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useInfiniteQuery,
+	useQueries,
+} from "@tanstack/react-query";
 import {
 	type ColumnDef,
 	type RowSelectionState,
@@ -133,6 +137,8 @@ export function TicketTable({
 				{ signal },
 			),
 		initialPageParam: 0,
+		// A new query keeps the old rows (dimmed, with a spinner) until it lands.
+		placeholderData: keepPreviousData,
 		getNextPageParam: (last, all) => {
 			const loaded = all.reduce((n, p) => n + p.tickets.length, 0);
 			return loaded < last.total && last.tickets.length > 0
@@ -284,13 +290,26 @@ export function TicketTable({
 				{selectedIds.length > 0 && (
 					<BulkBar ids={selectedIds} onDone={() => setRowSelection({})} />
 				)}
-				<span className="ml-auto text-xs opacity-60" data-testid="count">
-					{loaded.length} of {total}
+				{(pages.isPending || pages.isPlaceholderData) && (
+					<span
+						className="loading loading-spinner loading-xs ml-auto"
+						role="status"
+						aria-label="loading"
+					/>
+				)}
+				<span
+					className={`text-xs opacity-60 ${pages.isPending || pages.isPlaceholderData ? "" : "ml-auto"}`}
+					data-testid="count"
+				>
+					{pages.isPending ? "Loading…" : `${loaded.length} of ${total}`}
 				</span>
 				<ColumnPicker columns={columns} onChange={onColumnsChange} />
 			</div>
 			<div className="overflow-x-auto">
-				<table className="table table-sm">
+				<table
+					className={`table table-sm ${pages.isPlaceholderData ? "opacity-60" : ""}`}
+					aria-busy={pages.isPlaceholderData}
+				>
 					<thead>
 						{table.getHeaderGroups().map((group) => (
 							<tr key={group.id}>

@@ -37,7 +37,9 @@ export function Children({ ticket }: { ticket: TicketDetail }) {
 						<Link className="link font-mono" to={`/t/${c.id}`}>
 							{c.id}
 						</Link>
-						<span className="truncate">{c.title}</span>
+						<span className="list-col-grow truncate" title={c.title}>
+							{c.title}
+						</span>
 						<span className="badge badge-xs">{c.status}</span>
 					</>
 				)}

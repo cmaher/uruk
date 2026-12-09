@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { DAISYUI_THEMES } from "@uruk/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyChange } from "../live/useLiveUpdates.js";
+import { applyChange, changeBatcher } from "../live/useLiveUpdates.js";
 import { errorResponse, fakeApi, renderAt } from "../test/harness.js";
 import { ThemePicker } from "./ThemePicker.js";
 import { THEME_KEY } from "./theme.js";
@@ -143,7 +143,7 @@ describe("ThemePicker", () => {
 		await waitFor(() => expect(shown()).toBe("nord"));
 		setServer("synthwave");
 		applyChange(
-			queryClient,
+			changeBatcher(queryClient, new AbortController().signal),
 			JSON.stringify({ kind: "settings", ids: ["theme"] }),
 		);
 		await waitFor(() => expect(shown()).toBe("synthwave"));

@@ -63,6 +63,25 @@ describe("TicketPage", () => {
 		});
 	});
 
+	it("keeps activity line breaks, monospace only for multi-line messages", async () => {
+		const detail = ticket("ur-1", {
+			activities: [
+				{ timestamp: "2026-01-01T00:00:00Z", author: "a", message: "one line" },
+				{
+					timestamp: "2026-01-02T00:00:00Z",
+					author: "b",
+					message: "line 1\nline 2",
+				},
+			],
+		});
+		renderAt(ROUTES, "/t/ur-1", api(detail).fetchImpl);
+		const multi = await screen.findByText(/line 1/);
+		expect(multi.textContent).toBe("line 1\nline 2");
+		expect(multi.className).toContain("whitespace-pre-wrap");
+		expect(multi.className).toContain("font-mono");
+		expect(screen.getByText("one line").className).not.toContain("font-mono");
+	});
+
 	it("keeps a failed title edit open with the draft, rolls the title back, and toasts", async () => {
 		const fake = api(ticket("ur-1"), {
 			"PATCH /api/tickets/ur-1": () =>

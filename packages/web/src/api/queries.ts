@@ -175,6 +175,9 @@ export function invalidateForMutation(
 	return invalidateForChange(queryClient, kind, ids);
 }
 
+/** A refetch already running answers the new change too; aborting it per event starves busy lists. */
+const KEEP_IN_FLIGHT = { cancelRefetch: false } as const;
+
 /** Routes cached per project key (`params.key`). */
 const PROJECT_ITEMS: readonly RouteName[] = [
 	"getProject",
@@ -189,7 +192,10 @@ const PROJECT_ITEMS: readonly RouteName[] = [
  */
 async function refreshProjects(queryClient: QueryClient): Promise<void> {
 	const listKey = apiKey("listProjects");
-	await queryClient.invalidateQueries({ queryKey: listKey, exact: true });
+	await queryClient.invalidateQueries(
+		{ queryKey: listKey, exact: true },
+		KEEP_IN_FLIGHT,
+	);
 	const list = queryClient.getQueryData(listKey);
 	if (!Array.isArray(list)) return;
 	const keys = new Set(list.map((p: { key: string }) => p.key));
@@ -213,21 +219,26 @@ export async function invalidateForChange(
 		await refreshProjects(queryClient);
 	}
 	if (kind === "reset") {
-		return queryClient.invalidateQueries({
-			predicate: ({ queryKey }) => queryKey[0] !== "listProjects",
-		});
+		return queryClient.invalidateQueries(
+			{ predicate: ({ queryKey }) => queryKey[0] !== "listProjects" },
+			KEEP_IN_FLIGHT,
+		);
 	}
 	const { items, lists } = AFFECTS[kind];
 	const idSet = new Set(ids);
-	return queryClient.invalidateQueries({
-		predicate: ({ queryKey }) => {
-			const [name, input] = queryKey as [RouteName, unknown];
-			if (name === "listProjects") return false;
-			if (lists.includes(name)) return true;
-			if (!items.includes(name)) return false;
-			const params = (input as { params?: Record<string, string> } | undefined)
-				?.params;
-			return Object.values(params ?? {}).some((value) => idSet.has(value));
+	return queryClient.invalidateQueries(
+		{
+			predicate: ({ queryKey }) => {
+				const [name, input] = queryKey as [RouteName, unknown];
+				if (name === "listProjects") return false;
+				if (lists.includes(name)) return true;
+				if (!items.includes(name)) return false;
+				const params = (
+					input as { params?: Record<string, string> } | undefined
+				)?.params;
+				return Object.values(params ?? {}).some((value) => idSet.has(value));
+			},
 		},
-	});
+		KEEP_IN_FLIGHT,
+	);
 }

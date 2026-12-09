@@ -60,15 +60,18 @@ export function FeaturePage() {
 								onChange={(status) => save({ status })}
 							/>
 							<select
-								className="select select-xs w-48"
+								className="select select-xs w-72 max-w-full truncate"
 								aria-label="roadmap"
+								title={roadmapLabel(
+									roadmaps.data?.find((r) => r.id === f.roadmap),
+								)}
 								value={f.roadmap ?? ""}
 								onChange={(e) => save({ roadmap: e.target.value || null })}
 							>
 								<option value="">no roadmap</option>
 								{roadmaps.data?.map((r) => (
-									<option key={r.id} value={r.id}>
-										{r.id} {r.title}
+									<option key={r.id} value={r.id} title={roadmapLabel(r)}>
+										{roadmapLabel(r)}
 									</option>
 								))}
 							</select>
@@ -102,4 +105,8 @@ export function FeaturePage() {
 			}}
 		</Loaded>
 	);
+}
+
+function roadmapLabel(r: { id: string; title: string } | undefined): string {
+	return r ? `${r.id} ${r.title}` : "no roadmap";
 }

@@ -34,6 +34,44 @@ describe("Markdown", () => {
 		expect(hrefs.length).toBe(1);
 		for (const href of hrefs) expect(href ?? "").not.toMatch(/javascript:/i);
 	});
+	it("renders GFM task lists (read-only), tables and autolinks", () => {
+		const { container } = render(
+			<Markdown
+				text={
+					"- [x] done\n- [ ] todo\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nsee https://example.com/x and www.example.org"
+				}
+			/>,
+		);
+		const boxes = [
+			...container.querySelectorAll<HTMLInputElement>("input[type=checkbox]"),
+		];
+		expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([
+			[true, true],
+			[false, true],
+		]);
+		expect(
+			[...container.querySelectorAll("table td")].map((td) => td.textContent),
+		).toEqual(["1", "2"]);
+		expect(
+			[...container.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+		).toEqual(["https://example.com/x", "http://www.example.org"]);
+	});
+
+	it("keeps raw HTML out and unsafe targets blank with GFM on", () => {
+		const { container } = render(
+			<Markdown
+				text={
+					"| x |\n|---|\n| <b>bold</b> |\n\n[a](javascript:alert(1)) <javascript:alert(2)>"
+				}
+			/>,
+		);
+		expect(container.querySelector("b")).toBeNull();
+		const hrefs = [...container.querySelectorAll("a")].map((a) =>
+			a.getAttribute("href"),
+		);
+		for (const href of hrefs) expect(href ?? "").not.toMatch(/javascript:/i);
+	});
+
 	it("links external images instead of loading them (the CSP blocks them)", () => {
 		const { container } = render(
 			<Markdown

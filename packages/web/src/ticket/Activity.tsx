@@ -16,7 +16,10 @@ export function Activity({ ticket }: { ticket: TicketDetail }) {
 						<div className="timeline-start text-xs opacity-60">
 							{new Date(a.timestamp).toLocaleString()} · {a.author}
 						</div>
-						<div className="timeline-end timeline-box whitespace-pre-wrap text-sm">
+						{/* Line breaks kept; multi-line messages (logs, output) in monospace. */}
+						<div
+							className={`timeline-end timeline-box whitespace-pre-wrap text-sm [overflow-wrap:anywhere] ${a.message.includes("\n") ? "font-mono" : ""}`}
+						>
 							{a.message}
 						</div>
 						<hr />

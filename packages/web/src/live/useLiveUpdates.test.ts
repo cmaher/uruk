@@ -5,6 +5,7 @@ import { ApiClient, ApiError } from "../api/client.js";
 import { apiKey } from "../api/queries.js";
 import { providers, seededKeys } from "../test/harness.js";
 import {
+	COALESCE_MS,
 	EVENTS_URL,
 	type EventStreamFactory,
 	useLiveUpdates,
@@ -69,6 +70,8 @@ let fetchImpl: ReturnType<typeof vi.fn<typeof fetch>>;
 /** Lets pending stream reads and promises settle. */
 const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+/** Waits out the window in which change events are coalesced. */
+const settle = () => advance(COALESCE_MS);
 
 function setup(
 	useFactory: () => EventStreamFactory | undefined = () => factory,
@@ -119,7 +122,7 @@ describe("useLiveUpdates", () => {
 		const { invalidated } = setup();
 		await flush();
 		streams[0]?.send({ kind: "ticket", ids: ["ur-1"] });
-		await flush();
+		await settle();
 		expect(invalidated()).toEqual([
 			"activities1",
 			"query",
@@ -132,10 +135,10 @@ describe("useLiveUpdates", () => {
 		const { invalidated } = setup();
 		await flush();
 		streams[0]?.send({ kind: "settings", ids: ["theme"] });
-		await flush();
+		await settle();
 		expect(invalidated()).toEqual(["settings"]);
 		streams[0]?.send({ kind: "view", ids: ["V-1"] });
-		await flush();
+		await settle();
 		expect(invalidated()).toEqual(["settings", "views"]);
 	});
 
@@ -154,6 +157,7 @@ describe("useLiveUpdates", () => {
 			streams[0]?.push(chunk);
 			await flush();
 		}
+		await settle();
 		expect(invalidated()).toEqual(["project", "projects"]);
 	});
 
@@ -166,10 +170,44 @@ describe("useLiveUpdates", () => {
 			const { invalidated, hook } = setup();
 			await flush();
 			streams.at(-1)?.push(`data: ${data}\n\n`);
-			await flush();
+			await settle();
 			expect(invalidated()).toEqual(ALL);
 			hook.unmount();
 		}
+	});
+
+	it("coalesces a burst of events into one invalidation round that keeps in-flight refetches", async () => {
+		const { qc, invalidated } = setup();
+		await flush();
+		const spy = vi.spyOn(qc, "invalidateQueries");
+		for (let i = 0; i < 200; i++) {
+			streams[0]?.send({ kind: "ticket", ids: [`ur-${(i % 2) + 1}`] });
+		}
+		await flush();
+		expect(spy).not.toHaveBeenCalled();
+		await settle();
+		expect(spy).toHaveBeenCalledOnce();
+		expect(spy.mock.calls[0]?.[1]).toEqual({ cancelRefetch: false });
+		expect(invalidated()).toEqual([
+			"activities1",
+			"query",
+			"ticket1",
+			"ticket2",
+			"tickets",
+		]);
+	});
+
+	it("a reset in a burst invalidates everything once", async () => {
+		const { qc, invalidated } = setup();
+		await flush();
+		const spy = vi.spyOn(qc, "invalidateQueries");
+		streams[0]?.send({ kind: "ticket", ids: ["ur-1"] });
+		streams[0]?.send({ kind: "reset", ids: [] });
+		streams[0]?.send({ kind: "view", ids: ["V-1"] });
+		await settle();
+		expect(invalidated()).toEqual(ALL);
+		// The project list first (to drop deleted projects' queries), then the rest.
+		expect(spy).toHaveBeenCalledTimes(2);
 	});
 
 	it("reconnects with backoff and refetches everything after", async () => {

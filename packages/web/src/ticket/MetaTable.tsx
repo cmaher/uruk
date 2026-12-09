@@ -24,8 +24,10 @@ export function MetaTable({ ticket }: { ticket: TicketDetail }) {
 					{Object.entries(ticket.meta).map(([k, v]) => (
 						<tr key={k}>
 							<td className="font-mono">{k}</td>
-							<td className="w-full">
+							{/* max-w-0 + w-full: the value takes the rest and wraps, never widening the page. */}
+							<td className="w-full max-w-0">
 								<InlineText
+									className="whitespace-pre-wrap [overflow-wrap:anywhere]"
 									label={`meta ${k}`}
 									value={v}
 									allowEmpty

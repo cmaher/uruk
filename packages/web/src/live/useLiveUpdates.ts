@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { changeEventSchema, routes } from "@uruk/contract";
+import { type ChangeKind, changeEventSchema, routes } from "@uruk/contract";
 import { useEffect, useRef, useState } from "react";
 import { invalidateForChange, useApiClient } from "../api/queries.js";
 import {
@@ -26,12 +26,51 @@ export function backoffMs(attempt: number): number {
 	return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** attempt);
 }
 
+/** How long change events are collected before one invalidation round. */
+export const COALESCE_MS = 75;
+
+type AddChange = (kind: ChangeKind, ids: readonly string[]) => void;
+
 /**
- * Applies one SSE message (the contract's `changeEventSchema`) to the cache.
+ * Collects change events for `COALESCE_MS`, then invalidates once per kind
+ * (everything, once, if any was a reset), so a burst of events (a bulk edit
+ * of hundreds of tickets) is one refetch round, not one per event.
+ */
+export function changeBatcher(
+	queryClient: QueryClient,
+	signal: AbortSignal,
+): AddChange {
+	let batch: Map<ChangeKind, Set<string>> | null = null;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+	const flush = () => {
+		const kinds = batch ?? new Map<ChangeKind, Set<string>>();
+		batch = null;
+		if (kinds.has("reset")) {
+			void invalidateForChange(queryClient, "reset", []);
+			return;
+		}
+		for (const [kind, ids] of kinds) {
+			void invalidateForChange(queryClient, kind, [...ids]);
+		}
+	};
+	return (kind, ids) => {
+		if (!batch) {
+			batch = new Map();
+			timer = setTimeout(flush, COALESCE_MS);
+		}
+		const set = batch.get(kind) ?? new Set<string>();
+		for (const id of ids) set.add(id);
+		batch.set(kind, set);
+	};
+}
+
+/**
+ * Applies one SSE message (the contract's `changeEventSchema`) through `add`.
  * `reset`, and anything this build can't parse (a newer server's kinds),
  * invalidates everything.
  */
-export function applyChange(queryClient: QueryClient, data: string): void {
+export function applyChange(add: AddChange, data: string): void {
 	let json: unknown;
 	try {
 		json = JSON.parse(data);
@@ -39,11 +78,8 @@ export function applyChange(queryClient: QueryClient, data: string): void {
 		json = undefined;
 	}
 	const parsed = changeEventSchema.safeParse(json);
-	if (parsed.success) {
-		void invalidateForChange(queryClient, parsed.data.kind, parsed.data.ids);
-	} else {
-		void queryClient.invalidateQueries();
-	}
+	if (parsed.success) add(parsed.data.kind, parsed.data.ids);
+	else add("reset", []);
 }
 
 /**
@@ -107,8 +143,9 @@ export function useLiveUpdates(
 		const controller = new AbortController();
 		const open: EventStreamFactory = (url, signal) =>
 			(factoryRef.current ?? ((u, s) => client.stream(u, s)))(url, signal);
+		const add = changeBatcher(queryClient, controller.signal);
 		const sink: LiveSink = {
-			data: (data) => applyChange(queryClient, data),
+			data: (data) => applyChange(add, data),
 			resync: () => void queryClient.invalidateQueries(),
 			status: setStatus,
 		};

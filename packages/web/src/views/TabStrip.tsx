@@ -97,38 +97,44 @@ export function TabStrip() {
 	useTabSelector(select);
 
 	return (
-		<div
-			role="tablist"
-			className="tabs tabs-box tabs-sm flex-1 flex-nowrap overflow-x-auto"
-		>
-			{sorted.map((view, i) => {
-				const working = states.get(view.id);
-				const modified = working !== undefined && isModified(view, working);
-				return (
-					<NavLink
-						key={view.id}
-						to={`/v/${view.id}`}
-						role="tab"
-						className={`tab gap-1 whitespace-nowrap ${view.id === current?.id ? "tab-active" : ""} ${dragging === view.id ? "opacity-40" : ""}`}
-						aria-selected={view.id === current?.id}
-						data-id={view.id}
-						title={i < 9 ? `${view.query} (${i + 1})` : view.query}
-						{...handlers(view, i)}
-					>
-						{view.name}
-						{modified && (
-							<span
-								className="status status-warning"
-								role="img"
-								aria-label="modified"
-							/>
-						)}
-					</NavLink>
-				);
-			})}
+		// The menu sits outside the scrolling tab list, which would clip it.
+		<div className="flex min-w-0 flex-1 items-center gap-1">
+			<div
+				role="tablist"
+				className="tabs tabs-box tabs-sm min-w-0 flex-nowrap overflow-x-auto"
+			>
+				{sorted.map((view, i) => {
+					const working = states.get(view.id);
+					const modified = working !== undefined && isModified(view, working);
+					return (
+						<NavLink
+							key={view.id}
+							to={`/v/${view.id}`}
+							role="tab"
+							className={`tab gap-1 whitespace-nowrap ${view.id === current?.id ? "tab-active" : ""} ${dragging === view.id ? "opacity-40" : ""}`}
+							aria-selected={view.id === current?.id}
+							data-id={view.id}
+							title={i < 9 ? `${view.query} (${i + 1})` : view.query}
+							{...handlers(view, i)}
+						>
+							{view.name}
+							{modified && (
+								<span
+									className="status status-warning"
+									role="img"
+									aria-label="modified"
+								/>
+							)}
+						</NavLink>
+					);
+				})}
+			</div>
 			{current && (
 				<details className="dropdown">
-					<summary className="tab px-1" aria-label="view menu">
+					<summary
+						className="btn btn-ghost btn-sm btn-square list-none"
+						aria-label="view menu"
+					>
 						⋯
 					</summary>
 					<ul className="dropdown-content menu z-20 w-36 rounded-box bg-base-200 p-1 shadow">
@@ -159,7 +165,7 @@ export function TabStrip() {
 			)}
 			<button
 				type="button"
-				className="tab px-2"
+				className="btn btn-ghost btn-sm btn-square"
 				aria-label="new view"
 				title="New view"
 				onClick={() => setDialog({ kind: "new" })}

@@ -21,6 +21,33 @@ import { TicketPicker } from "../components/TicketPicker.js";
 import { ProjectOptions } from "../projects/label.js";
 import { useToasts } from "../toast.js";
 
+/** Requests a bulk action keeps in flight at once (browsers queue the rest anyway, and time them out). */
+export const BULK_CONCURRENCY = 6;
+
+/** `Promise.allSettled(items.map(call))`, with at most `limit` calls in flight. */
+export async function settleLimited<T>(
+	items: readonly T[],
+	call: (item: T) => Promise<unknown>,
+	limit = BULK_CONCURRENCY,
+): Promise<PromiseSettledResult<unknown>[]> {
+	const results: PromiseSettledResult<unknown>[] = new Array(items.length);
+	let next = 0;
+	const worker = async () => {
+		while (next < items.length) {
+			const i = next++;
+			try {
+				results[i] = { status: "fulfilled", value: await call(items[i] as T) };
+			} catch (reason) {
+				results[i] = { status: "rejected", reason };
+			}
+		}
+	};
+	await Promise.all(
+		Array.from({ length: Math.min(limit, items.length) }, worker),
+	);
+	return results;
+}
+
 /** Outcome of one action over many tickets: which IDs failed and why. */
 export function bulkSummary(
 	action: "update" | "move",
@@ -66,7 +93,7 @@ export function BulkBar({
 		everything = false,
 	) => {
 		setBusy(true);
-		const results = await Promise.allSettled(ids.map(call));
+		const results = await settleLimited(ids, call);
 		setBusy(false);
 		const { ok, failed } = bulkSummary(action, ids, results);
 		if (ok) toasts.info(ok);
