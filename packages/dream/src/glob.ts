@@ -1,3 +1,6 @@
+import { type Dirent, existsSync, readdirSync } from "node:fs";
+import { join as pathJoin } from "node:path";
+
 /**
  * Glob patterns with the semantics `ur dream` got from Rust's `glob::Pattern::matches`:
  * `?` is one character, `*` any run of characters (including `/`), `**` a whole path
@@ -77,4 +80,59 @@ function classEnd(pattern: string, start: number): number {
 	if (pattern[j] === "]") j += 1;
 	const end = pattern.indexOf("]", j);
 	return end;
+}
+
+const WILDCARD = /[*?[]/;
+
+/**
+ * Every existing path matching an absolute glob pattern, sorted, like Rust's `glob::glob`:
+ * wildcards match per path component (dot entries included) and `**` spans any number of
+ * directories. Unreadable directories match nothing.
+ */
+export function expandGlob(pattern: string): string[] {
+	const parts = pattern.split("/").filter((p) => p !== "");
+	let paths = [pattern.startsWith("/") ? "/" : "."];
+	for (const part of parts) {
+		const next: string[] = [];
+		for (const base of paths) {
+			if (part === "**") {
+				next.push(base, ...descendantDirs(base));
+			} else if (!WILDCARD.test(part)) {
+				const p = pathJoin(base, part);
+				if (existsSync(p)) next.push(p);
+			} else {
+				const g = new Glob(part);
+				for (const name of readDirOrEmpty(base)) {
+					if (g.matches(name)) next.push(pathJoin(base, name));
+				}
+			}
+		}
+		paths = [...new Set(next)];
+	}
+	return paths.sort();
+}
+
+function readDirOrEmpty(dir: string): string[] {
+	try {
+		return readdirSync(dir);
+	} catch {
+		// Not a directory, or unreadable: as in `glob::glob`, it contributes no matches.
+		return [];
+	}
+}
+
+/** Directories below `dir`, not following symlinks (a link back up would loop). */
+function descendantDirs(dir: string): string[] {
+	let entries: Dirent[];
+	try {
+		entries = readdirSync(dir, { withFileTypes: true });
+	} catch {
+		return [];
+	}
+	return entries
+		.filter((e) => e.isDirectory())
+		.flatMap((e) => {
+			const p = pathJoin(dir, e.name);
+			return [p, ...descendantDirs(p)];
+		});
 }

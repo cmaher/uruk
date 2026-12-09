@@ -56,4 +56,10 @@ max_calls = 20
 [[repos]]
 name = "example-repo"
 path = "../example-repo"
+
+[harvest]
+transcripts = [".dream/fixture-harvest/t/*"]
+memory = [".dream/fixture-harvest/mem"]
+max_sessions = 1
+max_message_chars = 40
 ```

@@ -3,10 +3,13 @@
  * function per subcommand, each returning the JSON-able result `ur dream <sub>` printed. Every
  * function takes the brain directory; the caller resolves which brain.
  *
- * Only `check` writes, and only `<brain>/.dream/state.json`.
+ * Only `check`, `harvest` and `reviewed` write, and only `<brain>/.dream/state.json`.
  */
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { type CandidatesReport, classify } from "./candidates.js";
+import { parseAt, resolveAt } from "./changes.js";
 import {
 	argv,
 	attribution,
@@ -19,6 +22,12 @@ import {
 } from "./check.js";
 import { Config, type RawConfig } from "./config.js";
 import { DreamError } from "./errors.js";
+import {
+	defaultAsOf,
+	type HarvestReport,
+	harvest,
+	recordHarvest,
+} from "./harvest.js";
 import { Layout } from "./layout.js";
 import { type LintReport, lint } from "./lint.js";
 import {
@@ -28,8 +37,16 @@ import {
 	type RefsReport,
 	scan,
 } from "./refs.js";
-import { loadState, saveState } from "./state.js";
+import { type ReviewReport, recordAll, schedule } from "./review.js";
+import {
+	loadState,
+	type Outcome,
+	reviewRecordJson,
+	saveState,
+} from "./state.js";
+import { type StatusReport, status } from "./status.js";
 
+export type { CandidatesReport } from "./candidates.js";
 export type {
 	CheckOptions,
 	CheckReport,
@@ -39,9 +56,12 @@ export type {
 export { TICKET_STATUSES } from "./check.js";
 export { type RawConfig, ROLES, type Role } from "./config.js";
 export { DreamError } from "./errors.js";
+export type { HarvestReport } from "./harvest.js";
 export type { LintReport } from "./lint.js";
 export type { Ref, RefsReport, Stream } from "./refs.js";
+export type { ReviewReport } from "./review.js";
 export { OUTCOMES, type Outcome } from "./state.js";
+export type { StatusReport } from "./status.js";
 
 /** Options shared by commands that read the clock. */
 export interface ClockOptions {
@@ -113,4 +133,96 @@ export async function dreamTry(
 	const ref = parseRef(cfg, kind, text);
 	const [state, done] = await runOne(cfg, ref, opts);
 	return { ref, argv: argv(cfg, ref, opts), state, done };
+}
+
+/** `candidates`: classify active streams for promotion from cached checks; runs no checks. */
+export function dreamCandidates(
+	brain: string,
+	opts: ClockOptions = {},
+): CandidatesReport {
+	const dir = existingBrain(brain);
+	const cfg = Config.load(dir);
+	const scanned = scan(dir, cfg, Layout.load(dir), opts.now ?? new Date());
+	return classify(scanned, loadState(dir), cfg.raw.thresholds.quiet_days);
+}
+
+/** `status`: the newest report, its run commit, uncommitted paths and "Needs a human" items. */
+export function dreamStatus(brain: string): StatusReport {
+	return status(existingBrain(brain));
+}
+
+/** Options for `harvest`. */
+export interface HarvestOptions extends ClockOptions {
+	/** Home directory kept out of `state.json` session keys (default: the user's). */
+	home?: string | null;
+}
+
+/**
+ * `harvest`: new messages from idle agent transcripts and changed memory files named by
+ * `[harvest]`; records what was returned so the next call returns only what is new.
+ */
+export function dreamHarvest(
+	brain: string,
+	opts: HarvestOptions = {},
+): HarvestReport {
+	const dir = existingBrain(brain);
+	const cfg = Config.load(dir);
+	const home = opts.home === undefined ? homedir() : opts.home;
+	const st = loadState(dir, home);
+	const asOf = defaultAsOf(cfg, opts.now ?? new Date());
+	const h = harvest(dir, cfg, st, asOf, home);
+	recordHarvest(st, h);
+	saveState(dir, st);
+	return h.report;
+}
+
+/** `review`: durable docs by review due date, what to review this run, and source changes. */
+export function dreamReview(
+	brain: string,
+	opts: ClockOptions = {},
+): ReviewReport {
+	const dir = existingBrain(brain);
+	const cfg = Config.load(dir);
+	return schedule(
+		dir,
+		cfg,
+		Layout.load(dir),
+		loadState(dir),
+		opts.now ?? new Date(),
+	);
+}
+
+export interface ReviewedOptions extends ClockOptions {
+	/** What the review found or changed. */
+	note?: string;
+	/** `REPO=SHA`: the commit of a DREAM.md repo the docs were checked against. */
+	at?: string[];
+}
+
+/** `reviewed`: record a review of each brain-relative file and adapt its interval. */
+export function dreamReviewed(
+	brain: string,
+	files: string[],
+	outcome: Outcome,
+	opts: ReviewedOptions = {},
+): Record<string, unknown> {
+	const dir = existingBrain(brain);
+	const cfg = Config.load(dir);
+	const st = loadState(dir);
+	const at = resolveAt(dir, cfg, (opts.at ?? []).map(parseAt));
+	const docs = files.map((f) => f.replace(/^(\.\/)+/, ""));
+	const finding = { outcome, note: opts.note ?? null, at };
+	const recs = recordAll(
+		dir,
+		cfg,
+		Layout.load(dir),
+		st,
+		docs,
+		finding,
+		opts.now ?? new Date(),
+	);
+	saveState(dir, st);
+	return Object.fromEntries(
+		Object.entries(recs).map(([f, r]) => [f, reviewRecordJson(r)]),
+	);
 }

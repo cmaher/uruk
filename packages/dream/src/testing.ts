@@ -1,4 +1,5 @@
 /** Test helpers: the sample DREAM.md from ur's tests and a throwaway brain directory. */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -62,4 +63,48 @@ export function write(root: string, rel: string, text: string): void {
 	const p = join(root, rel);
 	mkdirSync(dirname(p), { recursive: true });
 	writeFileSync(p, text);
+}
+
+/** Run git in `dir` with a fixed identity; trimmed stdout. Throws on failure. */
+export function gitRun(dir: string, args: string[]): string {
+	const out = spawnSync(
+		"git",
+		[
+			"-c",
+			"user.name=t",
+			"-c",
+			"user.email=t@example.com",
+			"-c",
+			"commit.gpgsign=false",
+			"-c",
+			"core.hooksPath=/dev/null",
+			...args,
+		],
+		{ cwd: dir, encoding: "utf8" },
+	);
+	if (out.status !== 0) throw new Error(`git ${args.join(" ")}: ${out.stderr}`);
+	return out.stdout.trim();
+}
+
+/** Commit `text` to `file` in the repo at `dir`; the new HEAD. */
+export function commitFile(dir: string, file: string, text: string): string {
+	write(dir, file, text);
+	gitRun(dir, ["add", "-A"]);
+	gitRun(dir, ["commit", "-q", "-m", file]);
+	return gitRun(dir, ["rev-parse", "HEAD"]);
+}
+
+/**
+ * A clone whose `origin/master` is a local ref (nothing is fetched), with one commit past it.
+ * Returns the first commit.
+ */
+export function sourceRepo(dir: string): string {
+	mkdirSync(dir, { recursive: true });
+	gitRun(dir, ["init", "-q", "-b", "master"]);
+	const first = commitFile(dir, "src/a.rs", "a");
+	commitFile(dir, "src/b.rs", "b");
+	commitFile(dir, "docs/c.md", "c");
+	gitRun(dir, ["update-ref", "refs/remotes/origin/master", "HEAD"]);
+	commitFile(dir, "src/unpushed.rs", "local only");
+	return first;
 }

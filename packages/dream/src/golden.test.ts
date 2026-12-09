@@ -4,10 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+	dreamCandidates,
 	dreamCheck,
 	dreamConfig,
+	dreamHarvest,
 	dreamLint,
 	dreamRefs,
+	dreamReview,
+	dreamReviewed,
+	dreamStatus,
 	dreamTry,
 } from "./index.js";
 
@@ -41,6 +46,23 @@ function normalizeChecked(report: unknown, key: string): unknown {
 	for (const v of Object.values(r[key] ?? {})) delete v.checked_at;
 	delete (r as Obj).last_run;
 	return r;
+}
+
+/** Drop day-dependent review dates; the docs' order and the pick still compare. */
+function normalizeReview(report: unknown): unknown {
+	const r = json(report) as { docs: Obj[] };
+	for (const d of r.docs) {
+		delete d.due;
+		delete d.overdue_days;
+		delete d.last_reviewed;
+	}
+	return r;
+}
+
+function maskDates(value: unknown): unknown {
+	return JSON.parse(
+		JSON.stringify(value).replace(/\d{4}-\d{2}-\d{2}/g, "DATE"),
+	);
 }
 
 describe("parity with ur dream on the flat fixture", () => {
@@ -90,6 +112,48 @@ describe("parity with ur dream on the flat fixture", () => {
 		expect(
 			mask(readFileSync(join(brain, ".dream", "state.json"), "utf8")),
 		).toBe(mask(readFileSync(join(goldens, "state.json"), "utf8")));
+	});
+
+	it("candidates", () => {
+		const strip = (v: unknown) => {
+			const r = json(v) as { streams: Record<string, Obj> };
+			for (const st of Object.values(r.streams)) {
+				delete st.quiet_days;
+				delete st.last_change;
+			}
+			return r;
+		};
+		expect(strip(dreamCandidates(brain))).toEqual(strip(golden("candidates")));
+	});
+
+	it("status", () => {
+		expect(json(dreamStatus(brain))).toEqual(golden("status"));
+	});
+
+	it.each(["harvest", "harvest-again"])("%s", (name) => {
+		const got = JSON.parse(
+			JSON.stringify(dreamHarvest(brain)).split(brain).join("<BRAIN>"),
+		) as Obj;
+		const want = golden(name) as Obj;
+		delete got.as_of;
+		delete want.as_of;
+		expect(got).toEqual(want);
+	});
+
+	it("review, reviewed, review again", () => {
+		expect(normalizeReview(dreamReview(brain))).toEqual(
+			normalizeReview(golden("review")),
+		);
+		const recs = dreamReviewed(
+			brain,
+			["reference/deep/leaf.md", "./reference/indexed.md"],
+			"unchanged",
+			{ note: "checked" },
+		);
+		expect(maskDates(recs)).toEqual(maskDates(golden("reviewed")));
+		expect(normalizeReview(dreamReview(brain))).toEqual(
+			normalizeReview(golden("review-after")),
+		);
 	});
 
 	it.each([

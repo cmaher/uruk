@@ -22,11 +22,15 @@
 	],
 	"harvest": {
 		"idle_minutes": 60,
-		"max_message_chars": 2000,
-		"max_sessions": 10,
-		"memory": [],
+		"max_message_chars": 40,
+		"max_sessions": 1,
+		"memory": [
+			".dream/fixture-harvest/mem"
+		],
 		"since": null,
-		"transcripts": []
+		"transcripts": [
+			".dream/fixture-harvest/t/*"
+		]
 	},
 	"off_limits": [
 		"reference/generated/**"

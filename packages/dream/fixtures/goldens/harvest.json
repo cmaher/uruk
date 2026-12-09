@@ -1,0 +1,56 @@
+{
+	"as_of": "2026-12-08T22:58:46.831595+00:00",
+	"errors": [],
+	"globs": [
+		{
+			"dirs": 2,
+			"glob": ".dream/fixture-harvest/t/*",
+			"kind": "transcripts"
+		},
+		{
+			"dirs": 1,
+			"glob": ".dream/fixture-harvest/mem",
+			"kind": "memory"
+		}
+	],
+	"memory": [
+		{
+			"modified": "2026-01-11T00:00:00+00:00",
+			"path": "<BRAIN>/.dream/fixture-harvest/mem/fact.md",
+			"text": "Remember: the fixture fact.\n"
+		}
+	],
+	"remaining": 2,
+	"sessions": [
+		{
+			"cwd": "/w",
+			"file": "<BRAIN>/.dream/fixture-harvest/t/a/s1.jsonl",
+			"from_line": 1,
+			"messages": [
+				{
+					"at": "2026-01-09T10:00:00Z",
+					"line": 1,
+					"role": "user",
+					"text": "why is X slow?"
+				},
+				{
+					"at": "2026-01-09T10:01:00Z",
+					"line": 5,
+					"role": "assistant",
+					"text": "Because Y, which is a very long explanat",
+					"truncated": true
+				},
+				{
+					"line": 10,
+					"role": "user",
+					"text": "and Z?"
+				}
+			],
+			"modified": "2026-01-09T12:00:00+00:00",
+			"session": "s1",
+			"through_line": 11,
+			"title": "Slow X"
+		}
+	],
+	"skipped_without_messages": 0
+}

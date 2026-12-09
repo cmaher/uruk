@@ -132,18 +132,7 @@ export function serializeState(st: State): string {
 			done: r.done,
 			checked_at: r.checked_at,
 		})),
-		reviews: sorted(st.reviews, (r) => ({
-			last_reviewed: r.last_reviewed,
-			interval_days: r.interval_days,
-			history: r.history.map((e) => ({
-				date: e.date,
-				outcome: e.outcome,
-				...(e.note === null ? {} : { note: e.note }),
-				...(Object.keys(e.at).length === 0
-					? {}
-					: { at: sorted(e.at, (s) => s) }),
-			})),
-		})),
+		reviews: sorted(st.reviews, reviewRecordJson),
 	};
 	if (st.last_run !== null) out.last_run = st.last_run;
 	const h = st.harvest;
@@ -168,6 +157,20 @@ export function saveState(brain: string, st: State): void {
 	const p = statePath(brain);
 	mkdirSync(dirname(p), { recursive: true });
 	writeFileSync(p, serializeState(st));
+}
+
+/** A review record as ur serializes it: empty `note` and `at` left out, `at` sorted. */
+export function reviewRecordJson(r: ReviewRecord): Record<string, unknown> {
+	return {
+		last_reviewed: r.last_reviewed,
+		interval_days: r.interval_days,
+		history: r.history.map((e) => ({
+			date: e.date,
+			outcome: e.outcome,
+			...(e.note === null ? {} : { note: e.note }),
+			...(Object.keys(e.at).length === 0 ? {} : { at: sorted(e.at, (v) => v) }),
+		})),
+	};
 }
 
 function sorted<T, U>(

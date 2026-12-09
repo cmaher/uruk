@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join as pathJoin, relative, sep } from "node:path";
+import { DreamError } from "./errors.js";
 
 const SKIP_DIRS = new Set([".git", ".dream"]);
 const TEXT_EXTS = new Set(["md", "markdown", "txt"]);
@@ -224,6 +225,23 @@ export function git(brain: string, args: string[]): string | null {
 	const out = spawnSync("git", args, { cwd: brain, encoding: "utf8" });
 	if (out.error || out.status !== 0) return null;
 	return out.stdout.trim();
+}
+
+/**
+ * Like `git`, but a failure is an error carrying git's stderr, and stdout is returned untrimmed
+ * (porcelain output starts with significant spaces).
+ */
+export function gitChecked(dir: string, args: string[]): string {
+	const out = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+	if (out.error) {
+		throw new DreamError(`running git ${args.join(" ")}: ${out.error.message}`);
+	}
+	if (out.status !== 0) {
+		throw new DreamError(
+			`git ${args.join(" ")} failed in ${dir}: ${out.stderr.trim()}`,
+		);
+	}
+	return out.stdout;
 }
 
 /** Every file under `relPath` (itself when it is a file), as absolute paths. */

@@ -1,0 +1,143 @@
+{
+	"inactive": {
+		"working/beta": "done"
+	},
+	"quiet_days_threshold": 14,
+	"streams": {
+		"working/alpha": {
+			"blocked_by": [
+				{
+					"ref": "ticket:NOPE-1",
+					"state": "unparsed"
+				},
+				{
+					"ref": "wiki:page",
+					"state": "unknown-kind"
+				},
+				{
+					"ref": "branch:example-repo:feature/new-thing",
+					"state": "uncheckable"
+				},
+				{
+					"ref": "ticket:EX-3",
+					"state": "exit-3"
+				}
+			],
+			"classification": "blocked",
+			"last_change": "2026-01-15",
+			"quiet_days": 327,
+			"refs": [
+				{
+					"checked_at": "2026-12-08",
+					"done": true,
+					"ref": "ticket:EX-1",
+					"source": "recorded",
+					"state": "closed"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": true,
+					"ref": "pr:api#12",
+					"source": "recorded",
+					"state": "MERGED"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": null,
+					"ref": "ticket:NOPE-1",
+					"source": "recorded",
+					"state": "unparsed"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": null,
+					"ref": "wiki:page",
+					"source": "recorded",
+					"state": "unknown-kind"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": false,
+					"ref": "ticket:EX-2",
+					"source": "discovered",
+					"state": "open"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": true,
+					"ref": "pr:example-repo#3",
+					"source": "discovered",
+					"state": "MERGED"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": null,
+					"ref": "branch:example-repo:feature/new-thing",
+					"source": "discovered",
+					"state": "uncheckable"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": null,
+					"ref": "ticket:EX-3",
+					"source": "discovered",
+					"state": "exit-3"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": true,
+					"ref": "pr:web#45",
+					"source": "discovered",
+					"state": "MERGED"
+				}
+			]
+		},
+		"working/delta": {
+			"classification": "active",
+			"last_change": "2026-12-08",
+			"quiet_days": 0,
+			"refs": [
+				{
+					"checked_at": "2026-12-08",
+					"done": false,
+					"ref": "ticket:EX-2",
+					"source": "discovered",
+					"state": "open"
+				}
+			]
+		},
+		"working/gamma.md": {
+			"blocked_by": [
+				{
+					"ref": "ticket:EX-4",
+					"state": "weird"
+				}
+			],
+			"classification": "blocked",
+			"last_change": "2026-12-08",
+			"quiet_days": 0,
+			"refs": [
+				{
+					"checked_at": "2026-12-08",
+					"done": null,
+					"ref": "ticket:EX-4",
+					"source": "discovered",
+					"state": "weird"
+				},
+				{
+					"checked_at": "2026-12-08",
+					"done": true,
+					"ref": "ticket:EX-1",
+					"source": "discovered",
+					"state": "closed"
+				}
+			]
+		}
+	},
+	"summary": {
+		"active": 1,
+		"blocked": 2,
+		"candidate": 0,
+		"possibly_abandoned": 0
+	}
+}
