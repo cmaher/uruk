@@ -65,19 +65,14 @@ export class SocketTransport implements Transport {
 }
 
 /**
- * A remote uruk-server over HTTP(S) with the bearer token. Redirects are
- * refused so the token only ever goes to the configured origin.
+ * A remote uruk-server over HTTP(S). Redirects are refused, so requests only
+ * ever go to the configured origin.
  */
 export class HttpTransport implements Transport {
-	constructor(
-		readonly label: string,
-		private readonly token: string,
-	) {}
+	constructor(readonly label: string) {}
 
 	async send(req: Outgoing, timeoutMs: number): Promise<Incoming> {
-		const headers: Record<string, string> = {
-			authorization: `Bearer ${this.token}`,
-		};
+		const headers: Record<string, string> = {};
 		if (req.payload !== undefined) headers["content-type"] = req.contentType;
 		try {
 			const res = await fetch(`${this.label}${req.path}`, {

@@ -1,10 +1,4 @@
-import {
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	realpathSync,
-	rmSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TicketDetail, TicketListItem } from "@uruk/contract";
@@ -288,7 +282,7 @@ test("view list, show, create, update, delete, rank", async () => {
 	expect(gone.stderr).toMatch(/^error\[not_found\]/);
 });
 
-test("remote mode: -q and --view over TCP with the bearer token", async () => {
+test("remote mode: -q and --view over TCP", async () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "uruk-qv-")));
 	const home = join(root, "home");
 	const server = await startServer(
@@ -301,7 +295,6 @@ test("remote mode: -q and --view over TCP with the bearer token", async () => {
 		const env = {
 			URUK_HOME: remoteHome,
 			URUK_URL: server.httpUrl as string,
-			URUK_TOKEN: readFileSync(join(home, "token"), "utf8").trim(),
 		};
 		const run = (args: string[]) =>
 			spawnBin(["--output", "json", ...args], { cwd: root, env });

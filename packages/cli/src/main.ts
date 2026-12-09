@@ -11,7 +11,6 @@ import { registerRepo } from "./commands/repo.js";
 import { registerRoadmap } from "./commands/roadmap.js";
 import { registerServer } from "./commands/server.js";
 import { registerTicket } from "./commands/ticket/index.js";
-import { registerToken } from "./commands/token.js";
 import { registerView } from "./commands/view.js";
 import { registerWeb } from "./commands/web.js";
 import type { Ctx } from "./context.js";
@@ -66,7 +65,6 @@ function buildProgram(ctx: Ctx): Command {
 	registerImport(program, ctx);
 	registerView(program, ctx);
 	registerWeb(program, ctx);
-	registerToken(program, ctx);
 	requireNonEmptyArgs(program);
 	return program;
 }
@@ -108,10 +106,7 @@ function clientFor(target: Target): Client {
 	const timeout = timeoutMs(process.env.URUK_TIMEOUT_MS);
 	return target.kind === "local"
 		? new Client(new SocketTransport(target.config.socketPath), timeout)
-		: new Client(
-				new HttpTransport(target.remote.url, target.remote.token),
-				timeout,
-			);
+		: new Client(new HttpTransport(target.remote.url), timeout);
 }
 
 function timeoutMs(value: string | undefined): number {
