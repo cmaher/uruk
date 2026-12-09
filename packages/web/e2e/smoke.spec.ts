@@ -1,30 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
-import { startUruk, type Uruk } from "./uruk.js";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./uruk.js";
 
 interface View {
 	id: string;
 	name: string;
 	query: string;
-}
-
-let uruk: Uruk | undefined;
-
-test.beforeAll(async () => {
-	uruk = await startUruk();
-});
-
-test.afterAll(async () => {
-	await uruk?.stop();
-});
-
-const server = (): Uruk => {
-	if (!uruk) throw new Error("uruk-server did not start");
-	return uruk;
-};
-
-async function cliJson<T>(args: string[]): Promise<T> {
-	const out = await server().cli(["--output", "json", ...args]);
-	return (JSON.parse(out) as { data: T }).data;
 }
 
 /** The live-updates stream is connected (the header dot). */
@@ -37,8 +17,9 @@ async function expectLive(page: Page): Promise<void> {
 
 test("smoke: open, create, query, save view, edit, rank, live update", async ({
 	page,
+	uruk,
 }) => {
-	const { cli, origin } = server();
+	const { cli, cliJson, origin } = uruk;
 	await cliJson(["project", "add", "sm"]);
 	const parent = (
 		await cliJson<{ id: string }>([

@@ -1,15 +1,5 @@
-import { expect, type Locator, test } from "@playwright/test";
-import { startUruk, type Uruk } from "./uruk.js";
-
-let uruk: Uruk | undefined;
-
-test.beforeAll(async () => {
-	uruk = await startUruk();
-});
-
-test.afterAll(async () => {
-	await uruk?.stop();
-});
+import { expect, type Locator } from "@playwright/test";
+import { test } from "./uruk.js";
 
 /** Rendered width in CSS pixels (layout only a real browser does). */
 const width = (loc: Locator) =>
@@ -17,8 +7,8 @@ const width = (loc: Locator) =>
 
 test("chip pickers lay out: checkboxes keep their size, project names show", async ({
 	page,
+	uruk,
 }) => {
-	if (!uruk) throw new Error("uruk-server did not start");
 	await uruk.cli(["project", "add", "pk", "--name", "Picker Name"]);
 	await page.goto(`${uruk.origin}/`);
 	await expect(page).toHaveURL(/\/v\/V-\d+$/);

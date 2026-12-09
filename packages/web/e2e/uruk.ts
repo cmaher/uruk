@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { test as base } from "@playwright/test";
 
 const run = promisify(execFile);
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -26,6 +27,8 @@ export interface Uruk {
 	origin: string;
 	/** Runs the workspace `uruk` CLI against this server; rejects on a non-zero exit. */
 	cli(args: string[]): Promise<string>;
+	/** `cli` with `--output json`, unwrapped from its `{data}` envelope. */
+	cliJson<T>(args: string[]): Promise<T>;
 	/** Stops the server and starts it again on the same home and port. */
 	restart(): Promise<void>;
 	/** Stops the server (SIGTERM, then SIGKILL) and removes the home. */
@@ -93,8 +96,23 @@ export async function startUruk(): Promise<Uruk> {
 		spawnServer();
 		await ready();
 	};
-	return { origin, cli, restart, stop };
+	const cliJson = async <T>(args: string[]): Promise<T> =>
+		(JSON.parse(await cli(["--output", "json", ...args])) as { data: T }).data;
+	return { origin, cli, cliJson, restart, stop };
 }
+
+/** Playwright's `test` with `uruk`: a fresh server per test, stopped after it. */
+export const test = base.extend<{ uruk: Uruk }>({
+	// biome-ignore lint/correctness/noEmptyPattern: Playwright fixtures must destructure.
+	uruk: async ({}, use) => {
+		const uruk = await startUruk();
+		try {
+			await use(uruk);
+		} finally {
+			await uruk.stop();
+		}
+	},
+});
 
 /** Polls `/api/health` until it answers 200 (bounded). */
 async function waitForServer(

@@ -1,20 +1,10 @@
-import { expect, test } from "@playwright/test";
-import { startUruk, type Uruk } from "./uruk.js";
-
-let uruk: Uruk | undefined;
-
-test.beforeAll(async () => {
-	uruk = await startUruk();
-});
-
-test.afterAll(async () => {
-	await uruk?.stop();
-});
+import { expect } from "@playwright/test";
+import { test } from "./uruk.js";
 
 test("the view menu opens over the page, not clipped by the tab strip", async ({
 	page,
+	uruk,
 }) => {
-	if (!uruk) throw new Error("uruk-server did not start");
 	await page.goto(`${uruk.origin}/`);
 	await expect(page).toHaveURL(/\/v\/V-\d+$/);
 	const summary = page.getByLabel("view menu");
@@ -46,19 +36,16 @@ test("the view menu opens over the page, not clipped by the tab strip", async ({
 
 test("a long meta value wraps instead of widening the ticket page", async ({
 	page,
+	uruk,
 }) => {
-	if (!uruk) throw new Error("uruk-server did not start");
 	await uruk.cli(["project", "add", "lm"]);
-	const out = await uruk.cli([
-		"--output",
-		"json",
+	const { id } = await uruk.cliJson<{ id: string }>([
 		"ticket",
 		"create",
 		"Long meta",
 		"-p",
 		"lm",
 	]);
-	const { id } = (JSON.parse(out) as { data: { id: string } }).data;
 	await uruk.cli([
 		"ticket",
 		"set-meta",

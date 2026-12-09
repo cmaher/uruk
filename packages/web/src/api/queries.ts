@@ -180,8 +180,7 @@ const KEEP_IN_FLIGHT = { cancelRefetch: false } as const;
 
 /** Routes cached per project key (`params.key`). */
 const PROJECT_ITEMS: readonly RouteName[] = [
-	"getProject",
-	"listRepos",
+	...AFFECTS.project.items,
 	"projectDeletion",
 ];
 

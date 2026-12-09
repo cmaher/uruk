@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	browserShare,
 	type Channel,
@@ -123,16 +123,17 @@ function fresh() {
 }
 
 describe("shareStream", () => {
+	beforeEach(fresh);
+
 	it("the first tab runs the one stream; the others run none", async () => {
-		fresh();
-		const tabs = [openTab(), openTab(), openTab()];
+		openTab();
+		openTab();
+		openTab();
 		await settle();
 		expect(runs).toHaveLength(1);
-		expect(tabs).toHaveLength(3);
 	});
 
 	it("every tab, leader included, gets the leader's events and status", async () => {
-		fresh();
 		const tabs = [openTab(), openTab(), openTab()];
 		await settle();
 		runs[0]?.sink.status("open");
@@ -147,7 +148,6 @@ describe("shareStream", () => {
 	});
 
 	it("a tab opened later learns the leader's status", async () => {
-		fresh();
 		openTab();
 		await settle();
 		runs[0]?.sink.status("open");
@@ -158,7 +158,6 @@ describe("shareStream", () => {
 	});
 
 	it("when the leader closes, the next tab takes over and everyone resyncs", async () => {
-		fresh();
 		const [leader, a, b] = [openTab(), openTab(), openTab()];
 		await settle();
 		runs[0]?.sink.status("open");
@@ -179,7 +178,6 @@ describe("shareStream", () => {
 	});
 
 	it("a new leader whose first connect failed resyncs everyone once", async () => {
-		fresh();
 		const [leader, a, b] = [openTab(), openTab(), openTab()];
 		await settle();
 		leader?.close();
@@ -193,7 +191,6 @@ describe("shareStream", () => {
 	});
 
 	it("a waiting tab that closes never leads", async () => {
-		fresh();
 		const leader = openTab();
 		const waiter = openTab();
 		await settle();
@@ -205,7 +202,6 @@ describe("shareStream", () => {
 	});
 
 	it("a tab closed before its lock is granted lets the next tab lead", async () => {
-		fresh();
 		openTab().close(); // React StrictMode mounts, unmounts, mounts
 		const tab = openTab();
 		await settle();
@@ -215,7 +211,6 @@ describe("shareStream", () => {
 	});
 
 	it("without Web Locks or BroadcastChannel, each tab runs its own stream", async () => {
-		fresh();
 		const [a] = [openTab(null), openTab(null)];
 		await settle();
 		expect(runs).toHaveLength(2);

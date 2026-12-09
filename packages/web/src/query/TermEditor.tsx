@@ -184,41 +184,47 @@ function Choices({
 }) {
 	return (
 		<ul className="max-h-48 overflow-y-auto">
-			{options.map((o) => (
-				<li key={o}>
-					<label className="label flex w-full min-w-0 text-sm">
-						<input
-							type="checkbox"
-							className="checkbox checkbox-xs shrink-0"
-							checked={values.includes(o)}
-							onChange={(e) =>
-								onChange(
-									e.target.checked
-										? [...values, o]
-										: values.filter((v) => v !== o),
-								)
-							}
-						/>
-						{nameFirst && labels[o] ? (
-							<span className="min-w-0 truncate" title={labels[o]}>
-								{labels[o]}
-							</span>
-						) : null}
-						{!(nameFirst && labels[o] === o) && (
-							<span
-								className={`shrink-0 font-mono ${nameFirst ? "opacity-60" : ""}`}
-							>
-								{o}
-							</span>
-						)}
-						{!nameFirst && labels[o] && (
-							<span className="min-w-0 truncate opacity-60" title={labels[o]}>
-								{labels[o]}
-							</span>
-						)}
-					</label>
-				</li>
-			))}
+			{options.map((o) => {
+				const label = labels[o];
+				const name = label ? (
+					<span
+						className={
+							nameFirst ? "min-w-0 truncate" : "min-w-0 truncate opacity-60"
+						}
+						title={label}
+					>
+						{label}
+					</span>
+				) : null;
+				const id =
+					nameFirst && label === o ? null : (
+						<span
+							className={`shrink-0 font-mono ${nameFirst ? "opacity-60" : ""}`}
+						>
+							{o}
+						</span>
+					);
+				return (
+					<li key={o}>
+						<label className="label flex w-full min-w-0 text-sm">
+							<input
+								type="checkbox"
+								className="checkbox checkbox-xs shrink-0"
+								checked={values.includes(o)}
+								onChange={(e) =>
+									onChange(
+										e.target.checked
+											? [...values, o]
+											: values.filter((v) => v !== o),
+									)
+								}
+							/>
+							{nameFirst ? name : id}
+							{nameFirst ? id : name}
+						</label>
+					</li>
+				);
+			})}
 		</ul>
 	);
 }

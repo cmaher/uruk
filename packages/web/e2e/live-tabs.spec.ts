@@ -1,22 +1,12 @@
-import { expect, type Page, test } from "@playwright/test";
-import { startUruk, type Uruk } from "./uruk.js";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./uruk.js";
 
 const TABS = 8;
 
-let uruk: Uruk | undefined;
-
-test.beforeAll(async () => {
-	uruk = await startUruk();
-});
-
-test.afterAll(async () => {
-	await uruk?.stop();
-});
-
 test(`${TABS} tabs share one live stream, handed over when the leader closes, resynced after a server restart`, async ({
 	context,
+	uruk,
 }) => {
-	if (!uruk) throw new Error("uruk-server did not start");
 	const { cli, origin } = uruk;
 	await cli(["project", "add", "lt"]);
 	const created = JSON.parse(
