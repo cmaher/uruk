@@ -33,6 +33,7 @@ Each package has its own `CLAUDE.md`.
 - `pnpm check` runs typecheck (`tsc -b`), lint (`biome check`), tests (`vitest run`) and `pnpm audit --audit-level high`. `pnpm lint:fix` applies Biome fixes and formatting.
 - **CI is the git pre-push hook** (`hooks/pre-push`, installed by `pnpm install` via `core.hooksPath`), not GitHub Actions. Never push with `--no-verify`; fix failures, including pre-existing ones.
 - Tests live next to sources as `*.test.ts` and run against workspace sources (vitest aliases `@uruk/*` to `packages/*/src`). Never skip tests to make them pass.
+- Browser tests and probes always run headless (Playwright `headless: true`, Chrome `--headless=new`); never open a visible browser window.
 
 ## Dependencies
 
