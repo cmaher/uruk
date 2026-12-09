@@ -93,6 +93,23 @@ describe("TicketManager.query", () => {
 		expect(q("logging")).toEqual(["ur-1"]);
 	});
 
+	test("parent, under and feature terms scope archived projects in", () => {
+		const { q, projects, tickets } = fixture();
+		tickets.create({ project: "gs", title: "Cross", parent: "ur-1" });
+		projects.update("gs", { archived: true });
+		expect(q("")).toEqual(["ur-1"]);
+		expect(q("parent:gs-1")).toEqual(["gs-2"]);
+		expect(q("under:gs-1")).toEqual(["gs-2", "gs-3"]);
+		expect(q("feature:F-1")).toEqual(["gs-2"]);
+		// An archived child under an active epic.
+		expect(q("parent:ur-1")).toEqual(["gs-6"]);
+		expect(q("under:ur-1")).toEqual(["gs-6"]);
+		// `none` and negated terms pick nothing deliberately.
+		expect(q("parent:none")).toEqual(["ur-1"]);
+		expect(q("feature:none")).toEqual(["ur-1"]);
+		expect(q("-parent:gs-1")).toEqual(["ur-1"]);
+	});
+
 	test("feature, parent and repo with none and negation", () => {
 		const { q } = fixture();
 		expect(q("feature:F-1")).toEqual(["gs-2"]);

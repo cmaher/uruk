@@ -39,7 +39,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 
 ### Query language (`-q`) and saved views (`--view`)
 
-`uruk ticket list -q '<query>'` searches with the query language instead of the filter flags — every project unless the query has a `project:` term (mixing `-q`/`--view` with `-p`, `--status`, `--type`, `--all`, `--children`, `--parent`, `--tree` or `--feature` is exit 2). Terms are whitespace-separated and ANDed; `key:a,b` ORs values; `-key:v` negates; bare words and `"phrases"` are full-text (prefix) search, and `-word` / `-"phrase"` exclude tickets matching them (a dash inside a word, `foo-bar`, is not negation; a lone `-` is an error).
+`uruk ticket list -q '<query>'` searches with the query language instead of the filter flags — every project unless the query has a `project:` term. Archived projects' tickets match only a scoped query: one with a non-negated `project:`, `parent:`, `under:` or `feature:` term naming something (`-project:x` and `parent:none` don't scope) (mixing `-q`/`--view` with `-p`, `--status`, `--type`, `--all`, `--children`, `--parent`, `--tree` or `--feature` is exit 2). Terms are whitespace-separated and ANDed; `key:a,b` ORs values; `-key:v` negates; bare words and `"phrases"` are full-text (prefix) search, and `-word` / `-"phrase"` exclude tickets matching them (a dash inside a word, `foo-bar`, is not negation; a lone `-` is an error).
 
 | Key | Values |
 |---|---|
@@ -108,7 +108,7 @@ Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features 
 | `uruk project init <key> [--root <dir>] [--brain <name>] [--github] [--name <n>]` | One idempotent setup: git init, private GitHub repo (`--github`), registration, brain section. Root defaults to cwd; prefer the `project:new` skill |
 | `uruk project show [key] --output json` | Project (default: cwd's) incl. `brain`, `brain_section` (default `projects/<key>`) and absolute `brain_dir` |
 | `uruk project update <key> --brain <name> [--section <rel>]` / `--no-brain` | Set or clear the project's brain section |
-| `uruk project archive <key>` / `unarchive <key>` | Hide a project from the web UI's pickers (or restore it); its tickets, IDs and queries keep working. `project list` shows every project with an ARCHIVED date; JSON has `archived_at`. Queries without a `project:` term (`-q`, `--view`, the web views) skip archived projects' tickets; `project:<key>`, `-p <key>` and `--all` still include them |
+| `uruk project archive <key>` / `unarchive <key>` | Hide a project from the web UI's pickers (or restore it); its tickets, IDs and queries keep working. `project list` shows every project with an ARCHIVED date; JSON has `archived_at`. Unscoped queries (`-q`, `--view`, the web views) skip archived projects' tickets; `project:`/`parent:`/`under:`/`feature:` terms, `-p <key>` and `--all` still include them |
 | `uruk project delete <key> --confirm <key>` | Permanently delete an **archived** project with its tickets, edges, activities, meta, aliases and repo rows (children in other projects become top-level; the key is free again). Without a matching `--confirm` it prints the counts and exits 2. Brains, files and views are untouched |
 
 ## Brain

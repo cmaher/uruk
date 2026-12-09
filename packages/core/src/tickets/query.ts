@@ -56,6 +56,12 @@ const IS_SQL: Readonly<Record<IsValue, Condition>> = {
 	},
 	top: { sql: "t.parent_id IS NULL", params: [] },
 };
+const SCOPE_KEYS: ReadonlySet<QueryFilter["key"]> = new Set([
+	"project",
+	"parent",
+	"under",
+	"feature",
+]);
 const DATE_COLUMN = { created: "t.created_at", updated: "t.updated_at" };
 
 export interface QueryPage {
@@ -154,8 +160,8 @@ function conditions(
 	if (!query.filters.some((f) => f.key === "status")) {
 		where.push(inList("t.status", DEFAULT_QUERY_STATUSES));
 	}
-	// Archived projects' tickets show only when a (non-negated) term names a project.
-	if (!query.filters.some((f) => f.key === "project" && !f.negated)) {
+	// Archived projects' tickets show only in scoped queries (see `scoped`).
+	if (!query.filters.some(scoped)) {
 		where.push({
 			sql: "t.project_id NOT IN (SELECT id FROM project WHERE archived_at IS NOT NULL)",
 			params: [],
@@ -179,6 +185,18 @@ function conditions(
 		});
 	}
 	return where;
+}
+
+/**
+ * A non-negated project, parent, under or feature term naming at least one
+ * thing (not just `none`): it picks tickets deliberately, archived ones too.
+ */
+function scoped(filter: QueryFilter): boolean {
+	return (
+		!filter.negated &&
+		SCOPE_KEYS.has(filter.key) &&
+		(filter.values as readonly unknown[]).some((value) => value !== null)
+	);
 }
 
 /** One condition per value (ORed by the caller); `null` when the filter matches everything. */

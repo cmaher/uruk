@@ -163,4 +163,12 @@ test("archiving resets clients and hides the project's tickets from unscoped que
 	expect(events).toEqual([{ kind: "reset", ids: [] }]);
 	expect(await ids("")).toEqual([]);
 	expect(await ids("project:gs")).toEqual(["gs-1"]);
+	events.length = 0;
+	await t.ok(
+		routes.updateProject,
+		{ key: "gs" },
+		{ body: { archived: false } },
+	);
+	expect(events).toEqual([{ kind: "reset", ids: [] }]);
+	expect(await ids("")).toEqual(["gs-1"]);
 });

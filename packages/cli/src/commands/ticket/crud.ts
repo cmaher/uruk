@@ -82,11 +82,11 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.option("--children", "include child tickets, not only top-level ones")
 		.option(
 			"-q, --query <query>",
-			"query-language filter, e.g. 'project:ur is:ready prio:<=1'; searches every project unless it has a project: term (replaces the filter flags above)",
+			"query-language filter, e.g. 'project:ur is:ready prio:<=1'; searches every project unless it has a project: term; archived projects only with a project:, parent:, under: or feature: term (not -project:x or none) (replaces the filter flags above)",
 		)
 		.option(
 			"--view <ref>",
-			"saved view (name or V-n): its query, every project unless it has a project: term; ANDed with -q, and a sort: in -q overrides the view's",
+			"saved view (name or V-n): its query, every project unless it has a project: term (archived projects as for -q); ANDed with -q, and a sort: in -q overrides the view's",
 			nonEmpty,
 		)
 		.option(
