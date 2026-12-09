@@ -26,8 +26,13 @@ function httpPort(): number {
 
 let warnedNoToken = false;
 
-/** Read on every request so `uruk token rotate` needs no dev-server restart. */
+/**
+ * Dev convenience: adds the bearer from `$URUK_HOME/token` (read on every
+ * request, so `uruk token rotate` needs no restart) unless the SPA already
+ * sent its own (a stored `/login#token=` token wins).
+ */
 function addBearer(proxyReq: ClientRequest): void {
+	if (proxyReq.getHeader("authorization")) return;
 	const tokenPath = join(urukHome, "token");
 	let token: string;
 	try {

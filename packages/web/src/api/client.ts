@@ -1,5 +1,6 @@
 import { buildPath, type Route } from "@uruk/contract";
 import { z } from "zod";
+import { browserTokens, type TokenStore } from "../auth.js";
 
 type QueryOf<R extends Route> = R extends { query: infer Q extends z.ZodType }
 	? z.input<Q>
@@ -48,14 +49,59 @@ export interface CallOptions {
 	signal?: AbortSignal;
 }
 
-/** Same-origin fetch client for the contract routes; the session cookie authenticates. */
+/**
+ * Same-origin fetch client for the contract routes. Every request carries
+ * `Authorization: Bearer <stored token>`; the browser sends no cookies.
+ */
 export class ApiClient {
 	constructor(
-		/** Called on any 401, before the error is thrown. */
+		/** Called on any 401 (after the stored token is cleared), before the error is thrown. */
 		private readonly onUnauthenticated: () => void,
 		private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
 		private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
+		private readonly tokens: TokenStore = browserTokens,
 	) {}
+
+	private headers(accept: string): Record<string, string> {
+		const token = this.tokens.get();
+		return token ? { accept, authorization: `Bearer ${token}` } : { accept };
+	}
+
+	/** The error for a non-2xx reply; a 401 also drops the token and leaves for login help. */
+	private failure(status: number, text: string): ApiError {
+		if (status === 401) {
+			this.tokens.clear();
+			this.onUnauthenticated();
+		}
+		const parsed = errorBody.safeParse(parseJson(text));
+		if (parsed.success) {
+			const { code, message } = parsed.data.error;
+			return new ApiError(code, message, status);
+		}
+		return new ApiError(
+			status === 401 ? "unauthenticated" : "malformed",
+			`HTTP ${status}: ${text.trim().slice(0, 200)}`,
+			status,
+		);
+	}
+
+	/**
+	 * Opens a long-lived `text/event-stream` (EventSource can't send headers).
+	 * No timeout: the caller's signal ends it.
+	 */
+	async stream(
+		path: string,
+		signal: AbortSignal,
+	): Promise<ReadableStream<Uint8Array>> {
+		const res = await this.fetchImpl(apiPath(path), {
+			headers: this.headers("text/event-stream"),
+			signal,
+		});
+		if (!res.ok) throw this.failure(res.status, await res.text());
+		if (!res.body)
+			throw new ApiError("malformed", "event stream has no body", res.status);
+		return res.body;
+	}
 
 	async call<R extends Route>(
 		route: R,
@@ -67,8 +113,7 @@ export class ApiClient {
 		const timeout = AbortSignal.timeout(this.timeoutMs);
 		const init: RequestInit = {
 			method: route.method,
-			credentials: "same-origin",
-			headers: { accept: "application/json" },
+			headers: this.headers("application/json"),
 			signal: options.signal
 				? AbortSignal.any([options.signal, timeout])
 				: timeout,
@@ -101,20 +146,8 @@ export class ApiClient {
 				0,
 			);
 		}
-		if (res.status === 401) this.onUnauthenticated();
+		if (!res.ok) throw this.failure(res.status, text);
 		const json = parseJson(text);
-		if (!res.ok) {
-			const parsed = errorBody.safeParse(json);
-			if (parsed.success) {
-				const { code, message } = parsed.data.error;
-				throw new ApiError(code, message, res.status);
-			}
-			throw new ApiError(
-				res.status === 401 ? "unauthenticated" : "malformed",
-				`HTTP ${res.status}: ${text.trim().slice(0, 200)}`,
-				res.status,
-			);
-		}
 		if (typeof json !== "object" || json === null || !("data" in json)) {
 			throw new ApiError(
 				"malformed",

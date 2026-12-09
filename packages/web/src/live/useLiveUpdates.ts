@@ -4,17 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { API_PREFIX, ApiError } from "../api/client.js";
 import { invalidateForChange, useApiClient } from "../api/queries.js";
+import { SseParser } from "./sse.js";
 
 export type LiveStatus = "connecting" | "open" | "reconnecting";
 
-/** The EventSource surface the hook uses, so tests can pass a fake. */
-export interface EventSourceLike {
-	onopen: ((ev: Event) => unknown) | null;
-	onmessage: ((ev: MessageEvent) => unknown) | null;
-	onerror: ((ev: Event) => unknown) | null;
-	close(): void;
-}
-export type EventSourceFactory = (url: string) => EventSourceLike;
+/**
+ * Opens the event stream; the default is `ApiClient.stream` (fetch with the
+ * bearer token, since EventSource can't send headers). Injectable for tests.
+ */
+export type EventStreamFactory = (
+	url: string,
+	signal: AbortSignal,
+) => Promise<ReadableStream<Uint8Array>>;
 
 /** The changes this build can target; the shared schema moves to @uruk/contract with uruk-35. */
 const targetedChange = z.object({
@@ -49,19 +50,17 @@ export function applyChange(queryClient: QueryClient, data: string): void {
 	}
 }
 
-const defaultFactory: EventSourceFactory = (url) =>
-	new EventSource(url, { withCredentials: true });
+const isUnauthenticated = (err: unknown) =>
+	err instanceof ApiError && err.status === 401;
 
 /**
- * Subscribes to `/api/events` and invalidates queries by change kind and IDs.
- * On error it reconnects with exponential backoff; each reconnect first calls
- * `health` through the API client, so a lost session (401) goes to login help
- * and stops reconnecting instead of looping. After a reconnect every query is
- * invalidated, since events may have been missed while down.
+ * Streams `/api/events` and invalidates queries by change kind and IDs. When
+ * the stream fails or ends it reconnects with exponential backoff; each
+ * reconnect first calls `health`, and any 401 (probe or stream) has already
+ * sent the user to login help, so it stops instead of looping. After a
+ * reconnect every query is invalidated, since events may have been missed.
  */
-export function useLiveUpdates(
-	factory: EventSourceFactory = defaultFactory,
-): LiveStatus {
+export function useLiveUpdates(factory?: EventStreamFactory): LiveStatus {
 	const queryClient = useQueryClient();
 	const client = useApiClient();
 	const [status, setStatus] = useState<LiveStatus>("connecting");
@@ -70,45 +69,49 @@ export function useLiveUpdates(
 	factoryRef.current = factory;
 
 	useEffect(() => {
-		let source: EventSourceLike | null = null;
+		const controller = new AbortController();
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let attempt = 0;
-		let stopped = false;
 
-		const connect = () => {
-			const es = factoryRef.current(EVENTS_URL);
-			source = es;
-			es.onopen = () => {
+		const connect = async () => {
+			try {
+				const open: EventStreamFactory =
+					factoryRef.current ?? ((url, signal) => client.stream(url, signal));
+				const stream = await open(EVENTS_URL, controller.signal);
 				if (attempt > 0) void queryClient.invalidateQueries();
 				attempt = 0;
 				setStatus("open");
-			};
-			es.onmessage = (ev) => applyChange(queryClient, String(ev.data));
-			es.onerror = () => {
-				es.close();
-				if (stopped) return;
-				setStatus("reconnecting");
-				timer = setTimeout(reconnect, backoffMs(attempt));
-				attempt++;
-			};
+				const parser = new SseParser((data) => applyChange(queryClient, data));
+				const decoder = new TextDecoder();
+				const reader = stream.getReader();
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					parser.feed(decoder.decode(value, { stream: true }));
+				}
+			} catch (err) {
+				if (controller.signal.aborted || isUnauthenticated(err)) return;
+			}
+			if (controller.signal.aborted) return;
+			setStatus("reconnecting");
+			timer = setTimeout(reconnect, backoffMs(attempt));
+			attempt++;
 		};
 
 		const reconnect = async () => {
 			try {
 				await client.call(routes.health);
 			} catch (err) {
-				// The client already sent the user to login help.
-				if (err instanceof ApiError && err.status === 401) return;
-				// Anything else: the stream's own error drives the next backoff.
+				if (isUnauthenticated(err)) return;
+				// Anything else: the stream's own failure drives the next backoff.
 			}
-			if (!stopped) connect();
+			if (!controller.signal.aborted) void connect();
 		};
-		connect();
+		void connect();
 
 		return () => {
-			stopped = true;
+			controller.abort();
 			clearTimeout(timer);
-			source?.close();
 		};
 	}, [queryClient, client]);
 

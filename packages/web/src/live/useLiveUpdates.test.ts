@@ -3,42 +3,54 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiClient } from "../api/client.js";
+import { ApiClient, ApiError } from "../api/client.js";
 import { ApiClientContext, apiKey } from "../api/queries.js";
+import { TOKEN_KEY } from "../auth.js";
 import {
 	EVENTS_URL,
-	type EventSourceFactory,
-	type EventSourceLike,
+	type EventStreamFactory,
 	useLiveUpdates,
 } from "./useLiveUpdates.js";
 
-class FakeEventSource implements EventSourceLike {
-	onopen: ((ev: Event) => unknown) | null = null;
-	onmessage: ((ev: MessageEvent) => unknown) | null = null;
-	onerror: ((ev: Event) => unknown) | null = null;
-	closed = false;
-	constructor(readonly url: string) {}
-	close() {
-		this.closed = true;
+/** A server event stream the test writes to. */
+class FakeStream {
+	private controller!: ReadableStreamDefaultController<Uint8Array>;
+	readonly stream = new ReadableStream<Uint8Array>({
+		start: (c) => {
+			this.controller = c;
+		},
+	});
+	constructor(
+		readonly url: string,
+		readonly signal: AbortSignal,
+	) {
+		signal.addEventListener("abort", () => this.fail(signal.reason));
 	}
-	open() {
-		this.onopen?.(new Event("open"));
+	push(text: string) {
+		this.controller.enqueue(new TextEncoder().encode(text));
 	}
 	send(data: unknown) {
-		this.onmessage?.(
-			new MessageEvent("message", { data: JSON.stringify(data) }),
-		);
+		this.push(`data: ${JSON.stringify(data)}\n\n`);
 	}
-	fail() {
-		this.onerror?.(new Event("error"));
+	end() {
+		this.controller.close();
+	}
+	fail(reason: unknown = new Error("dropped")) {
+		try {
+			this.controller.error(reason);
+		} catch {
+			// already closed
+		}
 	}
 }
 
-let sources: FakeEventSource[];
-const factory = (url: string) => {
-	const es = new FakeEventSource(url);
-	sources.push(es);
-	return es;
+let streams: FakeStream[];
+let streamError: unknown;
+const factory: EventStreamFactory = (url, signal) => {
+	if (streamError) return Promise.reject(streamError);
+	const s = new FakeStream(url, signal);
+	streams.push(s);
+	return Promise.resolve(s.stream);
 };
 
 const KEYS = {
@@ -49,12 +61,19 @@ const KEYS = {
 	projects: apiKey("listProjects", {}),
 	project: apiKey("getProject", { params: { key: "ur" } }),
 } as const;
+const ALL = Object.keys(KEYS).sort();
 
 let healthStatus: number;
 let unauthenticated: ReturnType<typeof vi.fn<() => void>>;
 let fetchImpl: ReturnType<typeof vi.fn<typeof fetch>>;
 
-function setup(useFactory: () => EventSourceFactory = () => factory) {
+/** Lets pending stream reads and promises settle. */
+const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+function setup(
+	useFactory: () => EventStreamFactory | undefined = () => factory,
+) {
 	const qc = new QueryClient();
 	for (const key of Object.values(KEYS)) qc.setQueryData(key, {});
 	const client = new ApiClient(unauthenticated, fetchImpl);
@@ -74,7 +93,8 @@ function setup(useFactory: () => EventSourceFactory = () => factory) {
 }
 
 beforeEach(() => {
-	sources = [];
+	streams = [];
+	streamError = undefined;
 	healthStatus = 200;
 	unauthenticated = vi.fn<() => void>();
 	fetchImpl = vi.fn<typeof fetch>(async () =>
@@ -89,97 +109,143 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.useRealTimers();
+	localStorage.clear();
 });
 
 describe("useLiveUpdates", () => {
-	it("subscribes to /api/events and reports open", () => {
+	it("streams /api/events and reports open", async () => {
 		const { hook } = setup();
-		expect(sources[0]?.url).toBe(EVENTS_URL);
 		expect(hook.result.current).toBe("connecting");
-		act(() => sources[0]?.open());
+		await flush();
+		expect(streams[0]?.url).toBe(EVENTS_URL);
 		expect(hook.result.current).toBe("open");
 	});
 
-	it("invalidates ticket items by id and ticket lists", () => {
+	it("by default fetches the stream with the stored bearer token", async () => {
+		localStorage.setItem(TOKEN_KEY, "tok-1");
+		const s = new FakeStream(EVENTS_URL, new AbortController().signal);
+		fetchImpl.mockResolvedValueOnce(new Response(s.stream));
+		const { hook } = setup(() => undefined);
+		await flush();
+		expect(hook.result.current).toBe("open");
+		const [url, init] = fetchImpl.mock.calls[0] ?? [];
+		expect(url).toBe("/api/events");
+		expect(new Headers(init?.headers).get("authorization")).toBe(
+			"Bearer tok-1",
+		);
+		expect(new Headers(init?.headers).get("accept")).toBe("text/event-stream");
+	});
+
+	it("invalidates ticket items by id and ticket lists", async () => {
 		const { invalidated } = setup();
-		act(() => {
-			sources[0]?.open();
-			sources[0]?.send({ kind: "ticket", ids: ["ur-1"] });
-		});
+		await flush();
+		streams[0]?.send({ kind: "ticket", ids: ["ur-1"] });
+		await flush();
 		expect(invalidated()).toEqual(["activities1", "ticket1", "tickets"]);
 	});
 
-	it("invalidates project queries for a project event", () => {
+	it("parses events split across chunks and ignores heartbeats", async () => {
 		const { invalidated } = setup();
-		act(() => sources[0]?.send({ kind: "project", ids: ["ur"] }));
+		await flush();
+		streams[0]?.push(": heartbeat\n\n");
+		await flush();
+		expect(invalidated()).toEqual([]);
+		for (const chunk of [
+			"da",
+			'ta: {"kind":"proj',
+			'ect","ids":["ur"]}\r',
+			"\n\r\n",
+		]) {
+			streams[0]?.push(chunk);
+			await flush();
+		}
 		expect(invalidated()).toEqual(["project", "projects"]);
 	});
 
-	it("reset invalidates everything", () => {
-		const { invalidated } = setup();
-		act(() => sources[0]?.send({ kind: "reset" }));
-		expect(invalidated()).toEqual(Object.keys(KEYS).sort());
+	it("reset, unknown kinds and unparsable data invalidate everything", async () => {
+		for (const data of [
+			'{"kind":"reset"}',
+			'{"kind":"settings","ids":["x"]}',
+			"not json",
+		]) {
+			const { invalidated, hook } = setup();
+			await flush();
+			streams.at(-1)?.push(`data: ${data}\n\n`);
+			await flush();
+			expect(invalidated()).toEqual(ALL);
+			hook.unmount();
+		}
 	});
 
-	it("treats unknown kinds and unparsable data as invalidate-all, not errors", () => {
-		const error = vi.spyOn(console, "error");
-		const first = setup();
-		act(() => sources[0]?.send({ kind: "settings", ids: ["x"] }));
-		expect(first.invalidated()).toEqual(Object.keys(KEYS).sort());
-		const second = setup();
-		act(() =>
-			sources[1]?.onmessage?.(
-				new MessageEvent("message", { data: "not json" }),
-			),
-		);
-		expect(second.invalidated()).toEqual(Object.keys(KEYS).sort());
-		expect(error).not.toHaveBeenCalled();
-	});
-
-	it("reconnects with backoff, checking auth first, and refetches everything after", async () => {
+	it("reconnects with backoff, probing health first, and refetches everything after", async () => {
 		const { hook, invalidated } = setup();
-		act(() => {
-			sources[0]?.open();
-			sources[0]?.fail();
-		});
-		expect(sources[0]?.closed).toBe(true);
+		await flush();
+		streams[0]?.fail();
+		await flush();
 		expect(hook.result.current).toBe("reconnecting");
-		await act(() => vi.advanceTimersByTimeAsync(999));
-		expect(sources).toHaveLength(1);
-		await act(() => vi.advanceTimersByTimeAsync(1));
+		await advance(999);
+		expect(streams).toHaveLength(1);
+		await advance(1);
 		expect(fetchImpl).toHaveBeenCalledWith("/api/health", expect.anything());
-		expect(sources).toHaveLength(2);
-		act(() => sources[1]?.fail());
-		await act(() => vi.advanceTimersByTimeAsync(1999));
-		expect(sources).toHaveLength(2);
-		await act(() => vi.advanceTimersByTimeAsync(1));
-		expect(sources).toHaveLength(3);
-		expect(invalidated()).toEqual([]);
-		act(() => sources[2]?.open());
+		expect(streams).toHaveLength(2);
 		expect(hook.result.current).toBe("open");
-		expect(invalidated()).toEqual(Object.keys(KEYS).sort());
+		expect(invalidated()).toEqual(ALL);
 	});
 
-	it("stops reconnecting and goes to login help when the session is gone", async () => {
+	it("backs off further while reconnects keep failing, and reconnects when a stream ends", async () => {
 		setup();
+		await flush();
+		streams[0]?.end();
+		await flush();
+		await advance(1000);
+		expect(streams).toHaveLength(2);
+		streamError = new ApiError("unreachable", "down", 0);
+		streams[1]?.fail();
+		await flush();
+		await advance(1000);
+		await advance(2000);
+		streamError = undefined;
+		await advance(3999);
+		expect(streams).toHaveLength(2);
+		await advance(1);
+		expect(streams).toHaveLength(3);
+	});
+
+	it("stops when the health probe says the session is gone", async () => {
+		setup();
+		await flush();
 		healthStatus = 401;
-		act(() => sources[0]?.fail());
-		await act(() => vi.advanceTimersByTimeAsync(60_000));
+		streams[0]?.fail();
+		await flush();
+		await advance(60_000);
 		expect(unauthenticated).toHaveBeenCalledOnce();
-		expect(sources).toHaveLength(1);
+		expect(streams).toHaveLength(1);
 	});
 
-	it("keeps one stream when the factory changes identity across renders", () => {
-		const { hook } = setup(() => (url: string) => factory(url));
-		hook.rerender();
-		hook.rerender();
-		expect(sources).toHaveLength(1);
-		expect(sources[0]?.closed).toBe(false);
-	});
-
-	it("closes the stream on unmount", () => {
+	it("stops when the stream itself is refused with 401", async () => {
+		streamError = new ApiError("unauthenticated", "log in", 401);
 		const { hook } = setup();
+		await advance(60_000);
+		expect(fetchImpl).not.toHaveBeenCalled();
+		expect(hook.result.current).toBe("connecting");
+	});
+
+	it("keeps one stream when the factory changes identity across renders", async () => {
+		const { hook } = setup(() => (url, signal) => factory(url, signal));
+		await flush();
+		hook.rerender();
+		hook.rerender();
+		await flush();
+		expect(streams).toHaveLength(1);
+		expect(streams[0]?.signal.aborted).toBe(false);
+	});
+
+	it("aborts the stream on unmount and does not reconnect", async () => {
+		const { hook } = setup();
+		await flush();
 		hook.unmount();
-		expect(sources[0]?.closed).toBe(true);
+		expect(streams[0]?.signal.aborted).toBe(true);
+		await advance(60_000);
+		expect(streams).toHaveLength(1);
 	});
 });
