@@ -1,3 +1,4 @@
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
@@ -8,6 +9,17 @@ import { defineConfig } from "@playwright/test";
  * download. Without Chrome it fails with Playwright's "distribution 'chrome'
  * is not found" error; it never skips.
  */
+/**
+ * A fresh results dir per run. Workers re-read this config, so the runner's
+ * choice is passed down in the environment they inherit.
+ */
+function outputDir(): string {
+	process.env.URUK_E2E_RESULTS ??= mkdtempSync(
+		join(tmpdir(), "uruk-web-e2e-results-"),
+	);
+	return process.env.URUK_E2E_RESULTS;
+}
+
 export default defineConfig({
 	testDir: ".",
 	testMatch: "*.spec.ts",
@@ -18,7 +30,7 @@ export default defineConfig({
 	timeout: 90_000,
 	expect: { timeout: 10_000 },
 	reporter: "list",
-	outputDir: join(tmpdir(), "uruk-web-e2e-results"),
+	outputDir: outputDir(),
 	use: {
 		channel: "chrome",
 		headless: true,

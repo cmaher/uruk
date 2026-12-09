@@ -1,6 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startUruk, type Uruk } from "./uruk.js";
 
+interface View {
+	id: string;
+	name: string;
+	query: string;
+}
+
 let uruk: Uruk | undefined;
 
 test.beforeAll(async () => {
@@ -95,20 +101,19 @@ test("smoke: login, create, query, save view, edit, rank, live update", async ({
 	await page.getByLabel("view name").fill("Widgets");
 	await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
 	await expect(page.getByRole("tab", { name: /Widgets/ })).toBeVisible();
-	await expect(page).toHaveURL(/\/v\/V-\d+$/);
+	const widgets = async () =>
+		(await cliJson<View[]>(["view", "list"])).find((v) => v.name === "Widgets");
 	await expect
-		.poll(
-			async () =>
-				(
-					await cliJson<{ name: string; query: string }[]>(["view", "list"])
-				).find((v) => v.name === "Widgets")?.query,
-		)
+		.poll(async () => (await widgets())?.query)
 		.toBe("status:open,in_progress widget");
+	const saved = (await widgets()) as View;
+	await expect(page).toHaveURL(new RegExp(`/v/${saved.id}$`));
 
-	// Edit a field on the detail page.
+	// Edit a field on the detail page (not the table's inline "priority of …").
 	await rows.filter({ hasText: "Smoke widget" }).getByText(created).click();
 	await expect(page).toHaveURL(new RegExp(`/t/${created}$`));
-	await page.getByLabel("priority").selectOption("0");
+	await expect(page.getByRole("button", { name: "edit title" })).toBeVisible();
+	await page.getByLabel("priority", { exact: true }).selectOption("0");
 	await expect
 		.poll(
 			async () =>
