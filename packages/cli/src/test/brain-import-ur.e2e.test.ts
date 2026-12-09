@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	utimesSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { Project } from "@uruk/contract";
 import { expect, test } from "vitest";
@@ -13,7 +19,11 @@ interface Item {
 	brain?: string;
 	action: string;
 	project: string;
-	note?: string;
+	notes: string[];
+}
+interface Result {
+	dry_run: boolean;
+	items: Item[];
 }
 
 /** Every file under `dir` (including `.git`) with a hash of its bytes. */
@@ -32,6 +42,9 @@ function snapshot(dir: string): Record<string, string> {
 	walk("");
 	return out;
 }
+
+/** Moves a file's mtime so git's index entry for it goes stale (a plain `git status` would rewrite the index). */
+const staleStat = (path: string) => utimesSync(path, 1_000_000, 1_000_000);
 
 function setup() {
 	const t = e2e();
@@ -57,12 +70,13 @@ function setup() {
 	repo(src("hy"), [{ "notes.md": "# hy\n" }]);
 	write(join(src("hy"), "notes.md"), "# hy\nuncommitted\n");
 	write(join(src("plain"), "x.md"), "not git\n");
+	repo(join(urHome, "projects", "nested"), [{ "brain/x.md": "# x\n" }]);
 	mkdirSync(src("empty"), { recursive: true });
 	git(src("empty"), "init");
 	mkdirSync(join(urHome, "projects", "nobrain"));
 
-	const main = repo(join(t.dir, "main"), [{ "CLAUDE.md": "# main\n" }]);
-	const ydn = repo(join(t.dir, "ydn"), [{ "CLAUDE.md": "# ydn" }]);
+	const main = join(t.dir, "main");
+	const ydn = join(t.dir, "ydn");
 	const run = (args: string[]) => t.run(args, { env });
 	const json = async <T>(args: string[]): Promise<T> => {
 		const res = await run(["--output", "json", ...args]);
@@ -70,16 +84,48 @@ function setup() {
 		expect(res.code).toBe(0);
 		return (JSON.parse(res.stdout) as { data: T }).data;
 	};
-	const importUr = (...extra: string[]) =>
-		json<{ dry_run: boolean; items: Item[] }>([
-			"brain",
-			"import-ur",
-			"--ur-home",
-			urHome,
-			...extra,
-		]);
+	const args = (extra: string[]) => [
+		"brain",
+		"import-ur",
+		"--ur-home",
+		urHome,
+		...extra,
+	];
+	const importUr = (...extra: string[]) => json<Result>(args(extra));
+	/** Runs import-ur expecting `code`; returns stderr and the parsed result (if any). */
+	const importRaw = async (code: number, ...extra: string[]) => {
+		const res = await run(["--output", "json", ...args(extra)]);
+		expect(res.code, res.stderr).toBe(code);
+		const data =
+			res.stdout === ""
+				? undefined
+				: (JSON.parse(res.stdout) as { data: Result }).data;
+		return { stderr: res.stderr, data };
+	};
+	const register = async () => {
+		await json(["brain", "add", "main", "--path", main]);
+		await json(["brain", "add", "ydn", "--path", ydn]);
+	};
 	const head = (dir: string) => git(dir, "rev-parse", "HEAD").trim();
-	return { t, git, urHome, src, main, ydn, run, json, importUr, head };
+	const sources = ["gs", "hy", "plain", "empty"].map(src);
+	sources.push(join(urHome, "projects", "nested"));
+	return {
+		t,
+		env,
+		git,
+		repo,
+		urHome,
+		src,
+		sources,
+		main,
+		ydn,
+		run,
+		json,
+		importUr,
+		importRaw,
+		register,
+		head,
+	};
 }
 
 const brief = (items: Item[]) =>
@@ -90,16 +136,22 @@ const brief = (items: Item[]) =>
 		project,
 	}));
 
+const notes = (r: Result, key: string) =>
+	r.items.find((i) => i.key === key)?.notes.join("; ") ?? "";
+
 test("dry-run plans, the run imports with history, a re-run skips", async () => {
 	const s = setup();
-	await s.json(["brain", "add", "main", "--path", s.main]);
-	await s.json(["brain", "add", "ydn", "--path", s.ydn]);
+	s.repo(s.main, [{ "CLAUDE.md": "# main\n" }]);
+	s.repo(s.ydn, [{ "CLAUDE.md": "# ydn" }]);
+	await s.register();
 	await s.json(["project", "add", "hy"]);
 	await s.json(["project", "add", "gs"]);
 	await s.json(["project", "update", "gs", "--brain", "main"]);
-	const sources = ["gs", "hy", "plain", "empty"].map((k) => s.src(k));
-	const before = sources.map(snapshot);
-	const heads = [s.head(s.main), s.head(s.ydn)];
+	staleStat(join(s.main, "CLAUDE.md"));
+	staleStat(join(s.ydn, "CLAUDE.md"));
+	staleStat(join(s.src("gs"), "CLAUDE.md"));
+	const targets = [snapshot(s.main), snapshot(s.ydn)];
+	const sourcesStale = s.sources.map(snapshot);
 
 	const plan = await s.importUr("--dry-run");
 	expect(plan.dry_run).toBe(true);
@@ -107,10 +159,16 @@ test("dry-run plans, the run imports with history, a re-run skips", async () => 
 		{ key: "empty", brain: undefined, action: "skipped", project: "none" },
 		{ key: "gs", brain: "ydn", action: "import", project: "unchanged" },
 		{ key: "hy", brain: "main", action: "import", project: "set" },
+		{ key: "nested", brain: undefined, action: "skipped", project: "none" },
 		{ key: "plain", brain: undefined, action: "skipped", project: "none" },
 	]);
-	expect(plan.items[2]?.note).toMatch(/uncommitted/);
-	expect([s.head(s.main), s.head(s.ydn)]).toEqual(heads);
+	expect(notes(plan, "hy")).toMatch(/uncommitted/);
+	expect(notes(plan, "gs")).toMatch(/project gs keeps brain main, not ydn/);
+	expect(notes(plan, "nested")).toMatch(/inside another repository/);
+	expect(notes(plan, "plain")).toBe("not a git repo");
+	// Dry-run wrote nothing, not even an index refresh.
+	expect([snapshot(s.main), snapshot(s.ydn)]).toEqual(targets);
+	expect(s.sources.map(snapshot)).toEqual(sourcesStale);
 	expect((await s.json<Project>(["project", "show", "hy"])).brain).toBeNull();
 
 	const done = await s.importUr();
@@ -119,16 +177,19 @@ test("dry-run plans, the run imports with history, a re-run skips", async () => 
 		"imported",
 		"imported",
 		"skipped",
+		"skipped",
 	]);
-	// The source's commits are the import merge's second parent.
-	expect(s.git(s.ydn, "rev-parse", "HEAD^2")).toBe(
+	// Merge (second parent = source HEAD), then the pointer as its own commit.
+	expect(s.git(s.ydn, "log", "-2", "--format=%s")).toBe(
+		"brain: index gs\nbrain: import gs from ur\n",
+	);
+	expect(s.git(s.ydn, "rev-parse", "HEAD^^2")).toBe(
 		s.git(s.src("gs"), "rev-parse", "HEAD"),
 	);
-	const log = s.git(s.ydn, "log", "--format=%s", "HEAD^2");
-	expect(log).toBe("commit 1\ncommit 0\n");
-	expect(s.git(s.ydn, "log", "-1", "--format=%s")).toBe(
-		"brain: import gs from ur\n",
+	expect(s.git(s.ydn, "log", "--format=%s", "HEAD^^2")).toBe(
+		"commit 1\ncommit 0\n",
 	);
+	expect(notes(done, "gs")).toMatch(/history: source HEAD \w+/);
 	expect(s.git(s.ydn, "status", "--porcelain")).toBe("");
 	expect(readFileSync(join(s.ydn, "projects/gs/CLAUDE.md"), "utf8")).toBe(
 		"# gs brain\n",
@@ -136,12 +197,16 @@ test("dry-run plans, the run imports with history, a re-run skips", async () => 
 	expect(readFileSync(join(s.ydn, "CLAUDE.md"), "utf8")).toBe(
 		"# ydn\n- [gs](projects/gs/CLAUDE.md)\n",
 	);
+	// hy had no CLAUDE.md, so its pointer names the directory.
+	expect(readFileSync(join(s.main, "CLAUDE.md"), "utf8")).toBe(
+		"# main\n- [hy](projects/hy/)\n",
+	);
 	expect(readFileSync(join(s.main, "projects/hy/notes.md"), "utf8")).toBe(
 		"# hy\n",
 	);
 	expect((await s.json<Project>(["project", "show", "hy"])).brain).toBe("main");
 	expect((await s.json<Project>(["project", "show", "gs"])).brain).toBe("main");
-	expect(sources.map(snapshot)).toEqual(before);
+	expect(s.sources.map(snapshot)).toEqual(sourcesStale);
 
 	const afterHeads = [s.head(s.main), s.head(s.ydn)];
 	const again = await s.importUr();
@@ -149,13 +214,84 @@ test("dry-run plans, the run imports with history, a re-run skips", async () => 
 		["empty", "skipped", "none"],
 		["gs", "already imported", "unchanged"],
 		["hy", "already imported", "unchanged"],
+		["nested", "skipped", "none"],
 		["plain", "skipped", "none"],
 	]);
 	expect([s.head(s.main), s.head(s.ydn)]).toEqual(afterHeads);
 });
 
-test("--map overrides the target; text output names each placement", async () => {
+test("a missing pointer on an imported section is repaired on re-run", async () => {
 	const s = setup();
+	s.repo(s.main, [{ "CLAUDE.md": "# main\n" }]);
+	s.repo(s.ydn, [{ "CLAUDE.md": "# ydn\n" }]);
+	await s.register();
+	await s.importUr();
+	write(join(s.ydn, "CLAUDE.md"), "# ydn\n");
+	s.git(s.ydn, "commit", "-am", "drop pointer");
+
+	const plan = await s.importUr("--dry-run");
+	expect(notes(plan, "gs")).toMatch(/index pointer missing/);
+	const again = await s.importUr();
+	expect(again.items.find((i) => i.key === "gs")?.action).toBe(
+		"already imported",
+	);
+	expect(readFileSync(join(s.ydn, "CLAUDE.md"), "utf8")).toBe(
+		"# ydn\n- [gs](projects/gs/CLAUDE.md)\n",
+	);
+	expect(s.git(s.ydn, "log", "-1", "--format=%s")).toBe("brain: index gs\n");
+	expect(s.git(s.ydn, "status", "--porcelain")).toBe("");
+});
+
+test("targets without commits are seeded first (fresh init and empty clone)", async () => {
+	const s = setup();
+	mkdirSync(s.main);
+	s.git(s.main, "init");
+	const bare = join(s.t.dir, "empty.git");
+	s.git(s.t.dir, "init", "--bare", bare);
+	s.git(s.t.dir, "clone", bare, s.ydn);
+	await s.register();
+
+	const plan = await s.importUr("--dry-run");
+	expect(notes(plan, "gs")).toMatch(/seed: ydn has no commits/);
+	expect(notes(plan, "hy")).toMatch(/seed: main has no commits/);
+	expect(readdirSync(s.main)).toEqual([".git"]);
+
+	const done = await s.importUr();
+	expect(done.items.filter((i) => i.action === "imported").length).toBe(2);
+	expect(s.git(s.main, "log", "--format=%s", "--first-parent")).toBe(
+		"brain: index hy\nbrain: import hy from ur\nbrain: seed main\n",
+	);
+	expect(readFileSync(join(s.main, "CLAUDE.md"), "utf8")).toBe(
+		"# main\n- [hy](projects/hy/)\n",
+	);
+	expect(readFileSync(join(s.ydn, "CLAUDE.md"), "utf8")).toBe(
+		"# ydn\n- [gs](projects/gs/CLAUDE.md)\n",
+	);
+	expect(s.git(s.ydn, "ls-files")).toContain("projects/gs/reference/a.md");
+});
+
+test("a section of other origin is a conflict; other keys still import", async () => {
+	const s = setup();
+	s.repo(s.main, [
+		{ "CLAUDE.md": "# main\n", "projects/hy/CLAUDE.md": "# scaffold\n" },
+	]);
+	s.repo(s.ydn, [{ "CLAUDE.md": "# ydn\n" }]);
+	await s.register();
+	const mainHead = s.head(s.main);
+
+	const { stderr, data } = await s.importRaw(1);
+	expect(stderr).toMatch(/main:projects\/hy/);
+	const hy = data?.items.find((i) => i.key === "hy");
+	expect(hy?.action).toBe("conflict");
+	expect(hy?.notes.join()).toMatch(/move or remove it, or use --map/);
+	expect(data?.items.find((i) => i.key === "gs")?.action).toBe("imported");
+	expect(s.head(s.main)).toBe(mainHead);
+});
+
+test("--map overrides the target; unknown keys warn; text names each placement", async () => {
+	const s = setup();
+	s.repo(s.main, [{ "CLAUDE.md": "# main\n" }]);
+	s.repo(s.ydn, [{ "CLAUDE.md": "# ydn\n" }]);
 	await s.json(["brain", "add", "main", "--path", s.main]);
 	const res = await s.run([
 		"brain",
@@ -164,10 +300,10 @@ test("--map overrides the target; text output names each placement", async () =>
 		s.urHome,
 		"--map",
 		"gs=main",
+		"zz=main",
 	]);
-	expect(res.stderr).toBe("");
 	expect(res.code).toBe(0);
-	expect(res.stdout).toContain("gs: ");
+	expect(res.stderr).toMatch(/warning: --map zz: no ur brain/);
 	expect(res.stdout).toContain(" -> main:projects/gs: imported");
 	expect(s.git(s.main, "ls-files")).toContain("projects/gs/reference/a.md");
 	expect(s.git(s.ydn, "ls-files")).toBe("CLAUDE.md\n");
@@ -178,17 +314,17 @@ test("--map overrides the target; text output names each placement", async () =>
 
 test("missing target brains and a dirty target fail before any change", async () => {
 	const s = setup();
+	s.repo(s.main, [{ "CLAUDE.md": "# main\n" }]);
+	s.repo(s.ydn, [{ "CLAUDE.md": "# ydn\n" }]);
 	await s.json(["brain", "add", "main", "--path", s.main]);
 	const heads = s.head(s.main);
-	const missing = await s.run(["brain", "import-ur", "--ur-home", s.urHome]);
-	expect(missing.code).toBe(2);
+	const missing = await s.importRaw(2);
 	expect(missing.stderr).toMatch(/not registered: ydn/);
 	expect(s.head(s.main)).toBe(heads);
 
 	await s.json(["brain", "add", "ydn", "--path", s.ydn]);
 	write(join(s.main, "scratch.md"), "wip\n");
-	const dirty = await s.run(["brain", "import-ur", "--ur-home", s.urHome]);
-	expect(dirty.code).toBe(2);
+	const dirty = await s.importRaw(2);
 	expect(dirty.stderr).toMatch(/brain main .* uncommitted changes/);
 	expect(s.head(s.main)).toBe(heads);
 	expect(s.git(s.ydn, "ls-files")).toBe("CLAUDE.md\n");
