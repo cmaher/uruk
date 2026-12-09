@@ -40,3 +40,20 @@ test("DAISYUI_THEMES is every theme of the installed daisyui package", async () 
 		Object.keys(themes.default).sort(),
 	);
 });
+
+test("core's query compiler and the CLI share contract DEFAULT_QUERY_STATUSES", () => {
+	expect([...contract.DEFAULT_QUERY_STATUSES]).toEqual(["open", "in_progress"]);
+	for (const status of contract.DEFAULT_QUERY_STATUSES) {
+		expect(core.TICKET_STATUSES).toContain(status);
+	}
+	const m = core.testManagers();
+	m.projects.add({ key: "gs" });
+	for (const status of core.TICKET_STATUSES) {
+		const { id } = m.tickets.create({ project: "gs", title: status });
+		m.tickets.update(id, { status });
+	}
+	const matched = m.tickets
+		.query(core.parseTicketQuery(""))
+		.tickets.map((t) => t.status);
+	expect(matched.sort()).toEqual([...contract.DEFAULT_QUERY_STATUSES].sort());
+});

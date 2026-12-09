@@ -1,5 +1,6 @@
 import {
 	type DateValue,
+	DEFAULT_QUERY_STATUSES,
 	type IsValue,
 	MAX_RELATIVE_AMOUNT,
 	type PrioOp,
@@ -26,8 +27,6 @@ import type { ListTickets, Ticket } from "./types.js";
 export const DEFAULT_QUERY_LIMIT = 200;
 
 const OPEN: TicketStatus = "open";
-const IN_PROGRESS: TicketStatus = "in_progress";
-const DEFAULT_STATUSES: readonly TicketStatus[] = [OPEN, IN_PROGRESS];
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point.
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 const HOUR_MS = 3_600_000;
@@ -193,7 +192,7 @@ function conditions(
 		});
 	}
 	if (!query.filters.some((f) => f.key === "status")) {
-		where.push(inList("t.status", DEFAULT_STATUSES));
+		where.push(inList("t.status", DEFAULT_QUERY_STATUSES));
 	}
 	const match = ftsMatch(query.text);
 	if (match !== null) {

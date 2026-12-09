@@ -1,21 +1,11 @@
 import {
+	DEFAULT_QUERY_STATUSES,
 	formatQuery,
 	parseQuery,
 	type QueryError,
-	type TICKET_STATUSES,
 	type TicketQuery,
 } from "@uruk/contract";
 import { ServerError } from "./errors.js";
-
-/**
- * Statuses a query without a `status:` term matches (core's
- * `DEFAULT_STATUSES` in tickets/query.ts). Contract exports no copy yet, so
- * this is the one CLI mirror; a `status:` term always overrides it.
- */
-const DEFAULT_QUERY_STATUSES: (typeof TICKET_STATUSES)[number][] = [
-	"open",
-	"in_progress",
-];
 
 /**
  * Parses query text with the contract parser. A bad query fails exactly like

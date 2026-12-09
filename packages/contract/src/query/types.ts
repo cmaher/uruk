@@ -38,6 +38,11 @@ export const QUERY_TYPE_ALIASES: Readonly<Record<string, TicketType>> = {
 };
 
 export const STATUS_ALL = "all";
+/** Statuses a query without a `status:` term matches; a `status:` term always overrides them. */
+export const DEFAULT_QUERY_STATUSES: readonly TicketStatus[] = [
+	"open",
+	"in_progress",
+];
 export const IS_VALUES = ["blocked", "ready", "top"] as const;
 export type IsValue = (typeof IS_VALUES)[number];
 export const SORT_FIELDS = [
