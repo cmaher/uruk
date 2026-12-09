@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { loadConfig } from "./config.js";
 
 let home: string;
@@ -15,12 +15,19 @@ afterEach(() => {
 });
 
 test("defaults to ~/.uruk without URUK_HOME", () => {
-	expect(loadConfig({})).toEqual({
-		home: join(homedir(), ".uruk"),
-		socketPath: join(homedir(), ".uruk", "server.sock"),
-		dbPath: join(homedir(), ".uruk", "uruk.db"),
-		httpHost: "127.0.0.1",
-	});
+	// A fake HOME (os.homedir reads it), so the real ~/.uruk/config.toml is never read.
+	vi.stubEnv("HOME", home);
+	try {
+		expect(homedir()).toBe(home);
+		expect(loadConfig({})).toEqual({
+			home: join(home, ".uruk"),
+			socketPath: join(home, ".uruk", "server.sock"),
+			dbPath: join(home, ".uruk", "uruk.db"),
+			httpHost: "127.0.0.1",
+		});
+	} finally {
+		vi.unstubAllEnvs();
+	}
 });
 
 test("URUK_HOME relocates everything when config.toml is absent", () => {
