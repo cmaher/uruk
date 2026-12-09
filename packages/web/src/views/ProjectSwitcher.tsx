@@ -1,4 +1,5 @@
 import { useApiQuery } from "../api/queries.js";
+import { ProjectOptions } from "../projects/label.js";
 import { useCurrentView } from "./TabStrip.js";
 import {
 	projectOf,
@@ -24,7 +25,7 @@ export function ProjectSwitcher() {
 	const current = working ? projectOf(working.query) : null;
 	return (
 		<select
-			className="select select-sm w-36"
+			className="select select-sm w-44"
 			aria-label="project"
 			disabled={!view || !working}
 			value={current ?? ""}
@@ -40,11 +41,7 @@ export function ProjectSwitcher() {
 			{current && !projects.data?.some((p) => p.key === current) && (
 				<option value={current}>{current}</option>
 			)}
-			{projects.data?.map((p) => (
-				<option key={p.key} value={p.key}>
-					{p.key}
-				</option>
-			))}
+			<ProjectOptions projects={projects.data} />
 		</select>
 	);
 }

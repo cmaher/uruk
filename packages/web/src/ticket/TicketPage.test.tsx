@@ -199,7 +199,7 @@ describe("TicketPage", () => {
 		const select = within(dialog).getByRole("combobox", {
 			name: "target project",
 		});
-		await within(dialog).findByRole("option", { name: "gs — gstation" });
+		await within(dialog).findByRole("option", { name: "gstation · gs" });
 		fireEvent.change(select, { target: { value: "gs" } });
 		fireEvent.click(within(dialog).getByRole("checkbox"));
 		fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));

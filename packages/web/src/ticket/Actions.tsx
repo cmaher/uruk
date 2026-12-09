@@ -2,6 +2,7 @@ import type { MoveTicketResponse, TicketDetail } from "@uruk/contract";
 import { useState } from "react";
 import { useApiMutation, useApiQuery } from "../api/queries.js";
 import { Modal } from "../components/Modal.js";
+import { ProjectOptions } from "../projects/label.js";
 
 /** The old→new IDs of a finished move. */
 export function MovedDialog({
@@ -81,13 +82,9 @@ export function MoveDialog({
 					onChange={(e) => setProject(e.target.value)}
 				>
 					<option value="">Choose a project…</option>
-					{projects.data
-						?.filter((p) => p.key !== ticket.project)
-						.map((p) => (
-							<option key={p.key} value={p.key}>
-								{p.key} — {p.name}
-							</option>
-						))}
+					<ProjectOptions
+						projects={projects.data?.filter((p) => p.key !== ticket.project)}
+					/>
 				</select>
 				<label className="label text-sm">
 					<input

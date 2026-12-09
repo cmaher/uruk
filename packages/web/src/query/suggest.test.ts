@@ -30,6 +30,19 @@ describe("suggest", () => {
 		expect(inserts("feature:F", { feature: ["F-1"] })).toEqual(["feature:F-1"]);
 	});
 
+	it("shows and matches value labels (project names)", () => {
+		const ctx = {
+			project: ["gs", "ur"],
+			labels: { gs: "gstation · gs", ur: "uruk · ur" },
+		};
+		expect(suggest("project:STA", ctx)).toEqual([
+			{ label: "gstation · gs", insert: "project:gs" },
+		]);
+		expect(suggest("project:u", ctx).map((s) => s.label)).toEqual([
+			"uruk · ur",
+		]);
+	});
+
 	it("offers nothing for free text", () => {
 		expect(inserts('"some phrase')).toEqual([]);
 	});

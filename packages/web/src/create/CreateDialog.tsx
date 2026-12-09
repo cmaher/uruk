@@ -10,6 +10,7 @@ import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { Modal } from "../components/Modal.js";
 import { FeatureSelect, PrioritySelect } from "../components/selects.js";
 import { TicketPicker } from "../components/TicketPicker.js";
+import { ProjectOptions } from "../projects/label.js";
 import { useToasts } from "../toast.js";
 
 /** localStorage: the project the last ticket was created in (the default next time). */
@@ -147,11 +148,7 @@ export function CreateDialog({ onClose }: { onClose: () => void }) {
 						value={project}
 						onChange={(e) => chooseProject(e.target.value)}
 					>
-						{projects.data?.map((p) => (
-							<option key={p.key} value={p.key}>
-								{p.key} — {p.name}
-							</option>
-						))}
+						<ProjectOptions projects={projects.data} />
 					</select>
 					<select
 						className="select select-sm"

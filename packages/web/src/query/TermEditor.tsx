@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { useApiQuery } from "../api/queries.js";
 import { isComposing } from "../components/keys.js";
 import { TicketPicker } from "../components/TicketPicker.js";
+import { byProjectName } from "../projects/label.js";
 import { resolveKey, termText } from "./edit.js";
 import { DATE_PRESETS, STATIC_VALUES } from "./suggest.js";
 
@@ -166,11 +167,14 @@ function Choices({
 	values,
 	onChange,
 	labels = {},
+	nameFirst = false,
 }: {
 	options: readonly string[];
 	values: readonly string[];
 	onChange: (values: string[]) => void;
 	labels?: Readonly<Record<string, string>>;
+	/** Show the label as the name and the value as secondary text (projects). */
+	nameFirst?: boolean;
 }) {
 	return (
 		<ul className="max-h-48 overflow-y-auto">
@@ -189,8 +193,19 @@ function Choices({
 								)
 							}
 						/>
-						<span className="font-mono">{o}</span>
-						{labels[o] && (
+						{nameFirst && labels[o] ? (
+							<span className="truncate" title={labels[o]}>
+								{labels[o]}
+							</span>
+						) : null}
+						{!(nameFirst && labels[o] === o) && (
+							<span
+								className={nameFirst ? "font-mono opacity-60" : "font-mono"}
+							>
+								{o}
+							</span>
+						)}
+						{!nameFirst && labels[o] && (
 							<span className="truncate opacity-60">{labels[o]}</span>
 						)}
 					</label>
@@ -206,11 +221,13 @@ function SearchChoices({
 	values,
 	onChange,
 	label,
+	nameFirst,
 }: {
 	options: readonly { id: string; title: string }[];
 	values: readonly string[];
 	onChange: (values: string[]) => void;
 	label: string;
+	nameFirst?: boolean;
 }) {
 	const [search, setSearch] = useState("");
 	const needle = search.trim().toLowerCase();
@@ -237,6 +254,7 @@ function SearchChoices({
 				values={values}
 				onChange={onChange}
 				labels={labels}
+				nameFirst={nameFirst}
 			/>
 		</div>
 	);
@@ -247,11 +265,18 @@ function ProjectChoices(props: {
 	onChange: (v: string[]) => void;
 }) {
 	const projects = useApiQuery("listProjects");
-	const options = (projects.data ?? []).map((p) => ({
+	const options = byProjectName(projects.data ?? []).map((p) => ({
 		id: p.key,
 		title: p.name,
 	}));
-	return <SearchChoices {...props} options={options} label="search projects" />;
+	return (
+		<SearchChoices
+			{...props}
+			options={options}
+			label="search projects"
+			nameFirst
+		/>
+	);
 }
 
 function FeatureChoices(props: {

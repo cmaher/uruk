@@ -35,6 +35,8 @@ export interface Suggestion {
 export interface SuggestContext {
 	project?: readonly string[];
 	feature?: readonly string[];
+	/** Display text per value (project names); typing matches it too. */
+	labels?: Readonly<Record<string, string>>;
 }
 
 const KEY_DRAFT = /^(-?)([a-z_]*)$/i;
@@ -60,15 +62,20 @@ export function suggest(
 	if (!valueMatch) return [];
 	const [, dash = "", typed = "", rest = ""] = valueMatch;
 	const key = resolveKey(typed.toLowerCase());
-	const known = [
-		...(STATIC_VALUES[key] ?? []),
-		...((context as Record<string, readonly string[] | undefined>)[key] ?? []),
-	];
+	const fromApi = key === "project" || key === "feature" ? context[key] : [];
+	const known = [...(STATIC_VALUES[key] ?? []), ...(fromApi ?? [])];
 	const given = rest.split(",");
 	const partial = (given.pop() ?? "").toLowerCase();
 	const head = `${dash}${typed}:${given.map((v) => `${v},`).join("")}`;
+	const labelOf = (v: string) =>
+		(Object.hasOwn(context.labels ?? {}, v) && context.labels?.[v]) || v;
 	return known
-		.filter((v) => v.toLowerCase().startsWith(partial) && !given.includes(v))
+		.filter(
+			(v) =>
+				(v.toLowerCase().startsWith(partial) ||
+					labelOf(v).toLowerCase().includes(partial)) &&
+				!given.includes(v),
+		)
 		.slice(0, MAX_SUGGESTIONS)
-		.map((v) => ({ label: v, insert: `${head}${v}` }));
+		.map((v) => ({ label: labelOf(v), insert: `${head}${v}` }));
 }

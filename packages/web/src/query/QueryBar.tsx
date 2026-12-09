@@ -2,6 +2,7 @@ import { type QueryError, type QueryTerm, termsOf } from "@uruk/contract";
 import { useEffect, useState } from "react";
 import { useApiQuery } from "../api/queries.js";
 import { isComposing } from "../components/keys.js";
+import { byProjectName, projectLabel } from "../projects/label.js";
 import { appendTerm, canonical, errorsIn, replaceTerm } from "./edit.js";
 import { type Suggestion, suggest } from "./suggest.js";
 import { TermEditor } from "./TermEditor.js";
@@ -47,9 +48,13 @@ export function QueryBar({
 	const terms = termsOf(text);
 	const result = canonical(text);
 	const errors = result.ok ? [] : result.errors;
+	const projectList = byProjectName(projects.data ?? []);
 	const suggestions = suggest(draft, {
-		project: projects.data?.map((p) => p.key),
+		project: projectList.map((p) => p.key),
 		feature: features.data?.map((f) => f.id),
+		labels: Object.fromEntries(
+			projectList.map((p) => [p.key, projectLabel(p)]),
+		),
 	});
 
 	const accept = (s: Suggestion) => {
@@ -125,7 +130,8 @@ export function QueryBar({
 								<li key={s.insert}>
 									<button
 										type="button"
-										className={`font-mono ${i === highlight ? "menu-active" : ""}`}
+										className={`truncate font-mono ${i === highlight ? "menu-active" : ""}`}
+										title={s.label}
 										aria-current={i === highlight}
 										onMouseDown={(e) => e.preventDefault()}
 										onClick={() => accept(s)}

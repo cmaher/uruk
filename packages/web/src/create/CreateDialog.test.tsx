@@ -46,6 +46,10 @@ describe("CreateDialog", () => {
 			name: "project",
 		}) as HTMLSelectElement;
 		await waitFor(() => expect(project.value).toBe("gs"));
+		expect(Array.from(project.options).map((o) => o.text)).toEqual([
+			"gstation · gs",
+			"uruk · ur",
+		]);
 		// The repo options load after the project: wait for the one to pick.
 		await screen.findByRole("option", { name: "api" });
 		fireEvent.change(screen.getByRole("combobox", { name: "repo" }), {

@@ -18,6 +18,7 @@ import {
 	StatusSelect,
 } from "../components/selects.js";
 import { TicketPicker } from "../components/TicketPicker.js";
+import { ProjectOptions } from "../projects/label.js";
 import { useToasts } from "../toast.js";
 
 /** Outcome of one action over many tickets: which IDs failed and why. */
@@ -138,11 +139,7 @@ export function BulkBar({
 				<option value="" disabled>
 					Move to…
 				</option>
-				{projects.data?.map((p) => (
-					<option key={p.key} value={p.key}>
-						{p.key}
-					</option>
-				))}
+				<ProjectOptions projects={projects.data} />
 			</select>
 			<button type="button" className="btn btn-ghost btn-xs" onClick={onDone}>
 				Clear

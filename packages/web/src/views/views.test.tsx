@@ -136,7 +136,13 @@ describe("view tabs", () => {
 	it("the project switcher rewrites the tab's project term; Save persists it and clears the dot", async () => {
 		const { requests, mutations, views, queryClient } = setup("/v/V-1");
 		await waitFor(() => expect(projectSelect().disabled).toBe(false));
-		await waitFor(() => screen.getByRole("option", { name: "gs" }));
+		await waitFor(() => screen.getByRole("option", { name: "gstation · gs" }));
+		// By name, not by the API's key order (ur, gs).
+		expect(Array.from(projectSelect().options).map((o) => o.text)).toEqual([
+			"All projects",
+			"gstation · gs",
+			"uruk · ur",
+		]);
 		fireEvent.change(projectSelect(), { target: { value: "gs" } });
 		await waitFor(() =>
 			expect(queries(requests)).toContain("status:open,in_progress project:gs"),
@@ -196,7 +202,7 @@ describe("view tabs", () => {
 
 	it("a failed save keeps the working state; Revert drops it", async () => {
 		const { requests, toasts } = setup("/v/V-1", true);
-		await waitFor(() => screen.getByRole("option", { name: "ur" }));
+		await waitFor(() => screen.getByRole("option", { name: "uruk · ur" }));
 		fireEvent.change(projectSelect(), { target: { value: "ur" } });
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() =>
@@ -221,7 +227,7 @@ describe("view tabs", () => {
 
 	it("Save as creates a view from the working state and leaves the original saved", async () => {
 		const { router, mutations } = setup("/v/V-1");
-		await waitFor(() => screen.getByRole("option", { name: "ur" }));
+		await waitFor(() => screen.getByRole("option", { name: "uruk · ur" }));
 		fireEvent.change(projectSelect(), { target: { value: "ur" } });
 		fireEvent.click(screen.getByRole("button", { name: "Save as…" }));
 		const name = screen.getByRole("textbox", { name: "view name" });

@@ -103,8 +103,25 @@ describe("QueryBar", () => {
 		type("project:ur");
 		fireEvent.click(screen.getByRole("button", { name: "edit project:ur" }));
 		const editor = screen.getByRole("dialog", { name: "edit project:ur" });
+		await within(editor).findByRole("checkbox", { name: "gstation gs" });
+		// Chosen first, then the rest by name; the search matches names.
+		const boxes = () =>
+			within(editor)
+				.getAllByRole("checkbox")
+				.map((b) => b.closest("label")?.textContent)
+				.filter((t) => t !== "not");
+		expect(boxes()).toEqual(["urukur", "gstationgs"]);
+		const search = (value: string) =>
+			fireEvent.change(
+				within(editor).getByRole("textbox", { name: "search projects" }),
+				{ target: { value } },
+			);
+		search("zzz");
+		expect(boxes()).toEqual(["urukur"]);
+		search("STAT");
+		expect(boxes()).toEqual(["urukur", "gstationgs"]);
 		fireEvent.click(
-			await within(editor).findByRole("checkbox", { name: "gs gstation" }),
+			await within(editor).findByRole("checkbox", { name: "gstation gs" }),
 		);
 		fireEvent.click(within(editor).getByRole("button", { name: "Apply" }));
 		expect(canonical()).toBe("status:open,in_progress project:ur,gs");
@@ -174,6 +191,23 @@ describe("QueryBar", () => {
 			expect(screen.queryByRole("list", { name: "suggestions" })).toBeNull(),
 		);
 	});
+
+	it("suggests projects by name, sorted by name, inserting the key", async () => {
+		renderAt(ROUTES, "/", api().fetchImpl);
+		const labels = () =>
+			within(screen.getByRole("list", { name: "suggestions" }))
+				.getAllByRole("button")
+				.map((b) => b.textContent);
+		fireEvent.change(input(), { target: { value: "project:" } });
+		await waitFor(() =>
+			expect(labels()).toEqual(["gstation · gs", "uruk · ur"]),
+		);
+		fireEvent.change(input(), { target: { value: "project:STAT" } });
+		expect(labels()).toEqual(["gstation · gs"]);
+		fireEvent.keyDown(input(), { key: "Tab" });
+		expect((input() as HTMLInputElement).value).toBe("project:gs");
+	});
+
 	it("leaves keys alone while an IME composition is in progress", async () => {
 		renderAt(ROUTES, "/", api().fetchImpl);
 		fireEvent.change(input(), { target: { value: "type:design" } });

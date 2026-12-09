@@ -273,7 +273,15 @@ describe("TicketTable", () => {
 		const { mutations, toasts } = setup();
 		await waitFor(() => expect(rowTitles()).toHaveLength(3));
 		fireEvent.click(screen.getByRole("checkbox", { name: "select all" }));
-		await waitFor(() => screen.getByRole("option", { name: "gs" }));
+		await waitFor(() => screen.getByRole("option", { name: "gstation · gs" }));
+		const moveTo = screen.getByRole("combobox", {
+			name: "move to project",
+		}) as HTMLSelectElement;
+		expect(Array.from(moveTo.options).map((o) => o.text)).toEqual([
+			"Move to…",
+			"gstation · gs",
+			"uruk · ur",
+		]);
 		fireEvent.change(
 			screen.getByRole("combobox", { name: "move to project" }),
 			{
@@ -351,7 +359,7 @@ describe("TicketTable", () => {
 		setup();
 		await waitFor(() => expect(rowTitles()).toHaveLength(3));
 		fireEvent.click(screen.getByRole("checkbox", { name: "select ur-2" }));
-		await waitFor(() => screen.getByRole("option", { name: "gs" }));
+		await waitFor(() => screen.getByRole("option", { name: "gstation · gs" }));
 		fireEvent.change(
 			screen.getByRole("combobox", { name: "move to project" }),
 			{
