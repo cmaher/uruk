@@ -131,6 +131,15 @@ export class TicketManager {
 		return this.ticket(id);
 	}
 
+	/** The ticket's ID followed by its ancestors' IDs, nearest first. */
+	lineage(ref: string): string[] {
+		const ids = ancestorIds(this.db, "ticket", this.resolve(ref));
+		const external = this.db.prepare(
+			"SELECT p.key || '-' || t.seq AS id FROM ticket t JOIN project p ON p.id = t.project_id WHERE t.id = ?",
+		);
+		return ids.map((id) => (external.get(id) as { id: string }).id);
+	}
+
 	get(ref: string): TicketDetail {
 		const id = this.resolve(ref);
 		return {

@@ -5,7 +5,7 @@ import { ERROR_CODES, httpStatusFor } from "./errors.js";
 import { importUrResponse } from "./import.js";
 import { featureSchema, roadmapSchema } from "./planning.js";
 import { createProjectRequest, resolveCwdResponse } from "./projects.js";
-import { buildPath, routes } from "./routes.js";
+import { buildPath, type Route, routes } from "./routes.js";
 import {
 	createTicketRequest,
 	listTicketsQuery,
@@ -275,12 +275,14 @@ describe("routes", () => {
 			"DELETE /api/tickets/:ref/blocks/:blockerRef",
 			"DELETE /api/tickets/:ref/links/:otherRef",
 			"DELETE /api/tickets/:ref/meta/:key",
+			"DELETE /api/views/:ref",
 			"GET /api/brain-docs",
 			"GET /api/brain-resolve",
 			"GET /api/brains",
 			"GET /api/brains/:name",
 			"GET /api/brains/:name/dream-runs",
 			"GET /api/brains/:name/links",
+			"GET /api/events",
 			"GET /api/features",
 			"GET /api/features/:ref",
 			"GET /api/health",
@@ -290,15 +292,20 @@ describe("routes", () => {
 			"GET /api/resolve",
 			"GET /api/roadmaps",
 			"GET /api/roadmaps/:ref",
+			"GET /api/settings",
 			"GET /api/tickets",
 			"GET /api/tickets/:ref",
 			"GET /api/tickets/:ref/activities",
 			"GET /api/tickets/:ref/ready",
+			"GET /api/views",
+			"GET /api/views/:ref",
 			"PATCH /api/brains/:name",
 			"PATCH /api/features/:ref",
 			"PATCH /api/projects/:key",
 			"PATCH /api/roadmaps/:ref",
+			"PATCH /api/settings",
 			"PATCH /api/tickets/:ref",
+			"PATCH /api/views/:ref",
 			"POST /api/brain-docs/reindex",
 			"POST /api/brains",
 			"POST /api/brains/:name/dream-runs",
@@ -317,6 +324,8 @@ describe("routes", () => {
 			"POST /api/tickets/:ref/links/:otherRef",
 			"POST /api/tickets/:ref/move",
 			"POST /api/tickets/:ref/rank",
+			"POST /api/views",
+			"POST /api/views/:ref/rank",
 			"PUT /api/tickets/:ref/meta/:key",
 		]);
 	});
@@ -329,6 +338,17 @@ describe("routes", () => {
 		expect(types.filter(([, type]) => type !== "application/json")).toEqual([
 			["importUr", "text/plain"],
 		]);
+	});
+
+	test("only the event stream is not a JSON response", () => {
+		const streams = Object.entries(routes)
+			.filter(
+				([, route]) =>
+					((route as Route).responseType ?? "application/json") !==
+					"application/json",
+			)
+			.map(([name]) => name);
+		expect(streams).toEqual(["events"]);
 	});
 
 	test("buildPath encodes params and rejects missing ones", () => {

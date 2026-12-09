@@ -99,6 +99,9 @@ export const updateTicketRequest = z.strictObject({
 export type UpdateTicketRequest = z.infer<typeof updateTicketRequest>;
 
 /** Query objects are strict: an unknown parameter is an error. */
+/** Largest `limit` accepted by `GET /api/tickets`. */
+export const MAX_TICKET_PAGE = 500;
+
 export const listTicketsQuery = z.strictObject({
 	/** Comma-separated project keys. */
 	project: queryList.optional(),
@@ -111,6 +114,11 @@ export const listTicketsQuery = z.strictObject({
 	tree: ticketRef.optional(),
 	/** Include child tickets and every status. */
 	all: queryBoolean.optional(),
+	/** Query-language text; cannot be combined with the parameters above. */
+	q: z.string().optional(),
+	/** Page size, 1..MAX_TICKET_PAGE; default 200. Not with `tree`. */
+	limit: z.coerce.number().int().min(1).max(MAX_TICKET_PAGE).optional(),
+	offset: z.coerce.number().int().min(0).optional(),
 });
 
 export const moveTicketRequest = z.strictObject({

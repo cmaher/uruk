@@ -61,7 +61,10 @@ export async function startServer(
 	try {
 		await clearStaleSocket(socketPath);
 		db = withUmask(() => openPrivateDatabase(dbPath));
-		const app = createApp(createManagers(db), {
+		const managers = createManagers(db);
+		// First start (or every view deleted): the default views.
+		managers.views.seedDefaults();
+		const app = createApp(managers, {
 			tokenPath: config.tokenPath,
 			...(options.webDist === undefined ? {} : { webDist: options.webDist }),
 		});

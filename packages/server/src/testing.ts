@@ -4,12 +4,15 @@ import type { Hono } from "hono";
 import type { z } from "zod";
 import { createApp } from "./app.js";
 import { type AppEnv, SOCKET_ENV } from "./auth.js";
+import { ChangeHub } from "./changes.js";
 
 type Init = { body?: unknown; query?: Record<string, string> };
 
 export interface TestApp {
 	app: Hono<AppEnv>;
 	m: Managers;
+	/** Receives the app's change events. */
+	hub: ChangeHub;
 	/** `app.request` as if over the socket (no auth). */
 	request(path: string, init?: RequestInit): Promise<Response>;
 	/** Calls a contract route; asserts a 200 whose `data` matches the route's response schema. */
@@ -32,7 +35,9 @@ export interface TestApp {
  */
 export function testApp(): TestApp {
 	const m = testManagers();
+	const hub = new ChangeHub();
 	const app = createApp(m, {
+		hub,
 		checkResponses: true,
 		tokenPath: "/nonexistent/uruk-test-token",
 	});
@@ -62,6 +67,7 @@ export function testApp(): TestApp {
 	return {
 		app,
 		m,
+		hub,
 		request,
 		async ok<R extends Route>(
 			route: R,

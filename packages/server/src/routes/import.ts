@@ -4,6 +4,7 @@ import { UrukError } from "@uruk/core";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { AppEnv } from "../auth.js";
+import { RESET } from "../emits.js";
 import type { Mount } from "../mount.js";
 
 /** Largest `ur ticket export` accepted (bytes). */
@@ -26,5 +27,9 @@ export function importRoutes(
 			},
 		}),
 	);
-	mount(routes.importUr, ({ body }) => m.importer.importUr(body));
+	mount(
+		routes.importUr,
+		({ body }) => m.importer.importUr(body),
+		() => () => RESET,
+	);
 }

@@ -1,4 +1,10 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	copyFileSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -367,7 +373,8 @@ describe("migration 004", () => {
 		createManagers(db).importer.importUr(fixtureText);
 		const before = db.prepare("SELECT count(*) AS n FROM ticket").get();
 		// 004 and every later migration.
-		expect(migrate(db)).toBe(2);
+		const later = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"));
+		expect(migrate(db)).toBe(later.length - 3);
 		expect(db.prepare("SELECT count(*) AS n FROM ticket").get()).toEqual(
 			before,
 		);

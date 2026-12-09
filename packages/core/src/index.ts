@@ -15,6 +15,12 @@ export {
 	TICKET_STATUSES,
 	TICKET_TYPES,
 } from "./model.js";
+export {
+	UI_SETTING_KEYS,
+	type UiSettingKey,
+	type UiSettings,
+	type UpdateUiSettings,
+} from "./settings.js";
 export { testManagers } from "./testing.js";
 export {
 	DEFAULT_QUERY_LIMIT,

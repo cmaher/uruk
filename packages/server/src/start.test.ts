@@ -40,7 +40,7 @@ async function start(): Promise<RunningServer> {
 
 function get(socketPath: string, path: string): Promise<unknown> {
 	return new Promise((resolve, reject) => {
-		request({ socketPath, path }, (res) => {
+		request({ socketPath, path, agent: false }, (res) => {
 			let text = "";
 			res.on("data", (chunk) => {
 				text += chunk;
@@ -165,4 +165,19 @@ test("close removes the socket", async () => {
 	const server = await start();
 	await started.pop()?.close();
 	expect(() => statSync(server.socketPath)).toThrow();
+});
+
+test("first start seeds the default views, a restart keeps edits", async () => {
+	const first = await start();
+	const names = async (s: RunningServer) =>
+		(
+			(await get(s.socketPath, "/api/views")) as { data: { name: string }[] }
+		).data.map((v) => v.name);
+	expect(await names(first)).toEqual(["Open", "Ready", "Recently closed"]);
+	await first.close();
+	started.splice(started.indexOf(first), 1);
+	const db = (await import("@uruk/core")).openDatabase(config.dbPath);
+	db.prepare("DELETE FROM view WHERE name = 'Ready'").run();
+	db.close();
+	expect(await names(await start())).toEqual(["Open", "Recently closed"]);
 });

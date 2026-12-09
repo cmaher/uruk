@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Route } from "@uruk/contract";
+import type { ChangeEvent, Route } from "@uruk/contract";
 import { UrukError } from "@uruk/core";
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import type { AppEnv } from "./auth.js";
+import type { ChangeHub } from "./changes.js";
 import { invalidRequest } from "./errors.js";
 
 /** `:name` placeholders of a contract path, as a union of names. */
@@ -26,13 +27,32 @@ export type RouteHandler<R extends Route> = (
 	input: RouteInput<R>,
 ) => z.input<R["response"]>;
 
-/** Registers a handler for one contract route. */
+/**
+ * What a mutating route changed, in two phases: called with the parsed input
+ * before the handler runs (to capture state the mutation will change, e.g. a
+ * ticket's old parent chain), it returns the function that turns the
+ * handler's result into the events to publish.
+ */
+export type Emits<R extends Route> = (
+	input: RouteInput<R>,
+) => (data: z.input<R["response"]>) => ChangeEvent[];
+
+/** For mutating routes whose changes no client shows. */
+export const NO_CHANGES = () => () => [];
+
+/**
+ * Registers a handler for one contract route. Every mutating (non-GET) route
+ * must declare its `emits`; GET routes take none.
+ */
 export type Mount = <R extends Route>(
 	route: R,
 	handler: RouteHandler<R>,
+	...emits: R["method"] extends "GET" ? [] : [Emits<R>]
 ) => void;
 
 export interface MountOptions {
+	/** Receives each successful mutation's events. */
+	hub: ChangeHub;
 	/**
 	 * Tests only: check every response against `route.response`, failing on
 	 * extra keys too (zod strips them), so server/contract drift fails tests.
@@ -44,10 +64,17 @@ export interface MountOptions {
  * A `Mount` that registers each handler at the contract route's method and
  * path. Query and body (JSON, or raw text for `text/plain` routes) are parsed
  * with the route's schemas (failures are `invalid_argument`) and the result is
- * wrapped in the `{data}` envelope.
+ * wrapped in the `{data}` envelope. A mutating route's events are published
+ * only after its handler returned.
  */
-export function mounter(app: Hono<AppEnv>, options: MountOptions = {}): Mount {
-	return (route, handler) => {
+export function mounter(app: Hono<AppEnv>, options: MountOptions): Mount {
+	return (route, handler, ...declared) => {
+		const emits = declared[0] as Emits<typeof route> | undefined;
+		if (route.method !== "GET" && emits === undefined) {
+			throw new Error(
+				`${route.method} ${route.path} is mutating and must declare emits`,
+			);
+		}
 		app.on(route.method, route.path, async (c) => {
 			const query = route.query
 				? parse(route.query, singleQuery(c), "query")
@@ -61,9 +88,13 @@ export function mounter(app: Hono<AppEnv>, options: MountOptions = {}): Mount {
 						"body",
 					)
 				: undefined;
-			const input = { params: c.req.param(), query, body };
-			const data = handler(input as Parameters<typeof handler>[0]);
+			const input = { params: c.req.param(), query, body } as Parameters<
+				typeof handler
+			>[0];
+			const after = emits?.(input);
+			const data = handler(input);
 			if (options.checkResponses) checkResponse(route, data);
+			for (const event of after?.(data) ?? []) options.hub.publish(event);
 			return c.json({ data });
 		});
 	};

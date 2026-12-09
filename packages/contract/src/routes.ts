@@ -19,6 +19,7 @@ import {
 	startDreamRunRequest,
 } from "./dream.js";
 import { healthResponse } from "./envelope.js";
+import { changeEventSchema } from "./events.js";
 import { importUrRequest, importUrResponse } from "./import.js";
 import {
 	createFeatureRequest,
@@ -44,6 +45,7 @@ import {
 	resolveCwdResponse,
 	updateProjectRequest,
 } from "./projects.js";
+import { uiSettingsSchema, updateUiSettingsRequest } from "./settings.js";
 import {
 	activityListResponse,
 	activitySchema,
@@ -59,6 +61,12 @@ import {
 	ticketListResponse,
 	updateTicketRequest,
 } from "./tickets.js";
+import {
+	createViewRequest,
+	updateViewRequest,
+	viewListResponse,
+	viewSchema,
+} from "./views.js";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -73,6 +81,11 @@ export interface Route {
 	body?: z.ZodType;
 	/** Request body encoding; `application/json` when absent. */
 	contentType?: "application/json" | "text/plain";
+	/**
+	 * Response encoding; `application/json` (the `{data}` envelope) when absent.
+	 * For `text/event-stream`, `response` validates each event's `data:` JSON.
+	 */
+	responseType?: "application/json" | "text/event-stream";
 	response: z.ZodType;
 }
 
@@ -81,6 +94,62 @@ export const routes = {
 		method: "GET",
 		path: "/api/health",
 		response: healthResponse,
+	},
+
+	/** Live updates: unnamed `data:` messages, `:` heartbeat comments. */
+	events: {
+		method: "GET",
+		path: "/api/events",
+		responseType: "text/event-stream",
+		response: changeEventSchema,
+	},
+
+	getSettings: {
+		method: "GET",
+		path: "/api/settings",
+		response: uiSettingsSchema,
+	},
+	updateSettings: {
+		method: "PATCH",
+		path: "/api/settings",
+		body: updateUiSettingsRequest,
+		response: uiSettingsSchema,
+	},
+
+	listViews: {
+		method: "GET",
+		path: "/api/views",
+		response: viewListResponse,
+	},
+	createView: {
+		method: "POST",
+		path: "/api/views",
+		body: createViewRequest,
+		response: viewSchema,
+	},
+	/** By `V-<n>` or exact name. */
+	getView: {
+		method: "GET",
+		path: "/api/views/:ref",
+		response: viewSchema,
+	},
+	updateView: {
+		method: "PATCH",
+		path: "/api/views/:ref",
+		body: updateViewRequest,
+		response: viewSchema,
+	},
+	/** Returns the deleted view. */
+	deleteView: {
+		method: "DELETE",
+		path: "/api/views/:ref",
+		response: viewSchema,
+	},
+	rankView: {
+		method: "POST",
+		path: "/api/views/:ref/rank",
+		body: rankRequest,
+		response: viewSchema,
 	},
 
 	listProjects: {

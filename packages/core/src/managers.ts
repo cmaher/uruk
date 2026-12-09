@@ -12,6 +12,7 @@ import { RoadmapManager } from "./planning/roadmaps.js";
 import { ProjectManager } from "./projects.js";
 import { ReadyManager } from "./ready.js";
 import { RepoManager } from "./repos.js";
+import { SettingsManager } from "./settings.js";
 import { TicketManager } from "./tickets/manager.js";
 import { ViewManager } from "./views.js";
 
@@ -31,6 +32,7 @@ export interface Managers {
 	roadmaps: RoadmapManager;
 	importer: ImportManager;
 	views: ViewManager;
+	settings: SettingsManager;
 }
 
 /** The composition root: wires every manager over one DB handle. */
@@ -57,5 +59,6 @@ export function createManagers(db: Db): Managers {
 		roadmaps,
 		importer: new ImportManager(db, projects, tickets),
 		views: new ViewManager(db),
+		settings: new SettingsManager(db),
 	};
 }

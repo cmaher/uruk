@@ -414,3 +414,23 @@ describe("TicketManager.list", () => {
 		expect(c2.parent).toBe("gs-1");
 	});
 });
+
+describe("TicketManager.lineage", () => {
+	test("is the canonical ID then each ancestor, nearest first", () => {
+		const { tickets } = setup();
+		const root = tickets.create({ project: "gs", title: "root" });
+		const mid = tickets.create({
+			project: "gs",
+			title: "mid",
+			parent: root.id,
+		});
+		const leaf = tickets.create({
+			project: "gs",
+			title: "leaf",
+			parent: mid.id,
+		});
+		expect(tickets.lineage(leaf.id)).toEqual(["gs-3", "gs-2", "gs-1"]);
+		expect(tickets.lineage(root.id)).toEqual(["gs-1"]);
+		expect(errorCode(() => tickets.lineage("gs-9"))).toBe("not_found");
+	});
+});

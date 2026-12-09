@@ -2,22 +2,28 @@ import { routes } from "@uruk/contract";
 import type { Managers } from "@uruk/core";
 import { Hono } from "hono";
 import { type AppEnv, authMiddleware } from "./auth.js";
+import { ChangeHub } from "./changes.js";
 import { handleError, handleNotFound } from "./errors.js";
 import { type MountOptions, mounter } from "./mount.js";
 import { brainRoutes } from "./routes/brains.js";
 import { dreamRoutes } from "./routes/dream.js";
+import { eventRoutes } from "./routes/events.js";
 import { importRoutes } from "./routes/import.js";
 import { planningRoutes } from "./routes/planning.js";
 import { projectRoutes } from "./routes/projects.js";
+import { settingsRoutes } from "./routes/settings.js";
 import { ticketGraphRoutes } from "./routes/ticket-graph.js";
 import { ticketRoutes } from "./routes/tickets.js";
+import { viewRoutes } from "./routes/views.js";
 import { DEFAULT_WEB_DIST, staticRoutes } from "./static.js";
 
-export interface AppOptions extends MountOptions {
+export interface AppOptions extends Partial<MountOptions> {
 	/** Token file checked by the auth middleware on every TCP `/api` request. */
 	tokenPath: string;
 	/** Built SPA directory (default `packages/web/dist`). */
 	webDist?: string;
+	/** Live-update heartbeat interval (default 25s; tests shorten it). */
+	heartbeatMs?: number;
 }
 
 /**
@@ -32,7 +38,9 @@ export function createApp(
 	app.onError(handleError);
 	app.notFound(handleNotFound);
 	app.use(authMiddleware(options));
-	const mount = mounter(app, options);
+	const hub = options.hub ?? new ChangeHub();
+	const mount = mounter(app, { ...options, hub });
+	eventRoutes(app, hub, options.heartbeatMs);
 	mount(routes.health, () => ({ status: "ok" as const }));
 	projectRoutes(mount, managers);
 	brainRoutes(mount, managers);
@@ -41,6 +49,8 @@ export function createApp(
 	ticketGraphRoutes(mount, managers);
 	planningRoutes(mount, managers);
 	importRoutes(app, mount, managers);
+	viewRoutes(mount, managers);
+	settingsRoutes(mount, managers);
 	staticRoutes(app, options.webDist ?? DEFAULT_WEB_DIST);
 	return app;
 }

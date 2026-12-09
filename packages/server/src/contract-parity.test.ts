@@ -12,6 +12,12 @@ test.each([
 	["EDGE_KINDS", contract.EDGE_KINDS, core.EDGE_KINDS],
 	["DREAM_OUTCOMES", contract.DREAM_OUTCOMES, core.DREAM_OUTCOMES],
 	["LINK_KINDS", contract.LINK_KINDS, core.LINK_KINDS],
+	["VIEW_COLUMNS", contract.VIEW_COLUMNS, core.VIEW_COLUMNS],
+	[
+		"settings keys",
+		Object.keys(contract.uiSettingsSchema.shape),
+		core.UI_SETTING_KEYS,
+	],
 ])("contract %s matches core", (_, fromContract, fromCore) => {
 	expect([...fromContract]).toEqual([...fromCore]);
 });
@@ -22,4 +28,15 @@ test("contract priority range matches core PRIORITIES and default", () => {
 	);
 	expect(accepted).toEqual([...core.PRIORITIES]);
 	expect(contract.DEFAULT_PRIORITY).toBe(core.DEFAULT_PRIORITY);
+});
+
+test("DAISYUI_THEMES is every theme of the installed daisyui package", async () => {
+	const url = new URL(
+		"../../web/node_modules/daisyui/theme/object.js",
+		import.meta.url,
+	);
+	const themes = (await import(url.href)) as { default: object };
+	expect([...contract.DAISYUI_THEMES]).toEqual(
+		Object.keys(themes.default).sort(),
+	);
 });
