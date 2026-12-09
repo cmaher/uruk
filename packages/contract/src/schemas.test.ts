@@ -250,7 +250,6 @@ describe("errors", () => {
 			invalid_parent: 400,
 			cycle: 409,
 			conflict: 409,
-			unauthenticated: 401,
 			forbidden: 403,
 			internal: 500,
 		});

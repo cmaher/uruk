@@ -7,7 +7,6 @@ export const ERROR_CODES = [
 	"invalid_parent",
 	"cycle",
 	"conflict",
-	"unauthenticated",
 	"forbidden",
 	"internal",
 ] as const;
@@ -21,7 +20,6 @@ const HTTP_STATUS: Readonly<Record<ErrorCode, number>> = {
 	invalid_parent: 400,
 	cycle: 409,
 	conflict: 409,
-	unauthenticated: 401,
 	forbidden: 403,
 	internal: 500,
 };

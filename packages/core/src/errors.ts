@@ -5,7 +5,6 @@ export const ERROR_CODES = [
 	"invalid_parent",
 	"cycle",
 	"conflict",
-	"unauthenticated",
 	"forbidden",
 	"internal",
 ] as const;
