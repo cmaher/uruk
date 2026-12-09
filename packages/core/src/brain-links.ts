@@ -26,7 +26,8 @@ export interface MarkdownLink {
 	evidence: string;
 }
 
-const LINK_RE = /\[[^\]\n]*\]\(([^)\s]+)\)/g;
+/** A section root named without a trailing slash: `shared`, `projects/<key>` (keys have no dot). */
+const SECTION_ROOT_RE = /^(?:shared|projects\/[a-z][a-z0-9-]*)$/;
 const SCHEME_RE = /^[A-Za-z][\w+.-]*:/;
 const HEADING_RE = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t#]*$/;
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
@@ -58,22 +59,111 @@ export function crossSectionLinks(
 	const from = sectionOf(fromPath);
 	if (from === null) return [];
 	const out: MarkdownLink[] = [];
-	for (const m of body.matchAll(LINK_RE)) {
-		const raw = m[1] as string;
-		const target = raw.replace(/[#?].*$/, "");
+	for (const link of inlineLinks(body)) {
+		const target = link.target.replace(/[#?].*$/, "");
 		if (target === "" || SCHEME_RE.test(target) || target.startsWith("/")) {
 			continue;
 		}
 		const joined = posix.normalize(posix.join(posix.dirname(fromPath), target));
 		if (joined === ".." || joined.startsWith("../")) continue;
-		const dir = target.endsWith("/");
 		const to = joined.replace(/\/+$/, "");
+		const dir = target.endsWith("/") || SECTION_ROOT_RE.test(to);
 		const section = sectionOf(to, dir);
 		if (section !== null && section !== from) {
-			out.push({ from_path: fromPath, to_path: to, evidence: m[0] });
+			out.push({ from_path: fromPath, to_path: to, evidence: link.text });
 		}
 	}
 	return out;
+}
+
+/**
+ * Inline links `[text](dest "title")` in markdown, as CommonMark reads them closely enough for
+ * an index: destinations in `<...>` or bare with balanced parentheses, an optional title,
+ * percent-escapes decoded. Images, fenced code blocks and code spans are skipped. (Brain
+ * links only: `uruk dream lint` keeps ur's simpler parser for parity.)
+ */
+export function inlineLinks(body: string): { target: string; text: string }[] {
+	const out: { target: string; text: string }[] = [];
+	let fence: string | null = null;
+	for (const line of body.split(/\r?\n/)) {
+		const marker = FENCE_RE.exec(line)?.[1];
+		if (fence !== null) {
+			if (
+				marker !== undefined &&
+				marker[0] === fence[0] &&
+				marker.length >= fence.length
+			) {
+				fence = null;
+			}
+			continue;
+		}
+		if (marker) {
+			fence = marker;
+			continue;
+		}
+		// Code spans become spaces of the same length, so offsets stay put.
+		const text = line.replace(/(`+)[^`]*?\1/g, (m) => " ".repeat(m.length));
+		for (let i = text.indexOf("["); i >= 0; i = text.indexOf("[", i + 1)) {
+			if (text[i - 1] === "!") continue;
+			const close = text.indexOf("]", i + 1);
+			if (close < 0 || text[close + 1] !== "(") continue;
+			const end = destination(text, close + 2);
+			if (end === null) continue;
+			out.push({ target: end.target, text: line.slice(i, end.end) });
+			i = end.end - 1;
+		}
+	}
+	return out;
+}
+
+/** The destination (and title) starting at `at`, up to the closing `)`; null if malformed. */
+function destination(
+	text: string,
+	at: number,
+): { target: string; end: number } | null {
+	let i = at;
+	while (text[i] === " ") i++;
+	let raw: string;
+	if (text[i] === "<") {
+		const close = text.indexOf(">", i);
+		if (close < 0) return null;
+		raw = text.slice(i + 1, close);
+		i = close + 1;
+	} else {
+		const start = i;
+		let depth = 0;
+		for (; i < text.length; i++) {
+			const c = text[i] as string;
+			if (c === "\\") {
+				i++;
+				continue;
+			}
+			if (/\s/.test(c)) break;
+			if (c === "(") depth++;
+			else if (c === ")") {
+				if (depth === 0) break;
+				depth--;
+			}
+		}
+		raw = text.slice(start, i);
+	}
+	while (text[i] === " ") i++;
+	const quote = text[i];
+	if (quote === '"' || quote === "'" || quote === "(") {
+		const closer = quote === "(" ? ")" : quote;
+		const close = text.indexOf(closer, i + 1);
+		if (close < 0) return null;
+		i = close + 1;
+		while (text[i] === " ") i++;
+	}
+	if (text[i] !== ")") return null;
+	let target = raw.replace(/\\(.)/g, "$1");
+	try {
+		target = decodeURIComponent(target);
+	} catch {
+		// A stray `%` is literal text, as in a browser's address bar.
+	}
+	return { target, end: i + 1 };
 }
 
 /**

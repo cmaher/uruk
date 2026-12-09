@@ -23,8 +23,10 @@ import {
 	ticketLookup,
 } from "./dream.js";
 
-/** What `rex run` starts: the brain:dream skill in Claude Code. */
-export const DREAM_COMMAND = ["claude", "/brain:dream"];
+/** What `rex run` starts: the brain:dream skill in Claude Code, told which brain. */
+export function dreamCommand(brain: string): string[] {
+	return ["claude", `/brain:dream ${brain}`];
+}
 
 export function registerDreamKickoff(
 	sub: (name: string, description: string) => Command,
@@ -52,6 +54,10 @@ export function registerDreamKickoff(
 	).action(
 		failing(async (opts: BrainOpts) => {
 			const brain = await brainOf(ctx, opts);
+			// New links are counted from the index: bring it up to date first.
+			await ctx.client.call(routes.reindexBrains, {
+				body: { brain: brain.name },
+			});
 			const { data } = await ctx.client.call(routes.listDreamRuns, {
 				params: { name: brain.name },
 			});
@@ -93,7 +99,7 @@ export function registerDreamKickoff(
 					"--focus=false",
 					"--json",
 					"--",
-					...DREAM_COMMAND,
+					...dreamCommand(brain.name),
 				]),
 			);
 			const { data } = await ctx.client.call(routes.startDreamRun, {

@@ -21,7 +21,10 @@ export interface DreamRun {
 export interface DreamRuns {
 	/** Newest first, at most `RUN_HISTORY`. */
 	runs: DreamRun[];
-	/** Cross-section markdown links indexed since the newest run started (all, if none). */
+	/**
+	 * Cross-section markdown links indexed since the newest finished run ended (all, if none
+	 * finished): links a run added itself do not make the brain due again.
+	 */
 	new_links: number;
 }
 
@@ -77,7 +80,7 @@ export class DreamRunManager {
 		return this.get(open.id);
 	}
 
-	/** The brain's recent runs and the links new since the newest one. */
+	/** The brain's recent runs and the links new since the newest finished one. */
 	list(name: string): DreamRuns {
 		const brain = this.brains.row(name);
 		const runs = this.db
@@ -86,10 +89,12 @@ export class DreamRunManager {
 				 WHERE r.brain_id = ? ORDER BY r.started_at DESC, r.id DESC LIMIT ?`,
 			)
 			.all(brain.id, RUN_HISTORY) as DreamRun[];
-		return {
-			runs,
-			new_links: this.links.countSince(name, runs[0]?.started_at ?? null),
-		};
+		const finished = this.db
+			.prepare(
+				"SELECT max(finished_at) AS at FROM dream_run WHERE brain_id = ? AND finished_at IS NOT NULL",
+			)
+			.get(brain.id) as { at: string | null };
+		return { runs, new_links: this.links.countSince(name, finished.at) };
 	}
 
 	private get(id: number): DreamRun {

@@ -69,6 +69,30 @@ describe("sections and links", () => {
 		expect(crossSectionLinks("CLAUDE.md", "[a](projects/aa/x.md)")).toEqual([]);
 	});
 
+	test("link forms: titles, <dest>, escapes, parentheses, section roots; code and images skipped", () => {
+		const body = [
+			'[t](../../bb/a.md "Title") [u](<../../bb/b c.md>) [v](../../bb/c%20d.md)',
+			"[w](../../bb/f(1).md) [root](../../bb) [shared](../../../shared)",
+			"![img](../../bb/pic.md) `[code](../../bb/code.md)` [x](../../bb/x.md 'q')",
+			"```",
+			"[fenced](../../bb/fenced.md)",
+			"```",
+			"[bad](../../bb/100%.md)",
+		].join("\n");
+		expect(
+			crossSectionLinks("projects/aa/r/x.md", body).map((l) => l.to_path),
+		).toEqual([
+			"projects/bb/a.md",
+			"projects/bb/b c.md",
+			"projects/bb/c d.md",
+			"projects/bb/f(1).md",
+			"projects/bb",
+			"shared",
+			"projects/bb/x.md",
+			"projects/bb/100%.md",
+		]);
+	});
+
 	test("normalizeTitle", () => {
 		expect(normalizeTitle("  Token Rotation! ")).toBe("token rotation");
 	});
@@ -86,6 +110,7 @@ describe("BrainLinkManager", () => {
 		m.graph.addBlock(b.id, a.id);
 		m.graph.addLink(a.id, a2.id); // same project: not reported
 		m.graph.addLink(a.id, c.id); // cc is not in this brain
+		m.graph.addLink(b.id, a2.id); // across projects in this brain
 		const got = m.brainLinks.candidates("main");
 		expect(got.map((c) => [c.kind, c.sections, c.evidence])).toEqual([
 			[
@@ -113,6 +138,7 @@ describe("BrainLinkManager", () => {
 			],
 			["ticket", ["projects/aa", "projects/bb"], ["aa-1 blocks bb-1"]],
 			["ticket", ["projects/aa", "projects/bb"], ["aa-1 parent of bb-2"]],
+			["ticket", ["projects/aa", "projects/bb"], ["bb-1 relates to aa-2"]],
 			[
 				"duplicate",
 				["projects/aa", "projects/bb"],

@@ -2,7 +2,7 @@ import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { TicketLookup } from "./check.js";
-import { dreamDue } from "./index.js";
+import { dreamDue, dreamStreamsCiting } from "./index.js";
 import { gitRun, SAMPLE, tempDir, write } from "./testing.js";
 
 const NOW = new Date("2026-03-10T12:00:00");
@@ -102,5 +102,23 @@ describe("due", () => {
 				detail: "2 cross-project link(s) since the last dream run",
 			},
 		]);
+	});
+});
+
+describe("streams citing a ticket", () => {
+	it("counts active streams' parsed refs of the ticket kind only", () => {
+		const b = brain(null);
+		write(
+			b,
+			"working/a.md",
+			"---\nrefs:\n  - ticket: NOPE-1\n---\nEXAMPLE-1\n",
+		);
+		write(b, "working/b.md", "---\nstatus: done\n---\nEXAMPLE-1\n");
+		expect(dreamStreamsCiting(b, "EXAMPLE-1")).toEqual(["working/a.md"]);
+		// A recorded value no ticket pattern matches is not a ticket ref.
+		expect(dreamStreamsCiting(b, "NOPE-1")).toEqual([]);
+		expect(dreamStreamsCiting(b, "EXAMPLE-1", { ticketKind: "pr" })).toEqual(
+			[],
+		);
 	});
 });

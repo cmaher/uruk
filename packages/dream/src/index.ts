@@ -21,7 +21,7 @@ import {
 	summarize,
 } from "./check.js";
 import { Config, type RawConfig } from "./config.js";
-import { type DueInputs, type DueReport, due } from "./due.js";
+import { type DueInputs, type DueReport, due, ticketStreams } from "./due.js";
 import { DreamError } from "./errors.js";
 import {
 	defaultAsOf,
@@ -241,6 +241,24 @@ export function dreamReviewed(
 export function dreamRefLinks(brain: string): RefLink[] {
 	const dir = existingBrain(brain);
 	return refLinks(dir, Config.load(dir), Layout.load(dir));
+}
+
+/** Streams of the brain that are active and cite uruk ticket `id` (for the close nudge). */
+export function dreamStreamsCiting(
+	brain: string,
+	id: string,
+	opts: { ticketKind?: string; now?: Date } = {},
+): string[] {
+	const dir = existingBrain(brain);
+	const report = scan(
+		dir,
+		Config.load(dir),
+		Layout.load(dir),
+		opts.now ?? new Date(),
+	);
+	return [...ticketStreams(report, opts.ticketKind)]
+		.filter(([, ids]) => ids.has(id))
+		.map(([name]) => name);
 }
 
 /** `due`: whether the brain needs dreaming, with reasons. Writes nothing. */

@@ -56,7 +56,7 @@ const RUN_ARGS = (brain: string) => [
 	"--json",
 	"--",
 	"claude",
-	"/brain:dream",
+	"/brain:dream main",
 ];
 
 test("start creates the Rex session when missing, runs /brain:dream and records the run", async () => {
@@ -140,6 +140,22 @@ test("start without rex exits 2 and records nothing", async () => {
 	]);
 	expect(finish.code).toBe(1);
 	expect(finish.stderr).toContain("no unfinished dream run");
+});
+
+test("due reindexes first: a link written since counts", async () => {
+	const t = await dreamSetup(e2e());
+	write(
+		t.brain,
+		"projects/gs/reference/a.md",
+		"See [x](../../../shared/x.md)\n",
+	);
+	const due = await t.json<{ reasons: { reason: string }[] }>([
+		"dream",
+		"due",
+		"--brain",
+		"main",
+	]);
+	expect(due.reasons.map((r) => r.reason)).toEqual(["days_since", "new_links"]);
 });
 
 test("links and due", async () => {

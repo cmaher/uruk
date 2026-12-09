@@ -31,7 +31,7 @@ describe("DreamRunManager", () => {
 		]);
 	});
 
-	test("new_links counts links indexed after the newest run started", () => {
+	test("new_links counts links indexed after the newest finished run", () => {
 		const m = setup();
 		const insert = (to: string, at: string) =>
 			m.db
@@ -42,8 +42,15 @@ describe("DreamRunManager", () => {
 		insert("projects/a/x.md", "2026-01-01T00:00:00.000Z");
 		expect(m.dreamRuns.list("main").new_links).toBe(1);
 		m.dreamRuns.start("main", "block:1");
+		// Unfinished: everything is still new.
+		expect(m.dreamRuns.list("main").new_links).toBe(1);
+		// A link the run itself adds, then the run finishes: nothing is new.
+		insert("projects/a/during.md", new Date().toISOString());
+		m.dreamRuns.finish("main", "ok");
 		expect(m.dreamRuns.list("main").new_links).toBe(0);
+		// A later run still open does not reset the count.
 		insert("projects/a/y.md", "2999-01-01T00:00:00.000Z");
+		m.dreamRuns.start("main", "block:2");
 		expect(m.dreamRuns.list("main").new_links).toBe(1);
 	});
 

@@ -6,11 +6,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { routes } from "@uruk/contract";
-import { dreamRefs } from "@uruk/dream";
+import { dreamStreamsCiting } from "@uruk/dream";
 import type { Ctx } from "./context.js";
-
-/** The DREAM.md ref kind whose refs are uruk tickets. */
-const TICKET_KIND = "ticket";
 
 /**
  * The nudge line for closing `ticketId` of project `projectKey`, or null when its project has
@@ -35,14 +32,7 @@ export async function closeNudge(
 	) {
 		return null;
 	}
-	const { streams } = dreamRefs(brain.path);
-	const cited = Object.values(streams).some(
-		(s) =>
-			(s.status === null || s.status === "active") &&
-			[...s.recorded_refs, ...s.discovered_refs].some(
-				(r) => r.kind === TICKET_KIND && r.id === ticketId,
-			),
-	);
+	const cited = dreamStreamsCiting(brain.path, ticketId).length > 0;
 	return cited
 		? `brain ${brain.name} has streams ready to consolidate: run \`uruk dream start --brain ${brain.name}\``
 		: null;
