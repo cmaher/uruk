@@ -18,7 +18,7 @@ The browser UI: React 19 + Vite SPA, react-router, TanStack Query, TanStack Tabl
 
 Build: `vite build` → `dist/` (served by uruk-server); `make build`/`make install` run it. Vite aliases `@uruk/contract` to its `src`, so it needs no contract `dist`. `tsc -b` only type-checks here (declarations go to the ignored `build-types/`).
 
-Dev: `pnpm --filter @uruk/web dev` proxies `^/api/` to `http://127.0.0.1:<http_port>` (`URUK_HTTP_PORT`, else `http_port` in `$URUK_HOME/config.toml`, else 7477), rewriting `Host` and any `Origin` to that address (`devProxy`), so the server's drive-by guard sees a same-origin request. Open `http://localhost:<vite port>/`.
+Dev: `pnpm --filter @uruk/web dev` proxies `^/api/` to `http://127.0.0.1:<http_port>` (`URUK_HTTP_PORT`, else `http_port` in `$URUK_HOME/config.toml`, else 7477), rewriting `Host` to that address, and `Origin` too but only when it is the dev server's own (`devProxy`): the dev SPA looks same-origin to the server's drive-by guard, while another site's Origin passes unchanged and is refused. `server.cors` is off. Open `http://localhost:<vite port>/`.
 
 Tests: `*.test.ts` next to sources, run by the root vitest; start DOM tests with `// @vitest-environment happy-dom`. Inject fakes (`fetchImpl`, `EventStreamFactory`) rather than mocking globals; page tests use `src/test/harness.tsx` (`fakeApi` + `renderAt` with the real QueryClient and toasts; `providers` wraps `renderHook`, `seededKeys` reports which cached keys got invalidated). Without vitest globals, files that render without the harness must `afterEach(cleanup)`.
 

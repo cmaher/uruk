@@ -26,16 +26,20 @@ function httpPort(): number {
 /**
  * `/api` to the local server, presented as same-origin to it: its
  * drive-by guard wants Host to be the server's own address and any Origin
- * to match it, so both are rewritten from the dev origin to the target.
+ * to match it. Host is rewritten always; Origin only when it is this dev
+ * server's own (vite's `allowedHosts` vets that Host), so another site's
+ * Origin reaches the server unchanged and is refused there.
  */
 export function devProxy(target: string): ProxyOptions {
 	return {
 		target,
 		changeOrigin: true,
 		configure: (proxy) => {
-			proxy.on("proxyReq", (req) => {
-				if (req.getHeader("origin") !== undefined) {
-					req.setHeader("origin", target);
+			proxy.on("proxyReq", (proxyReq, req) => {
+				const origin = proxyReq.getHeader("origin");
+				const host = req.headers.host;
+				if (host !== undefined && origin === `http://${host}`) {
+					proxyReq.setHeader("origin", target);
 				}
 			});
 		},
@@ -56,6 +60,8 @@ export default defineConfig(({ command }) => ({
 	server:
 		command === "serve"
 			? {
+					// No CORS headers: other sites' pages must not read dev responses.
+					cors: false,
 					proxy: { "^/api/": devProxy(`http://127.0.0.1:${httpPort()}`) },
 				}
 			: {},
