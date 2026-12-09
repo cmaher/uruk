@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Brain, BrainHit } from "@uruk/contract";
 import { expect, test } from "vitest";
-import { bareRemote, gitEnv, gitIn, write } from "./git-fixture.js";
+import { bareRemote, gitE2e, write } from "./git-fixture.js";
 import { useE2e } from "./harness.js";
 
 const e2e = useE2e();
@@ -16,17 +16,8 @@ const SEED = {
 };
 
 function setup() {
-	const t = e2e();
-	const env = gitEnv(t.dir);
-	const remote = bareRemote(t.dir, env, SEED);
-	const run = (args: string[]) => t.run(args, { env });
-	const json = async <T>(args: string[]): Promise<T> => {
-		const res = await run(["--output", "json", ...args]);
-		expect(res.stderr, `uruk ${args.join(" ")}`).toBe("");
-		expect(res.code).toBe(0);
-		return (JSON.parse(res.stdout) as { data: T }).data;
-	};
-	return { dir: t.dir, env, remote, run, json, git: gitIn(env) };
+	const g = gitE2e(e2e());
+	return { ...g, remote: bareRemote(g.dir, g.env, SEED) };
 }
 
 const sectionsOf = (data: { sections: string[] | null }) =>

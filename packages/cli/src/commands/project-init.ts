@@ -1,5 +1,4 @@
 import {
-	appendFileSync,
 	existsSync,
 	mkdirSync,
 	readFileSync,
@@ -9,10 +8,11 @@ import {
 import { basename, dirname, join } from "node:path";
 import { type Brain, type Project, routes } from "@uruk/contract";
 import type { Command } from "commander";
+import { exec } from "../bin.js";
 import {
 	aheadOfUpstream,
+	appendPointer,
 	covers,
-	exec,
 	git,
 	hasCommit,
 	hasRemote,
@@ -22,7 +22,7 @@ import {
 	setSections,
 } from "../brain-git.js";
 import type { Ctx } from "../context.js";
-import { FailedError, ServerError, UsageError } from "../errors.js";
+import { FailedError, orNotFound, UsageError } from "../errors.js";
 import { emitLocal } from "../output.js";
 import { absoluteDir } from "./brain/paths.js";
 
@@ -99,7 +99,7 @@ async function github(root: string): Promise<Step> {
 	if (await hasCommit(root)) args.push("--push");
 	// `--` so a root named like `-x` is never read as a flag.
 	args.push("--", basename(root));
-	await exec("gh", args, root);
+	await exec("gh", args, { cwd: root });
 	return { step, status: "done" };
 }
 
@@ -132,12 +132,10 @@ async function registerProject(
 }
 
 async function getProject(ctx: Ctx, key: string): Promise<Project | null> {
-	try {
-		return (await ctx.client.call(routes.getProject, { params: { key } })).data;
-	} catch (err) {
-		if (err instanceof ServerError && err.code === "not_found") return null;
-		throw err;
-	}
+	const reply = await orNotFound(
+		ctx.client.call(routes.getProject, { params: { key } }),
+	);
+	return reply?.data ?? null;
 }
 
 /** `--brain`, else the project's brain, else the brain for its root; sets it on the project. */
@@ -255,13 +253,9 @@ function hasPointer(index: string, section: string): boolean {
 }
 
 /** Appends `- [key](section/CLAUDE.md)` to the brain's top CLAUDE.md once. */
-export function addPointer(dir: string, key: string, section: string): Status {
-	const index = join(dir, "CLAUDE.md");
-	const target = `(${section}/CLAUDE.md)`;
-	const text = existsSync(index) ? readFileSync(index, "utf8") : "";
-	if (text.includes(target)) return "already done";
-	const sep = text === "" || text.endsWith("\n") ? "" : "\n";
-	appendFileSync(index, `${sep}- [${key}]${target}\n`);
+function addPointer(dir: string, key: string, section: string): Status {
+	if (hasPointer(join(dir, "CLAUDE.md"), section)) return "already done";
+	appendPointer(dir, key, `${section}/CLAUDE.md`);
 	return "done";
 }
 

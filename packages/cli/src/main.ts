@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { DreamError } from "@uruk/dream";
 import { Command, CommanderError, Option } from "commander";
 import { Client, DEFAULT_TIMEOUT_MS } from "./client.js";
 import { registerBrain } from "./commands/brain/index.js";
@@ -161,7 +162,9 @@ function report(err: unknown): number {
 	process.stderr.write(
 		`error: ${err instanceof Error ? err.message : String(err)}\n`,
 	);
-	if (err instanceof FailedError) return EXIT.server;
+	// A dream failure (bad DREAM.md, git or I/O) exits 1, as `ur dream` does.
+	if (err instanceof FailedError || err instanceof DreamError)
+		return EXIT.server;
 	// Anything not from the server or the socket is a local usage/setup problem.
 	return err instanceof UnreachableError ? EXIT.unreachable : EXIT.usage;
 }

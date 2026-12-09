@@ -3,7 +3,6 @@
  * `scripts/tailnet.sh on|off|status`: exposes uruk's TCP listener on the
  * tailnet with `tailscale serve` on HTTPS port `http_port`, never touching a
  * handler it did not install, another port, or the rest of the serve config.
- * See tailnet.ts for the accepted read-then-write (TOCTOU) window.
  */
 import { loadConfig, type ServerConfig } from "@uruk/server/config";
 import { EXIT, FailedError, UsageError } from "./errors.js";

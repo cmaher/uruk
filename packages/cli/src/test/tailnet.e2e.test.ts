@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
@@ -13,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import type { Run } from "./harness.js";
+import { type Run, spawnProgram } from "./harness.js";
 
 const SCRIPT = fileURLToPath(
 	new URL("../../../../scripts/tailnet.sh", import.meta.url),
@@ -110,20 +109,12 @@ const ON = `serve --bg --https=${PORT} http://127.0.0.1:${PORT}`;
 const OFF = `serve --https=${PORT} off`;
 
 function tailnet(...args: string[]): Promise<Run> {
-	return new Promise((resolve, reject) => {
-		const child = spawn("sh", [SCRIPT, ...args], {
-			env: {
-				PATH: process.env.PATH,
-				URUK_HOME: home,
-				TAILSCALE: join(root, "tailscale"),
-			},
-		});
-		let stdout = "";
-		let stderr = "";
-		child.stdout.on("data", (c: Buffer) => (stdout += c));
-		child.stderr.on("data", (c: Buffer) => (stderr += c));
-		child.on("error", reject);
-		child.on("close", (code) => resolve({ code: code ?? -1, stdout, stderr }));
+	return spawnProgram("sh", [SCRIPT, ...args], {
+		env: {
+			PATH: process.env.PATH,
+			URUK_HOME: home,
+			TAILSCALE: join(root, "tailscale"),
+		},
 	});
 }
 

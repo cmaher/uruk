@@ -4,7 +4,7 @@ import { createBrainRequest, routes } from "@uruk/contract";
 import type { Command } from "commander";
 import { clone } from "../../brain-git.js";
 import type { Ctx } from "../../context.js";
-import { ServerError, UsageError } from "../../errors.js";
+import { orNotFound, UsageError } from "../../errors.js";
 import { emit } from "../../output.js";
 import { absoluteDir } from "./paths.js";
 
@@ -60,17 +60,15 @@ function removeClone(path: string, existed: boolean): void {
 
 /** Fail before cloning when the name is taken, so a clone is never left unregistered. */
 async function assertUnregistered(ctx: Ctx, name: string): Promise<void> {
-	try {
-		await ctx.client.call(routes.getBrain, { params: { name } });
-	} catch (err) {
-		if (err instanceof ServerError && err.code === "not_found") return;
-		throw err;
-	}
+	const reply = await orNotFound(
+		ctx.client.call(routes.getBrain, { params: { name } }),
+	);
+	if (reply === null) return;
 	throw new UsageError(`brain ${name} is already registered`);
 }
 
 /** `a,b` as a list of sections; `undefined` when not given. */
-export function sectionList(value: string | undefined): string[] | undefined {
+function sectionList(value: string | undefined): string[] | undefined {
 	if (value === undefined) return undefined;
 	const list = value
 		.split(",")

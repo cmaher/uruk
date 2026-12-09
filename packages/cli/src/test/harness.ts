@@ -100,15 +100,35 @@ export function spawnBin(
 		URUK_TIMEOUT_MS: _timeout,
 		...inherited
 	} = process.env;
+	return spawnProgram(process.execPath, [BIN, ...args], {
+		cwd: opts.cwd,
+		env: { ...inherited, ...opts.env },
+		closeStdout: opts.closeStdout,
+	});
+}
+
+/** Runs any program to completion, collecting its output. `env` is the whole environment. */
+export function spawnProgram(
+	program: string,
+	args: string[],
+	opts: {
+		cwd?: string;
+		env: NodeJS.ProcessEnv;
+		closeStdout?: boolean | undefined;
+		/** Called with each stdout chunk as it arrives. */
+		onStdout?: (chunk: Buffer) => void;
+	},
+): Promise<Run> {
 	return new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, [BIN, ...args], {
-			cwd: opts.cwd,
-			env: { ...inherited, ...opts.env },
-		});
+		const child = spawn(program, args, { cwd: opts.cwd, env: opts.env });
 		let stdout = "";
 		let stderr = "";
 		if (opts.closeStdout) child.stdout.destroy();
-		else child.stdout.on("data", (chunk: Buffer) => (stdout += chunk));
+		else
+			child.stdout.on("data", (chunk: Buffer) => {
+				opts.onStdout?.(chunk);
+				stdout += chunk;
+			});
 		child.stderr.on("data", (chunk: Buffer) => (stderr += chunk));
 		child.on("error", reject);
 		child.on("close", (code) => resolve({ code: code ?? -1, stdout, stderr }));

@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
@@ -19,7 +18,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, type RunningServer, startServer } from "@uruk/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { type Run, spawnBin } from "./harness.js";
+import { type Run, spawnBin, spawnProgram } from "./harness.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -334,22 +333,12 @@ describe("uruk web hardening", () => {
 		const hang = stub("tailscale-hang", "exec sleep 30");
 		const started = Date.now();
 		let firstOutput = 0;
-		const res = await new Promise<Run>((resolve, reject) => {
-			const child = spawn(process.execPath, [BIN, "web"], {
-				cwd: root,
-				env: { ...process.env, URUK_HOME: home, TAILSCALE: hang },
-			});
-			let stdout = "";
-			let stderr = "";
-			child.stdout.on("data", (c: Buffer) => {
+		const res = await spawnProgram(process.execPath, [BIN, "web"], {
+			cwd: root,
+			env: { ...process.env, URUK_HOME: home, TAILSCALE: hang },
+			onStdout: () => {
 				firstOutput ||= Date.now();
-				stdout += c;
-			});
-			child.stderr.on("data", (c: Buffer) => (stderr += c));
-			child.on("error", reject);
-			child.on("close", (code) =>
-				resolve({ code: code ?? -1, stdout, stderr }),
-			);
+			},
 		});
 		const finished = Date.now();
 		expect(res.code).toBe(0);

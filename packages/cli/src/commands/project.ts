@@ -1,10 +1,10 @@
-import { resolve } from "node:path";
 import { type Project, routes } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
 import { clearable, exclusive, requireChange } from "../options.js";
 import { emit, fields, table } from "../output.js";
 import { projectKey } from "../resolve.js";
+import { absoluteDir } from "./brain/paths.js";
 import { registerProjectInit } from "./project-init.js";
 
 export function registerProject(program: Command, ctx: Ctx): void {
@@ -23,7 +23,7 @@ export function registerProject(program: Command, ctx: Ctx): void {
 					key,
 					name: opts.name,
 					root_dir:
-						opts.root === undefined ? undefined : absolute(ctx, opts.root),
+						opts.root === undefined ? undefined : absoluteDir(ctx, opts.root),
 				},
 			});
 			emit(ctx.format(), reply, (p) => `Created project ${p.key}`);
@@ -83,7 +83,7 @@ export function registerProject(program: Command, ctx: Ctx): void {
 				params: { key },
 				body: requireChange({
 					name: opts.name,
-					root_dir: clearable(opts.root && absolute(ctx, opts.root)),
+					root_dir: clearable(opts.root && absoluteDir(ctx, opts.root)),
 					brain: clearable(opts.brain),
 					brain_section: opts.section,
 				}),
@@ -104,10 +104,6 @@ export function registerProject(program: Command, ctx: Ctx): void {
 			});
 			emit(ctx.format(), reply, (p) => `Renamed project ${oldKey} -> ${p.key}`);
 		});
-}
-
-function absolute(ctx: Ctx, dir: string): string {
-	return resolve(ctx.cwd, dir);
 }
 
 function formatProject(p: Project): string {

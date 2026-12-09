@@ -1,7 +1,10 @@
 import { statSync } from "node:fs";
-import { isIPv4 } from "node:net";
 import { join } from "node:path";
-import { loadConfig, type ServerConfig } from "@uruk/server/config";
+import {
+	isLoopbackHost,
+	loadConfig,
+	type ServerConfig,
+} from "@uruk/server/config";
 import { UsageError } from "./errors.js";
 
 export interface Remote {
@@ -52,12 +55,10 @@ function assertPrivate(home: string): void {
 	}
 }
 
-/** The local config, or a usage error naming `what` when remote mode is configured. */
-export function localConfig(target: Target, what: string): ServerConfig {
+/** The local config; main's `isLocalOnly` check refuses local-only commands in remote mode before they run. */
+export function localConfig(target: Target): ServerConfig {
 	if (target.kind === "local") return target.config;
-	throw new UsageError(
-		`\`uruk ${what}\` works on this machine's uruk and is not available in remote mode (URUK_URL or [remote] in config.toml is set)`,
-	);
+	throw new Error("a local-only command ran in remote mode");
 }
 
 /** Commands that read or write this machine's files, so remote mode refuses them. */
@@ -95,7 +96,9 @@ function validRemote(url: string, token: string, source: string): Remote {
 			`${source} must be an http(s) origin such as https://host.example.ts.net:7477`,
 		);
 	}
-	if (parsed.protocol === "http:" && !isLoopback(parsed.hostname)) {
+	// URL hostnames keep IPv6 brackets: `[::1]`.
+	const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");
+	if (parsed.protocol === "http:" && !isLoopbackHost(host)) {
 		throw new UsageError(
 			`${source} uses http:// to a non-loopback host, which would send the token in the clear; use https://`,
 		);
@@ -106,13 +109,4 @@ function validRemote(url: string, token: string, source: string): Remote {
 		);
 	}
 	return { url: parsed.origin, token };
-}
-
-/** `localhost`, 127.0.0.0/8 or `[::1]` (URL hostnames keep IPv6 brackets). */
-function isLoopback(hostname: string): boolean {
-	return (
-		hostname === "localhost" ||
-		hostname === "[::1]" ||
-		(isIPv4(hostname) && hostname.startsWith("127."))
-	);
 }

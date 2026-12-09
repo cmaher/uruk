@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "@uruk/contract";
 import { expect, test } from "vitest";
-import { bareRemote, gitEnv, gitIn, write } from "./git-fixture.js";
+import { bareRemote, gitE2e, write } from "./git-fixture.js";
 import { useE2e } from "./harness.js";
 
 const e2e = useE2e();
@@ -14,16 +14,7 @@ interface Step {
 }
 
 function setup(extraEnv: NodeJS.ProcessEnv = {}) {
-	const t = e2e();
-	const env = { ...gitEnv(t.dir), ...extraEnv };
-	const run = (args: string[]) => t.run(args, { env });
-	const json = async <T>(args: string[]): Promise<T> => {
-		const res = await run(["--output", "json", ...args]);
-		expect(res.stderr, `uruk ${args.join(" ")}`).toBe("");
-		expect(res.code).toBe(0);
-		return (JSON.parse(res.stdout) as { data: T }).data;
-	};
-	return { dir: t.dir, env, run, json, git: gitIn(env) };
+	return gitE2e(e2e(), extraEnv);
 }
 
 const statuses = (steps: Step[]) =>

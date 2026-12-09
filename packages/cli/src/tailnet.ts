@@ -1,8 +1,6 @@
-import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
-import { delimiter, join } from "node:path";
-import { isDeepStrictEqual, promisify } from "node:util";
+import { isDeepStrictEqual } from "node:util";
 import type { ServerConfig } from "@uruk/server/config";
+import { exec, which } from "./bin.js";
 import { FailedError, UsageError } from "./errors.js";
 
 /**
@@ -12,9 +10,8 @@ import { FailedError, UsageError } from "./errors.js";
  * milliseconds of the user's own `make tailnet` run.
  */
 
-const run = promisify(execFile);
 /** Every tailscale call; a hung daemon is a failure, not a hang. */
-export const TAILSCALE_TIMEOUT_MS = 5_000;
+const TAILSCALE_TIMEOUT_MS = 5_000;
 const MAC_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 
 /**
@@ -68,7 +65,7 @@ export function proxyTarget(port: number): string {
  * exact pair `TCP[port] = {HTTPS:true}` + `Web[host:port] = {Handlers:{"/":
  * {Proxy: target}}}` is ours. `null` is tailscale's empty config.
  */
-export function classify(status: unknown, port: number): ServeState {
+function classify(status: unknown, port: number): ServeState {
 	if (status === null) return { kind: "free" };
 	const entries = portEntries(status, port, "");
 	if (entries.length === 0) return { kind: "free" };
@@ -133,38 +130,19 @@ export function findTailscale(
 	env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
 	if (env.TAILSCALE) return env.TAILSCALE;
-	const candidates = (env.PATH ?? "")
-		.split(delimiter)
-		.filter(Boolean)
-		.map((dir) => join(dir, "tailscale"));
-	if (process.platform === "darwin") candidates.push(MAC_APP);
-	return candidates.find(executable);
-}
-
-function executable(path: string): boolean {
-	try {
-		accessSync(path, constants.X_OK);
-		return true;
-	} catch {
-		return false;
-	}
+	return which(
+		"tailscale",
+		env,
+		process.platform === "darwin" ? [MAC_APP] : [],
+	);
 }
 
 /** Runs the tailscale CLI (no shell); a failure is a `FailedError` with its stderr. */
-export async function tailscale(bin: string, args: string[]): Promise<string> {
-	try {
-		return (await run(bin, args, { timeout: TAILSCALE_TIMEOUT_MS })).stdout;
-	} catch (err) {
-		const { stderr, message, killed } = err as {
-			stderr?: string;
-			message: string;
-			killed?: boolean;
-		};
-		const reason = killed
-			? `no answer within ${TAILSCALE_TIMEOUT_MS / 1000}s`
-			: (stderr || message).trim();
-		throw new FailedError(`tailscale ${args.join(" ")} failed: ${reason}`);
-	}
+export function tailscale(bin: string, args: string[]): Promise<string> {
+	return exec(bin, args, {
+		timeoutMs: TAILSCALE_TIMEOUT_MS,
+		label: `tailscale ${args.join(" ")}`,
+	});
 }
 
 /** Reads and classifies the current serve config for `port`. */

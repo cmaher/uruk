@@ -35,14 +35,6 @@ export function withMarkers(
 	return `${message}\n  ${text}\n  ${marks.join("").trimEnd()}`;
 }
 
-/** The spans named as `(at S-E)` in a server error message. */
-export function spansIn(message: string): { start: number; end: number }[] {
-	return [...message.matchAll(/\(at (\d+)-(\d+)\)/g)].map((m) => ({
-		start: Number(m[1]),
-		end: Number(m[2]),
-	}));
-}
-
 /**
  * A view's query AND `-q`: the view's filters (with the default status made
  * explicit when it has no `status:` term, so `-q status:closed` narrows it

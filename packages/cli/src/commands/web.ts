@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
 	chmodSync,
@@ -9,17 +8,15 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { ServerConfig } from "@uruk/server/config";
 import type { Command } from "commander";
+import { exec } from "../bin.js";
 import type { Ctx } from "../context.js";
-import { FailedError, UsageError } from "../errors.js";
+import { UsageError } from "../errors.js";
 import { emitLocal } from "../output.js";
 import { localConfig } from "../remote.js";
 import { findTailscale, serveState, tailnetPort } from "../tailnet.js";
 import { currentToken } from "./token.js";
-
-const run = promisify(execFile);
 
 interface Links {
 	local: string;
@@ -34,7 +31,7 @@ export function registerWeb(program: Command, ctx: Ctx): void {
 		)
 		.option("--open", "open the local link in the browser")
 		.action(async (opts: { open?: true }) => {
-			const config = localConfig(ctx.target(), "web");
+			const config = localConfig(ctx.target());
 			if (config.httpPort === undefined) {
 				throw new UsageError(
 					"http_port is not set in config.toml; set it and restart uruk-server to serve the web UI",
@@ -103,10 +100,10 @@ async function openUrl(home: string, url: string): Promise<void> {
 	);
 	const opener = process.platform === "darwin" ? "open" : "xdg-open";
 	try {
-		await run(opener, [file]);
+		await exec(opener, [file], { label: opener });
 	} catch (err) {
 		rmSync(file, { force: true });
-		throw new FailedError(`${opener} failed: ${(err as Error).message}`);
+		throw err;
 	}
 }
 

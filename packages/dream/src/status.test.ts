@@ -1,27 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { git } from "./files.js";
 import { porcelainPaths, status } from "./status.js";
-import { tempDir, write } from "./testing.js";
-
-function run(dir: string, args: string[]): void {
-	const out = spawnSync(
-		"git",
-		[
-			"-c",
-			"user.name=t",
-			"-c",
-			"user.email=t@example.com",
-			"-c",
-			"commit.gpgsign=false",
-			"-c",
-			"core.hooksPath=/dev/null",
-			...args,
-		],
-		{ cwd: dir, encoding: "utf8" },
-	);
-	expect(out.status, out.stderr).toBe(0);
-}
+import { gitRun as run, tempDir, write } from "./testing.js";
 
 const REPORT =
 	"# Dream report 2026-01-15\nSummary: 1 findings, 1 changes.\n" +

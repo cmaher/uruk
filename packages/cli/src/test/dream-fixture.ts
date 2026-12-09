@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect } from "vitest";
+import { write as writeFile } from "./git-fixture.js";
 import type { E2e } from "./harness.js";
 
 export const DREAM_MD = `# Dream config
@@ -26,10 +27,9 @@ allowed = true
 \`\`\`
 `;
 
+/** Writes `rel` under `root`, creating directories. */
 export function write(root: string, rel: string, text: string): void {
-	const p = join(root, rel);
-	mkdirSync(dirname(p), { recursive: true });
-	writeFileSync(p, text);
+	writeFile(join(root, rel), text);
 }
 
 /** A sectioned brain registered as `main`, and project gs (rooted at `gs/`) in it. */

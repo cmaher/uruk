@@ -1,36 +1,13 @@
-import { execFile } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { exec } from "./bin.js";
 import { FailedError, UsageError } from "./errors.js";
 
-/**
- * Runs a program with an argument array (never a shell). A non-zero exit is a
- * `FailedError` carrying the program's stderr.
- */
-export function exec(
-	program: string,
-	args: readonly string[],
-	cwd: string,
-): Promise<string> {
-	return new Promise((resolve, reject) => {
-		execFile(
-			program,
-			args,
-			{ cwd, maxBuffer: 64 * 1024 * 1024 },
-			(err, stdout, stderr) => {
-				if (!err) return resolve(stdout);
-				const detail = (stderr || stdout || err.message).trim();
-				reject(
-					new FailedError(`${program} ${args[0] ?? ""} failed: ${detail}`),
-				);
-			},
-		);
-	});
-}
-
-export const git = (cwd: string, ...args: string[]) => exec("git", args, cwd);
+export const git = (cwd: string, ...args: string[]) =>
+	exec("git", args, { cwd });
 
 /** `git` that reports a non-zero exit as `null` instead of throwing. */
-async function gitMaybe(
+export async function gitMaybe(
 	cwd: string,
 	...args: string[]
 ): Promise<string | null> {
@@ -188,23 +165,23 @@ export async function aheadOfUpstream(dir: string): Promise<number | null> {
 	return count === null ? null : Number(count.trim());
 }
 
-/** Whether any of `paths` differs from HEAD (staged, unstaged or untracked). */
-export async function hasChanges(
-	dir: string,
-	paths: readonly string[],
-): Promise<boolean> {
+/** Whether `path` differs from HEAD (staged, unstaged or untracked). */
+export async function isDirty(dir: string, path: string): Promise<boolean> {
 	const status = await git(
 		dir,
 		"status",
 		"--porcelain",
 		"--untracked-files=all",
 		"--",
-		...paths,
+		path,
 	);
 	return status.trim() !== "";
 }
 
-/** Whether `path` differs from HEAD (staged, unstaged or untracked). */
-export async function isDirty(dir: string, path: string): Promise<boolean> {
-	return hasChanges(dir, [path]);
+/** Appends `- [key](target)` to the brain's top CLAUDE.md, on a line of its own. */
+export function appendPointer(dir: string, key: string, target: string): void {
+	const index = join(dir, "CLAUDE.md");
+	const text = existsSync(index) ? readFileSync(index, "utf8") : "";
+	const sep = text === "" || text.endsWith("\n") ? "" : "\n";
+	appendFileSync(index, `${sep}- [${key}](${target})\n`);
 }

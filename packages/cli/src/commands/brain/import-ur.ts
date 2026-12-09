@@ -1,5 +1,4 @@
 import {
-	appendFileSync,
 	existsSync,
 	readdirSync,
 	readFileSync,
@@ -9,9 +8,9 @@ import {
 import { join } from "node:path";
 import { type Brain, routes } from "@uruk/contract";
 import type { Command } from "commander";
-import { git } from "../../brain-git.js";
+import { appendPointer, git, gitMaybe } from "../../brain-git.js";
 import type { Ctx } from "../../context.js";
-import { FailedError, ServerError, UsageError } from "../../errors.js";
+import { FailedError, orNotFound, UsageError } from "../../errors.js";
 import { emitLocal } from "../../output.js";
 import { absoluteDir } from "./paths.js";
 
@@ -280,10 +279,7 @@ async function apply(item: Item, target: TargetState): Promise<void> {
 	} else if (item.action !== "already imported" || target.dirty) return;
 	const p = await pointer(dir, item);
 	if (p.present) return;
-	const index = join(dir, "CLAUDE.md");
-	const text = existsSync(index) ? readFileSync(index, "utf8") : "";
-	const sep = text === "" || text.endsWith("\n") ? "" : "\n";
-	appendFileSync(index, `${sep}- [${item.key}](${p.target})\n`);
+	appendPointer(dir, item.key, p.target);
 	await git(dir, "add", "--", "CLAUDE.md");
 	await git(dir, "commit", "-m", `brain: index ${item.key}`, "--", "CLAUDE.md");
 }
@@ -309,15 +305,11 @@ async function projectBrain(
 	item: Item,
 	dryRun: boolean,
 ): Promise<ProjectAction> {
-	let project: { brain: string | null };
-	try {
-		project = (
-			await ctx.client.call(routes.getProject, { params: { key: item.key } })
-		).data;
-	} catch (err) {
-		if (err instanceof ServerError && err.code === "not_found") return "none";
-		throw err;
-	}
+	const reply = await orNotFound(
+		ctx.client.call(routes.getProject, { params: { key: item.key } }),
+	);
+	if (reply === null) return "none";
+	const project = reply.data;
 	if (project.brain !== null) {
 		if (project.brain !== item.brain) {
 			item.notes.push(
@@ -336,14 +328,8 @@ async function projectBrain(
 }
 
 /** A read-only git command (`--no-optional-locks`, so no index refresh); `null` on a non-zero exit. */
-async function read(dir: string, ...args: string[]): Promise<string | null> {
-	try {
-		return await git(dir, "--no-optional-locks", ...args);
-	} catch (err) {
-		if (err instanceof FailedError) return null;
-		throw err;
-	}
-}
+const read = (dir: string, ...args: string[]) =>
+	gitMaybe(dir, "--no-optional-locks", ...args);
 
 function line(i: Item): string {
 	const target = i.brain === undefined ? "" : ` -> ${i.brain}:${i.section}`;

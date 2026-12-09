@@ -1,6 +1,5 @@
 import { routes } from "@uruk/contract";
 import {
-	DreamError,
 	dreamCandidates,
 	dreamCheck,
 	dreamConfig,
@@ -15,10 +14,11 @@ import {
 	type Outcome,
 	type TicketLookup,
 } from "@uruk/dream";
-import { type Command, InvalidArgumentError } from "commander";
+import type { Command } from "commander";
 import type { Ctx } from "../context.js";
-import { FailedError, ServerError, UsageError } from "../errors.js";
+import { orNotFound, UsageError } from "../errors.js";
 import { nonEmpty } from "../options.js";
+import { emitLocal } from "../output.js";
 import { noProject, resolveCwd } from "../resolve.js";
 import { registerDreamKickoff } from "./dream-kickoff.js";
 
@@ -43,18 +43,16 @@ export function registerDream(program: Command, ctx: Ctx): void {
 		)
 		.option("--brain <name>", "brain (default: the cwd's project's brain)")
 		.option("-p, --project <key>", "print this project's brain_dir instead")
-		.action(
-			failing(async (opts: BrainOpts & { project?: string }) => {
-				if (opts.project !== undefined && opts.brain !== undefined) {
-					throw new UsageError("pass --brain or --project, not both");
-				}
-				const path =
-					opts.project === undefined
-						? await brainRoot(ctx, opts)
-						: await projectBrainDir(ctx, opts.project);
-				print(ctx, { brain: path }, () => path);
-			}),
-		);
+		.action(async (opts: BrainOpts & { project?: string }) => {
+			if (opts.project !== undefined && opts.brain !== undefined) {
+				throw new UsageError("pass --brain or --project, not both");
+			}
+			const path =
+				opts.project === undefined
+					? await brainRoot(ctx, opts)
+					: await projectBrainDir(ctx, opts.project);
+			print(ctx, { brain: path }, () => path);
+		});
 
 	const sub = (name: string, description: string) =>
 		dream
@@ -63,83 +61,66 @@ export function registerDream(program: Command, ctx: Ctx): void {
 			.option("--brain <name>", "brain (default: the cwd's project's brain)");
 
 	sub("config", "Validate the DREAM.md config block and print it").action(
-		failing(async (opts: BrainOpts) =>
+		async (opts: BrainOpts) =>
 			print(ctx, dreamConfig(await brainRoot(ctx, opts))),
-		),
 	);
 	sub(
 		"lint",
 		"Broken links, index gaps, orphans, long index entries, empty and unlisted folders",
-	).action(
-		failing(async (opts: BrainOpts) =>
-			print(ctx, dreamLint(await brainRoot(ctx, opts))),
-		),
+	).action(async (opts: BrainOpts) =>
+		print(ctx, dreamLint(await brainRoot(ctx, opts))),
 	);
 	sub(
 		"refs",
 		"Scratch streams: status, recorded and discovered refs, last change",
-	).action(
-		failing(async (opts: BrainOpts) =>
-			print(ctx, dreamRefs(await brainRoot(ctx, opts))),
-		),
+	).action(async (opts: BrainOpts) =>
+		print(ctx, dreamRefs(await brainRoot(ctx, opts))),
 	);
 	sub(
 		"check",
 		"Check active streams' refs (tickets through uruk, other kinds by their DREAM.md command) and record the results",
-	).action(
-		failing(async (opts: BrainOpts) =>
-			print(
-				ctx,
-				await dreamCheck(await brainRoot(ctx, opts), {
-					ticketLookup: ticketLookup(ctx),
-				}),
-			),
+	).action(async (opts: BrainOpts) =>
+		print(
+			ctx,
+			await dreamCheck(await brainRoot(ctx, opts), {
+				ticketLookup: ticketLookup(ctx),
+			}),
 		),
 	);
 	sub(
 		"candidates",
 		"Classify active streams for promotion from cached checks; never runs checks",
-	).action(
-		failing(async (opts: BrainOpts) =>
-			print(ctx, dreamCandidates(await brainRoot(ctx, opts))),
-		),
+	).action(async (opts: BrainOpts) =>
+		print(ctx, dreamCandidates(await brainRoot(ctx, opts))),
 	);
 	sub(
 		"status",
 		"Where the last run stopped: newest report, run commit, uncommitted paths, 'Needs a human' items",
-	).action(
-		failing(async (opts: BrainOpts) =>
-			print(ctx, dreamStatus(await brainRoot(ctx, opts))),
-		),
+	).action(async (opts: BrainOpts) =>
+		print(ctx, dreamStatus(await brainRoot(ctx, opts))),
 	);
 	sub(
 		"harvest",
 		"New messages from idle agent transcripts and changed memory files named by [harvest]",
-	).action(
-		failing(async (opts: BrainOpts) =>
-			print(ctx, dreamHarvest(await brainRoot(ctx, opts))),
-		),
+	).action(async (opts: BrainOpts) =>
+		print(ctx, dreamHarvest(await brainRoot(ctx, opts))),
 	);
 	sub("try", "Parse TEXT as a ref of KIND and run its check once")
 		.argument("<kind>", "ref kind")
 		.argument("<text>", "ref text")
-		.action(
-			failing(async (kind: string, text: string, opts: BrainOpts) =>
-				print(
-					ctx,
-					await dreamTry(await brainRoot(ctx, opts), kind, text, {
-						ticketLookup: ticketLookup(ctx),
-					}),
-				),
+		.action(async (kind: string, text: string, opts: BrainOpts) =>
+			print(
+				ctx,
+				await dreamTry(await brainRoot(ctx, opts), kind, text, {
+					ticketLookup: ticketLookup(ctx),
+				}),
 			),
 		);
 	sub(
 		"review",
 		"Durable docs by review due date; `pick` is what to review this run",
-	).action(
-		failing(async (opts: BrainOpts) =>
-			print(ctx, dreamReview(await brainRoot(ctx, opts))),
-		),
+	).action(async (opts: BrainOpts) =>
+		print(ctx, dreamReview(await brainRoot(ctx, opts))),
 	);
 	sub("reviewed", "Record a review of each FILE and adapt its review interval")
 		.argument(
@@ -154,58 +135,35 @@ export function registerDream(program: Command, ctx: Ctx): void {
 			collect,
 		)
 		.action(
-			failing(
-				async (
-					args: string[],
-					opts: BrainOpts & { note?: string; at?: string[] },
-				) => {
-					const outcome = args.at(-1) as string;
-					const files = args.slice(0, -1);
-					if (!(OUTCOMES as readonly string[]).includes(outcome)) {
-						throw new UsageError(
-							`the last argument must be the outcome (${OUTCOMES.join(" or ")}), got '${outcome}'`,
-						);
-					}
-					if (files.length === 0) {
-						throw new UsageError("name at least one FILE before the outcome");
-					}
-					const recs = dreamReviewed(
-						await brainRoot(ctx, opts),
-						files,
-						outcome as Outcome,
-						{ note: opts.note, at: opts.at },
+			async (
+				args: string[],
+				opts: BrainOpts & { note?: string; at?: string[] },
+			) => {
+				const outcome = args.at(-1) as string;
+				const files = args.slice(0, -1);
+				if (!(OUTCOMES as readonly string[]).includes(outcome)) {
+					throw new UsageError(
+						`the last argument must be the outcome (${OUTCOMES.join(" or ")}), got '${outcome}'`,
 					);
-					print(ctx, recs);
-				},
-			),
+				}
+				if (files.length === 0) {
+					throw new UsageError("name at least one FILE before the outcome");
+				}
+				const recs = dreamReviewed(
+					await brainRoot(ctx, opts),
+					files,
+					outcome as Outcome,
+					{ note: opts.note, at: opts.at },
+				);
+				print(ctx, recs);
+			},
 		);
 	registerDreamKickoff(sub, ctx);
 }
 
-/**
- * A dream failure (bad DREAM.md, a git or I/O error, a bad FILE) exits 1, as `ur dream` does;
- * exit 2 stays for CLI usage errors.
- */
-export function failing<A extends unknown[]>(
-	fn: (...args: A) => void | Promise<void>,
-): (...args: A) => Promise<void> {
-	return async (...args) => {
-		try {
-			await fn(...args);
-		} catch (e) {
-			if (e instanceof DreamError) throw new FailedError(e.message);
-			throw e;
-		}
-	};
-}
-
 /** Commander parser for repeatable values; also keeps them non-empty. */
 function collect(value: string, previous: string[] | undefined): string[] {
-	try {
-		return [...(previous ?? []), nonEmpty(value)];
-	} catch (e) {
-		throw new InvalidArgumentError((e as Error).message);
-	}
+	return [...(previous ?? []), nonEmpty(value)];
 }
 
 /** `--brain`'s path, else the brain of the cwd's project. */
@@ -248,15 +206,11 @@ async function projectBrainDir(ctx: Ctx, key: string): Promise<string> {
 /** Ticket refs resolved through the server: closed, open (any other status) or missing. */
 export function ticketLookup(ctx: Ctx): TicketLookup {
 	return async (id) => {
-		try {
-			const { data } = await ctx.client.call(routes.getTicket, {
-				params: { ref: id },
-			});
-			return data.status === "closed" ? "closed" : "open";
-		} catch (e) {
-			if (e instanceof ServerError && e.code === "not_found") return "missing";
-			throw e;
-		}
+		const reply = await orNotFound(
+			ctx.client.call(routes.getTicket, { params: { ref: id } }),
+		);
+		if (reply === null) return "missing";
+		return reply.data.status === "closed" ? "closed" : "open";
 	};
 }
 
@@ -266,7 +220,5 @@ export function print<T>(
 	data: T,
 	text: (data: T) => string = (d) => JSON.stringify(d, null, 2),
 ): void {
-	process.stdout.write(
-		`${ctx.format() === "json" ? JSON.stringify({ data }) : text(data)}\n`,
-	);
+	emitLocal(ctx.format(), data, text);
 }

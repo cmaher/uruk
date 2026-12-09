@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { expect } from "vitest";
+import type { E2e } from "./harness.js";
 
 /**
  * Git isolated from the user's config (no signing, hooks or aliases) with a
@@ -50,4 +52,20 @@ export function bareRemote(
 	git(seed, "commit", "-m", "seed");
 	git(seed, "push", remote, "HEAD:main");
 	return remote;
+}
+
+/**
+ * An e2e test's git setup: isolated git env (plus `extraEnv`), `run`/`json` that pass it to
+ * `uruk`, and `git` for the test's own calls.
+ */
+export function gitE2e(t: E2e, extraEnv: NodeJS.ProcessEnv = {}) {
+	const env = { ...gitEnv(t.dir), ...extraEnv };
+	const run = (args: string[]) => t.run(args, { env });
+	const json = async <T>(args: string[]): Promise<T> => {
+		const res = await run(["--output", "json", ...args]);
+		expect(res.stderr, `uruk ${args.join(" ")}`).toBe("");
+		expect(res.code).toBe(0);
+		return (JSON.parse(res.stdout) as { data: T }).data;
+	};
+	return { dir: t.dir, env, run, json, git: gitIn(env) };
 }

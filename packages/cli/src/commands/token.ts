@@ -16,7 +16,7 @@ export function registerToken(program: Command, ctx: Ctx): void {
 		.command("show")
 		.description("Print the token")
 		.action(() => {
-			const value = currentToken(localConfig(ctx.target(), "token").tokenPath);
+			const value = currentToken(localConfig(ctx.target()).tokenPath);
 			emitLocal(ctx.format(), { token: value }, (d) => d.token);
 		});
 
@@ -26,7 +26,7 @@ export function registerToken(program: Command, ctx: Ctx): void {
 			"Replace the token; web sessions and remote clients using the old one stop working at once",
 		)
 		.action(() => {
-			const path = localConfig(ctx.target(), "token").tokenPath;
+			const path = localConfig(ctx.target()).tokenPath;
 			rotateToken(path);
 			emitLocal(
 				ctx.format(),

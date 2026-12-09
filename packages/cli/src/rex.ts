@@ -1,13 +1,8 @@
 /**
  * The Rex CLI, for `uruk dream start`: `$REX`, else `rex` on PATH. Always argv, never a shell.
  */
-import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
-import { delimiter, join } from "node:path";
-import { promisify } from "node:util";
+import { exec, executable, which } from "./bin.js";
 import { FailedError, UsageError } from "./errors.js";
-
-const run = promisify(execFile);
 
 /** The rex binary; a usage error (exit 2) when there is none. */
 export function rexBinary(env: NodeJS.ProcessEnv = process.env): string {
@@ -18,34 +13,18 @@ export function rexBinary(env: NodeJS.ProcessEnv = process.env): string {
 		}
 		return explicit;
 	}
-	for (const dir of (env.PATH ?? "").split(delimiter)) {
-		const candidate = join(dir, "rex");
-		if (dir !== "" && executable(candidate)) return candidate;
+	const found = which("rex", env);
+	if (found === undefined) {
+		throw new UsageError(
+			"rex not found: install Rex or set REX to the rex binary",
+		);
 	}
-	throw new UsageError(
-		"rex not found: install Rex or set REX to the rex binary",
-	);
-}
-
-function executable(path: string): boolean {
-	try {
-		accessSync(path, constants.X_OK);
-		return true;
-	} catch {
-		return false;
-	}
+	return found;
 }
 
 /** Run `rex <args>` (with `--json` among them) and parse its stdout. */
 export async function rexJson(bin: string, args: string[]): Promise<unknown> {
-	let stdout: string;
-	try {
-		({ stdout } = await run(bin, args, { maxBuffer: 16 * 1024 * 1024 }));
-	} catch (e) {
-		const err = e as Error & { stderr?: string };
-		const detail = err.stderr?.trim() || err.message;
-		throw new FailedError(`rex ${args[0]} failed: ${detail}`);
-	}
+	const stdout = await exec(bin, args, { label: `rex ${args[0]}` });
 	try {
 		return JSON.parse(stdout);
 	} catch {

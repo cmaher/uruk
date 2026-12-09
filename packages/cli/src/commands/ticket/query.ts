@@ -1,13 +1,8 @@
 import { routes } from "@uruk/contract";
 import type { Ctx } from "../../context.js";
-import { ServerError, UsageError } from "../../errors.js";
+import { UsageError } from "../../errors.js";
 import { emit } from "../../output.js";
-import {
-	andQueries,
-	parseOrThrow,
-	spansIn,
-	withMarkers,
-} from "../../query-text.js";
+import { andQueries, parseOrThrow } from "../../query-text.js";
 import { formatTicketList } from "./format.js";
 
 export interface QueryOpts {
@@ -67,13 +62,9 @@ export async function listByQuery(ctx: Ctx, opts: QueryOpts): Promise<void> {
 		if (user !== undefined) q = andQueries(parseOrThrow(view.query), user);
 		else q = view.query;
 	}
-	const reply = await ctx.client
-		.call(routes.queryTickets, {
-			query: { q, limit: opts.limit, offset: opts.offset },
-		})
-		.catch((err: unknown) => {
-			throw withSpanMarkers(err, q);
-		});
+	const reply = await ctx.client.call(routes.queryTickets, {
+		query: { q, limit: opts.limit, offset: opts.offset },
+	});
 	emit(ctx.format(), reply, (d) => formatTicketList(d.tickets));
 	const note = pageNote(
 		opts.offset ?? 0,
@@ -97,14 +88,4 @@ export function pageNote(
 	}
 	if (offset === 0 && shown >= total) return undefined;
 	return `(showing ${offset + 1}-${offset + shown} of ${total})`;
-}
-
-/** A server parse error gets `^` markers under its spans in the query sent. */
-function withSpanMarkers(err: unknown, q: string): unknown {
-	if (!(err instanceof ServerError) || err.code !== "invalid_argument") {
-		return err;
-	}
-	const spans = spansIn(err.message);
-	if (spans.length === 0) return err;
-	return new ServerError(err.code, withMarkers(err.message, q, spans));
 }
