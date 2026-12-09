@@ -6,6 +6,7 @@ import {
 	type ScannedFile,
 	scanMarkdown,
 } from "./brain-index-scan.js";
+import { rebuildLinks } from "./brain-links.js";
 import type { BrainManager, BrainRow } from "./brains.js";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
@@ -86,17 +87,21 @@ export class BrainIndexManager {
 		);
 	}
 
+	/** Reindexes the brain when its index is older than `INDEX_MAX_AGE_MS`. */
+	ensureFresh(name: string): void {
+		const brain = this.brains.row(name);
+		assertDirectory(brain);
+		this.refreshIfStale(brain);
+	}
+
 	/** Ranked hits; reindexes targeted brains whose index is stale first. */
 	search(input: BrainSearch): BrainHit[] {
 		const match = ftsQuery(input.query);
 		const { brains, prefix } = this.scope(input);
 		if (brains.length === 0) return [];
-		const cutoff = Date.now() - INDEX_MAX_AGE_MS;
 		for (const brain of brains) {
 			assertDirectory(brain);
-			if (brain.indexed_at === null || Date.parse(brain.indexed_at) < cutoff) {
-				this.reindexRow(brain);
-			}
+			this.refreshIfStale(brain);
 		}
 		const where: Condition[] = [
 			{ sql: "brain_doc_fts MATCH ?", params: [match] },
@@ -174,6 +179,13 @@ export class BrainIndexManager {
 		return { brains, prefix: input.shared ? "shared/" : null };
 	}
 
+	private refreshIfStale(brain: BrainRow): void {
+		const cutoff = Date.now() - INDEX_MAX_AGE_MS;
+		if (brain.indexed_at === null || Date.parse(brain.indexed_at) < cutoff) {
+			this.reindexRow(brain);
+		}
+	}
+
 	private allBrains(): BrainRow[] {
 		return this.brains.list().map((b) => this.brains.row(b.name));
 	}
@@ -225,6 +237,7 @@ export class BrainIndexManager {
 				);
 			}
 			for (const doc of gone) remove.run(doc.id);
+			rebuildLinks(this.db, brain.id);
 			this.db
 				.prepare("UPDATE brain SET indexed_at = ? WHERE id = ?")
 				.run(now(), brain.id);

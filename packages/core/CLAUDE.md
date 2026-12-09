@@ -8,3 +8,4 @@ DB open + migrations, domain managers and all business rules. No HTTP.
 - Throw `UrukError(code, message)` for every domain failure; never throw bare strings.
 - Enum unions (ticket type/status, plan status, priority) live in `src/model.ts`; use them instead of string literals.
 - Tests use `testDb()` from `src/testing.ts` (a migrated `:memory:` DB).
+- Brain links (`brain-links.ts`): reindex rebuilds `brain_link` per brain (markdown links from one section, `shared` or `projects/<key>`, into another; a surviving link keeps its `created_at`). `BrainLinkManager.candidates` adds ticket edges/parents across the brain's projects and duplicate titles (normalized-title equality, two words or more, index files excluded). `DreamRunManager` records `uruk dream start` runs; dream itself never runs in the server.

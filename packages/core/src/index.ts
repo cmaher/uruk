@@ -1,10 +1,15 @@
+export type { LinkCandidate } from "./brain-links.js";
 export { type Db, openDatabase } from "./db.js";
+export type { DreamRun, DreamRuns } from "./dream-runs.js";
 export { ERROR_CODES, UrukError } from "./errors.js";
 export { createManagers, type Managers } from "./managers.js";
 export { migrate } from "./migrate.js";
 export {
 	DEFAULT_PRIORITY,
+	DREAM_OUTCOMES,
+	type DreamOutcome,
 	EDGE_KINDS,
+	LINK_KINDS,
 	PLAN_STATUSES,
 	PRIORITIES,
 	TICKET_STATUSES,

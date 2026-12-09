@@ -366,7 +366,8 @@ describe("migration 004", () => {
 		);
 		createManagers(db).importer.importUr(fixtureText);
 		const before = db.prepare("SELECT count(*) AS n FROM ticket").get();
-		expect(migrate(db)).toBe(1);
+		// 004 and every later migration.
+		expect(migrate(db)).toBe(2);
 		expect(db.prepare("SELECT count(*) AS n FROM ticket").get()).toEqual(
 			before,
 		);

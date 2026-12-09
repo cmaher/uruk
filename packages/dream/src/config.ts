@@ -78,7 +78,13 @@ const rawConfigSchema = z.strictObject({
 			max_calls: uint.max(0xffffffff).default(0),
 		})
 		.prefault({}),
-	thresholds: z.strictObject({ quiet_days: int.default(14) }).prefault({}),
+	thresholds: z
+		.strictObject({
+			quiet_days: int.default(14),
+			/** uruk only: days after the last run when `uruk dream due` says a dream is due. */
+			dream_days: int.positive().optional(),
+		})
+		.prefault({}),
 	review: z
 		.strictObject({
 			per_run: uint.default(1),

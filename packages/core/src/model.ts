@@ -72,6 +72,18 @@ export const DEFAULT_PRIORITY: Priority = 2;
 export const EDGE_KINDS = ["blocks", "relates_to"] as const;
 export type EdgeKind = (typeof EDGE_KINDS)[number];
 
+/** How a `uruk dream start` run ended (`uruk dream finish --outcome`). */
+export const DREAM_OUTCOMES = ["ok", "failed", "abandoned"] as const;
+export type DreamOutcome = (typeof DREAM_OUTCOMES)[number];
+
+/**
+ * Cross-section connection kinds `uruk dream links` reports: markdown links, the same ref cited
+ * in several sections (computed by `@uruk/dream`, not core), ticket edges or parents across
+ * projects, and docs or headings with the same normalized title.
+ */
+export const LINK_KINDS = ["markdown", "ref", "ticket", "duplicate"] as const;
+export type LinkKind = (typeof LINK_KINDS)[number];
+
 /** Rejects a blank title (`invalid_argument`). */
 export function requireTitle(title: string): string {
 	if (title.trim().length === 0) {

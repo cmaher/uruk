@@ -35,7 +35,7 @@ export interface E2e {
 	/** Runs the built `uruk` bin against this test's server (cwd defaults to `dir`). */
 	run(args: string[], opts?: RunOpts): Promise<Run>;
 	/** Runs with `--output json`, expects exit 0 and returns the envelope's `data`. */
-	json<T = unknown>(args: string[], opts?: { cwd?: string }): Promise<T>;
+	json<T = unknown>(args: string[], opts?: RunOpts): Promise<T>;
 	/** Stops the server (for "server down" tests). */
 	stop(): Promise<void>;
 }

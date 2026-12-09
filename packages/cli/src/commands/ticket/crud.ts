@@ -1,6 +1,7 @@
-import { routes, type UpdateTicketRequest } from "@uruk/contract";
+import { routes, type Ticket, type UpdateTicketRequest } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../../context.js";
+import { closeNudge } from "../../dream-nudge.js";
 import {
 	clearable,
 	exclusive,
@@ -143,7 +144,19 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.argument("<id>", "ticket ID")
 		.option("--force", "close even with open children")
 		.action(async (id: string, opts: { force?: boolean }) => {
-			await update(ctx, id, { status: "closed", force: opts.force });
+			const closed = await update(ctx, id, {
+				status: "closed",
+				force: opts.force,
+			});
+			// The ticket is closed whatever happens here; a failed check is reported, not fatal.
+			try {
+				const nudge = await closeNudge(ctx, closed.id, closed.project);
+				if (nudge !== null) process.stderr.write(`${nudge}\n`);
+			} catch (e) {
+				process.stderr.write(
+					`warning: brain nudge skipped: ${(e as Error).message}\n`,
+				);
+			}
 		});
 
 	ticket
@@ -262,10 +275,11 @@ async function update(
 	ctx: Ctx,
 	id: string,
 	body: UpdateTicketRequest,
-): Promise<void> {
+): Promise<Ticket> {
 	const reply = await ctx.client.call(routes.updateTicket, {
 		params: { ref: id },
 		body,
 	});
 	emit(ctx.format(), reply, (t) => `Updated ${t.id}`);
+	return reply.data;
 }

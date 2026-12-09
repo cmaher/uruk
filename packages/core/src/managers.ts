@@ -1,7 +1,9 @@
 import { ActivityManager } from "./activities.js";
 import { BrainIndexManager } from "./brain-index.js";
+import { BrainLinkManager } from "./brain-links.js";
 import { BrainManager } from "./brains.js";
 import type { Db } from "./db.js";
+import { DreamRunManager } from "./dream-runs.js";
 import { GraphManager } from "./graph.js";
 import { ImportManager } from "./import/ur.js";
 import { MetaManager } from "./meta.js";
@@ -16,6 +18,8 @@ import { ViewManager } from "./views.js";
 export interface Managers {
 	brains: BrainManager;
 	brainIndex: BrainIndexManager;
+	brainLinks: BrainLinkManager;
+	dreamRuns: DreamRunManager;
 	projects: ProjectManager;
 	repos: RepoManager;
 	tickets: TicketManager;
@@ -36,9 +40,12 @@ export function createManagers(db: Db): Managers {
 	const repos = new RepoManager(db, projects);
 	const tickets = new TicketManager(db, projects, repos);
 	const roadmaps = new RoadmapManager(db);
+	const brainLinks = new BrainLinkManager(db, brains);
 	return {
 		brains,
 		brainIndex: new BrainIndexManager(db, brains, projects),
+		brainLinks,
+		dreamRuns: new DreamRunManager(db, brains, brainLinks),
 		projects,
 		repos,
 		tickets,

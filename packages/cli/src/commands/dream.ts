@@ -20,8 +20,9 @@ import type { Ctx } from "../context.js";
 import { FailedError, ServerError, UsageError } from "../errors.js";
 import { nonEmpty } from "../options.js";
 import { noProject, resolveCwd } from "../resolve.js";
+import { registerDreamKickoff } from "./dream-kickoff.js";
 
-interface BrainOpts {
+export interface BrainOpts {
 	brain?: string;
 }
 
@@ -178,13 +179,14 @@ export function registerDream(program: Command, ctx: Ctx): void {
 				},
 			),
 		);
+	registerDreamKickoff(sub, ctx);
 }
 
 /**
  * A dream failure (bad DREAM.md, a git or I/O error, a bad FILE) exits 1, as `ur dream` does;
  * exit 2 stays for CLI usage errors.
  */
-function failing<A extends unknown[]>(
+export function failing<A extends unknown[]>(
 	fn: (...args: A) => void | Promise<void>,
 ): (...args: A) => Promise<void> {
 	return async (...args) => {
@@ -208,9 +210,17 @@ function collect(value: string, previous: string[] | undefined): string[] {
 
 /** `--brain`'s path, else the brain of the cwd's project. */
 async function brainRoot(ctx: Ctx, opts: BrainOpts): Promise<string> {
+	return (await brainOf(ctx, opts)).path;
+}
+
+/** `--brain`, else the brain of the cwd's project: its name and path. */
+export async function brainOf(
+	ctx: Ctx,
+	opts: BrainOpts,
+): Promise<{ name: string; path: string }> {
 	const name = opts.brain ?? (await cwdBrain(ctx));
 	const { data } = await ctx.client.call(routes.getBrain, { params: { name } });
-	return data.path;
+	return { name: data.name, path: data.path };
 }
 
 async function cwdBrain(ctx: Ctx): Promise<string> {
@@ -236,7 +246,7 @@ async function projectBrainDir(ctx: Ctx, key: string): Promise<string> {
 }
 
 /** Ticket refs resolved through the server: closed, open (any other status) or missing. */
-function ticketLookup(ctx: Ctx): TicketLookup {
+export function ticketLookup(ctx: Ctx): TicketLookup {
 	return async (id) => {
 		try {
 			const { data } = await ctx.client.call(routes.getTicket, {
@@ -251,7 +261,7 @@ function ticketLookup(ctx: Ctx): TicketLookup {
 }
 
 /** `{data}` with `--output json`; otherwise `text(data)`, by default pretty JSON as `ur dream`. */
-function print<T>(
+export function print<T>(
 	ctx: Ctx,
 	data: T,
 	text: (data: T) => string = (d) => JSON.stringify(d, null, 2),

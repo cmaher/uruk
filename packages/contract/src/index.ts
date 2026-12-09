@@ -1,4 +1,5 @@
 export * from "./brains.js";
+export * from "./dream.js";
 export * from "./envelope.js";
 export * from "./errors.js";
 export * from "./import.js";

@@ -103,6 +103,27 @@ export interface ReadError {
 	error: string;
 }
 
+/**
+ * Transcripts the next `harvest` at `asOf` would read (idle, changed since their cursor),
+ * without digesting them or writing state; unreadable directories land in `errors`.
+ */
+export function pendingTranscripts(
+	brain: string,
+	cfg: Config,
+	st: State,
+	asOf: Instant,
+	home: string | null,
+): { paths: string[]; errors: ReadError[] } {
+	const h = cfg.raw.harvest;
+	const since = h.since === null ? null : parseDate(h.since);
+	const dirs = expandGlobs(brain, h.transcripts, "transcripts", []);
+	const errors: ReadError[] = [];
+	const paths = candidates(dirs, st, asOf, since, home, errors).map(
+		(c) => c.path,
+	);
+	return { paths, errors };
+}
+
 /** A harvest and the session cursors `recordHarvest` stores. */
 export interface Harvested {
 	report: HarvestReport;

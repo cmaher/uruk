@@ -15,6 +15,8 @@ Remote mode: `URUK_URL` + `URUK_TOKEN` (both or neither) or `[remote] url, token
 
 `uruk web` prints the login link(s) (`/login#token=…`: the token rides in the fragment, never sent to the server); `uruk token show|rotate` reads/atomically replaces `$URUK_HOME/token` (the server re-reads it per request). `src/tailnet.ts` + `src/tailnet-cli.ts` back `scripts/tailnet.sh` (`make tailnet` / `tailnet-off`): only ever adds or removes the exact handler `/ → http://127.0.0.1:<http_port>` on HTTPS port `http_port`, refusing on anything else; the tailscale CLI is `$TAILSCALE`, else on PATH, else the macOS app.
 
+`uruk dream start` runs the Rex CLI (`$REX`, else `rex` on PATH; missing is exit 2 and records nothing; `src/rex.ts`, argv only): `rex ls --json`, `rex new <brain> -c <root> --json` when no session has the brain's name, then `rex run -s <brain> -c <root> --label dream --focus=false --json -- claude /brain:dream`, and records the block as a dream run. `uruk ticket close` prints a one-line nudge on stderr when an active working stream of the ticket's checked-out brain cites it (`src/dream-nudge.ts`; a failed check is a warning, the close still succeeds). Tests stub rex; never run the real one.
+
 Config is loaded lazily, so `--help` and `--describe` work without a server or a valid config.
 
 Tests are e2e: start `startServer` on a temp `URUK_HOME`, spawn the built binary, assert on JSON output and exit codes.

@@ -5,6 +5,7 @@ import { type AppEnv, authMiddleware } from "./auth.js";
 import { handleError, handleNotFound } from "./errors.js";
 import { type MountOptions, mounter } from "./mount.js";
 import { brainRoutes } from "./routes/brains.js";
+import { dreamRoutes } from "./routes/dream.js";
 import { importRoutes } from "./routes/import.js";
 import { planningRoutes } from "./routes/planning.js";
 import { projectRoutes } from "./routes/projects.js";
@@ -35,6 +36,7 @@ export function createApp(
 	mount(routes.health, () => ({ status: "ok" as const }));
 	projectRoutes(mount, managers);
 	brainRoutes(mount, managers);
+	dreamRoutes(mount, managers);
 	ticketRoutes(mount, managers);
 	ticketGraphRoutes(mount, managers);
 	planningRoutes(mount, managers);

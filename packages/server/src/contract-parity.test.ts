@@ -10,6 +10,8 @@ test.each([
 	["TICKET_STATUSES", contract.TICKET_STATUSES, core.TICKET_STATUSES],
 	["PLAN_STATUSES", contract.PLAN_STATUSES, core.PLAN_STATUSES],
 	["EDGE_KINDS", contract.EDGE_KINDS, core.EDGE_KINDS],
+	["DREAM_OUTCOMES", contract.DREAM_OUTCOMES, core.DREAM_OUTCOMES],
+	["LINK_KINDS", contract.LINK_KINDS, core.LINK_KINDS],
 ])("contract %s matches core", (_, fromContract, fromCore) => {
 	expect([...fromContract]).toEqual([...fromCore]);
 });

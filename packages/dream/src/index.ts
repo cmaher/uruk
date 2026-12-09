@@ -21,6 +21,7 @@ import {
 	summarize,
 } from "./check.js";
 import { Config, type RawConfig } from "./config.js";
+import { type DueInputs, type DueReport, due } from "./due.js";
 import { DreamError } from "./errors.js";
 import {
 	defaultAsOf,
@@ -29,6 +30,7 @@ import {
 	recordHarvest,
 } from "./harvest.js";
 import { Layout } from "./layout.js";
+import { type RefLink, refLinks } from "./links.js";
 import { type LintReport, lint } from "./lint.js";
 import {
 	localDate,
@@ -55,8 +57,16 @@ export type {
 } from "./check.js";
 export { TICKET_STATUSES } from "./check.js";
 export { type RawConfig, ROLES, type Role } from "./config.js";
+export {
+	DEFAULT_DREAM_DAYS,
+	DUE_REASONS,
+	type DueReason,
+	type DueReport,
+	type Reason,
+} from "./due.js";
 export { DreamError } from "./errors.js";
 export type { HarvestReport } from "./harvest.js";
+export type { RefLink } from "./links.js";
 export type { LintReport } from "./lint.js";
 export type { Ref, RefsReport, Stream } from "./refs.js";
 export type { ReviewReport } from "./review.js";
@@ -225,4 +235,24 @@ export function dreamReviewed(
 	return Object.fromEntries(
 		Object.entries(recs).map(([f, r]) => [f, reviewRecordJson(r)]),
 	);
+}
+
+/** `links`, DREAM.md's part: refs cited in two or more sections. */
+export function dreamRefLinks(brain: string): RefLink[] {
+	const dir = existingBrain(brain);
+	return refLinks(dir, Config.load(dir), Layout.load(dir));
+}
+
+/** `due`: whether the brain needs dreaming, with reasons. Writes nothing. */
+export async function dreamDue(
+	brain: string,
+	opts: Omit<DueInputs, "now" | "home"> & { now?: Date; home?: string },
+): Promise<DueReport> {
+	const dir = existingBrain(brain);
+	const home = opts.home ?? homedir();
+	return due(dir, Config.load(dir), Layout.load(dir), loadState(dir, home), {
+		...opts,
+		now: opts.now ?? new Date(),
+		home,
+	});
 }

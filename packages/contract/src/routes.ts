@@ -11,6 +11,13 @@ import {
 	searchBrainsQuery,
 	updateBrainRequest,
 } from "./brains.js";
+import {
+	brainLinksResponse,
+	dreamRunSchema,
+	dreamRunsResponse,
+	finishDreamRunRequest,
+	startDreamRunRequest,
+} from "./dream.js";
 import { healthResponse } from "./envelope.js";
 import { importUrRequest, importUrResponse } from "./import.js";
 import {
@@ -153,6 +160,30 @@ export const routes = {
 		method: "DELETE",
 		path: "/api/brains/:name",
 		response: brainSchema,
+	},
+	/** Cross-section connection candidates (the index is refreshed first when stale). */
+	brainLinks: {
+		method: "GET",
+		path: "/api/brains/:name/links",
+		response: brainLinksResponse,
+	},
+	listDreamRuns: {
+		method: "GET",
+		path: "/api/brains/:name/dream-runs",
+		response: dreamRunsResponse,
+	},
+	startDreamRun: {
+		method: "POST",
+		path: "/api/brains/:name/dream-runs",
+		body: startDreamRunRequest,
+		response: dreamRunSchema,
+	},
+	/** Finishes the brain's newest unfinished run. */
+	finishDreamRun: {
+		method: "POST",
+		path: "/api/brains/:name/dream-runs/finish",
+		body: finishDreamRunRequest,
+		response: dreamRunSchema,
 	},
 	/** Not under `/brains/` so it never collides with a brain named `resolve`. */
 	resolveBrain: {
