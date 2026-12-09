@@ -6,7 +6,7 @@ import { clone } from "../../brain-git.js";
 import type { Ctx } from "../../context.js";
 import { orNotFound, UsageError } from "../../errors.js";
 import { emit } from "../../output.js";
-import { absoluteDir } from "./paths.js";
+import { brainPath } from "./paths.js";
 
 export function registerBrainClone(brain: Command, ctx: Ctx): void {
 	brain
@@ -14,7 +14,10 @@ export function registerBrainClone(brain: Command, ctx: Ctx): void {
 		.description("Clone a brain repo and register it")
 		.argument("<name>", "brain name")
 		.requiredOption("--remote <url>", "git remote to clone")
-		.requiredOption("--path <dir>", "where to clone (absent or empty)")
+		.option(
+			"--path <dir>",
+			"where to clone, absent or empty (default: $URUK_HOME/brain, i.e. ~/.uruk/brain)",
+		)
 		.option(
 			"--sections <list>",
 			"comma-separated sections for a sparse (cone) checkout (default: everything)",
@@ -22,9 +25,9 @@ export function registerBrainClone(brain: Command, ctx: Ctx): void {
 		.action(
 			async (
 				name: string,
-				opts: { remote: string; path: string; sections?: string },
+				opts: { remote: string; path?: string; sections?: string },
 			) => {
-				const path = absoluteDir(ctx, opts.path);
+				const path = await brainPath(ctx, opts.path);
 				const body = createBrainRequest.safeParse({
 					name,
 					path,

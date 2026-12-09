@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Brain, BrainHit } from "@uruk/contract";
 import { expect, test } from "vitest";
 import { bareRemote, gitE2e, write } from "./git-fixture.js";
@@ -255,4 +255,18 @@ test("a sync conflict stops with exit 1, lists the files and leaves the rebase",
 	expect(git(dir, "--git-dir", remote, "log", "--format=%s", "main")).toBe(
 		"edit\nseed\n",
 	);
+});
+
+test("clone without --path clones into $URUK_HOME/brain", async () => {
+	const { dir, remote, json } = setup();
+	const path = join(dirname(dir), "home", "brain");
+	const brain = await json<Brain>([
+		"brain",
+		"clone",
+		"main",
+		"--remote",
+		remote,
+	]);
+	expect(brain).toMatchObject({ name: "main", path, remote });
+	expect(readFileSync(join(path, "CLAUDE.md"), "utf8")).toBe("# brain\n");
 });

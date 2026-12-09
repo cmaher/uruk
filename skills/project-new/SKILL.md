@@ -14,7 +14,7 @@ One-step project setup around `uruk project init`. It is idempotent: re-running 
 | **Root** | The directory the user names, else the cwd. ydn projects live under `~/ydn/<name>`, never `~/projects`. |
 | **Key** | Short, lowercase letters/digits with inner dashes (`^[a-z](?:[a-z0-9-]*[a-z0-9])?$`); it prefixes every ticket ID. Propose one from the directory name. `uruk project list` shows taken keys; re-using one re-points that project's root, so confirm first. |
 | **Name** | Display name (`--name`), only for a new project. |
-| **Brain** | `main`, for every project (ydn projects under `~/ydn` included); `uruk project init` picks it by default. Pass `--brain <name>` only when the user names another brain, and confirm it. |
+| **Brain** | `main` (at `~/.uruk/brain`), for every project (ydn projects under `~/ydn` included); `uruk project init` picks it by default. Pass `--brain <name>` only when the user names another brain, and confirm it. |
 | **GitHub** | Ask whether to create a **private** GitHub repo (`--github`). Skipped automatically if `origin` exists. |
 | **What it is** | Ask for a sentence or two: purpose, stack, goals. Used in step 3. |
 

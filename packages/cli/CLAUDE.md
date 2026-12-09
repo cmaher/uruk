@@ -15,6 +15,8 @@ Remote mode: `URUK_URL` or `[remote] url` in config.toml make the client `fetch`
 
 `uruk web [--open]` prints (opens) the plain local URL and, when uruk's tailscale serve handler is installed, the tailnet one. `src/tailnet.ts` + `src/tailnet-cli.ts` back `scripts/tailnet.sh` (`make tailnet` / `tailnet-off`): only ever adds or removes the exact handler `/ → http://127.0.0.1:<http_port>` on HTTPS port `http_port`, refusing on anything else; the tailscale CLI is `$TAILSCALE`, else on PATH, else the macOS app.
 
+`uruk brain add` / `brain clone` default `--path` to `$URUK_HOME/brain` (the main brain lives at `~/.uruk/brain`); the default is refused when another registered brain already has that path, and in remote mode (`brainPath` in `src/commands/brain/paths.ts`).
+
 `uruk dream start` runs the Rex CLI (`$REX`, else `rex` on PATH; missing is exit 2 and records nothing; `src/rex.ts`, argv only): `rex ls --json`, `rex new <brain> -c <root> --json` when no session has the brain's name, then `rex run -s <brain> -c <root> --label dream --focus=false --json -- claude "/brain:dream <brain>"`, and records the block as a dream run. `uruk dream due` reindexes the brain first, so new cross-section links count. `uruk ticket close` prints a one-line nudge on stderr when an active working stream of the ticket's checked-out brain cites it (`src/dream-nudge.ts`; a failed check is a warning, the close still succeeds). Tests stub rex; never run the real one.
 
 Config is loaded lazily, so `--help` and `--describe` work without a server or a valid config.

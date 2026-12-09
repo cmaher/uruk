@@ -3,7 +3,7 @@ import type { Command } from "commander";
 import type { Ctx } from "../../context.js";
 import { clearable, exclusive, requireChange } from "../../options.js";
 import { emit, fields, table } from "../../output.js";
-import { absoluteDir } from "./paths.js";
+import { absoluteDir, brainPath, DEFAULT_BRAIN_HELP } from "./paths.js";
 
 export function registerBrainCrud(brain: Command, ctx: Ctx): void {
 	const dir = (value: string | undefined) =>
@@ -39,7 +39,7 @@ export function registerBrainCrud(brain: Command, ctx: Ctx): void {
 		.command("add")
 		.description("Register a brain (does not create or clone files)")
 		.argument("<name>", "brain name")
-		.requiredOption("--path <dir>", "the brain's working tree")
+		.option("--path <dir>", DEFAULT_BRAIN_HELP)
 		.option("--remote <url>", "git remote")
 		.option(
 			"--default-for <dir>",
@@ -48,12 +48,12 @@ export function registerBrainCrud(brain: Command, ctx: Ctx): void {
 		.action(
 			async (
 				name: string,
-				opts: { path: string; remote?: string; defaultFor?: string },
+				opts: { path?: string; remote?: string; defaultFor?: string },
 			) => {
 				const reply = await ctx.client.call(routes.createBrain, {
 					body: {
 						name,
-						path: absoluteDir(ctx, opts.path),
+						path: await brainPath(ctx, opts.path),
 						remote: opts.remote,
 						default_for: dir(opts.defaultFor),
 					},

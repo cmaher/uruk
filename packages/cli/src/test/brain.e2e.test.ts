@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Brain, BrainHit, Project, ReindexResult } from "@uruk/contract";
 import { expect, test } from "vitest";
 import { useE2e } from "./harness.js";
@@ -89,7 +89,6 @@ test("project update sets and clears the brain; show prints it", async () => {
 
 test("brain usage errors exit 2", async () => {
 	const { run } = e2e();
-	expect((await run(["brain", "add", "x"])).code).toBe(2);
 	expect((await run(["brain", "update", "x"])).code).toBe(2);
 	expect(
 		(await run(["brain", "update", "x", "--remote", "u", "--no-remote"])).code,
@@ -148,4 +147,20 @@ test("brain reindex and search with json and text output", async () => {
 	expect(all2.stderr).toBe(
 		"warning: brain gone: directory is missing; skipped\n",
 	);
+});
+
+test("brain add defaults --path to $URUK_HOME/brain and refuses a second brain there", async () => {
+	const { json, run, dir } = e2e();
+	const home = join(dirname(dir), "home");
+	const main = await json<Brain>(["brain", "add", "main"]);
+	expect(main.path).toBe(join(home, "brain"));
+	const again = await run(["brain", "add", "other"]);
+	expect(again.code).toBe(2);
+	expect(again.stderr).toContain(
+		`brain main already uses ${join(home, "brain")}`,
+	);
+	expect(again.stderr).toContain("--path");
+	expect(
+		(await json<Brain>(["brain", "add", "other", "--path", "elsewhere"])).path,
+	).toBe(join(dir, "elsewhere"));
 });

@@ -15,6 +15,10 @@ uruk has no authentication: anyone who can reach the port can use the API. Expos
 
 Other machines can use the CLI against it with `URUK_URL=https://<machine>.<tailnet>.ts.net:<port>` (or `[remote] url = "…"` in their `~/.uruk/config.toml`).
 
+## Brain
+
+Project knowledge lives in a git brain repo, by default `~/.uruk/brain` (`$URUK_HOME/brain`): `uruk brain clone main --remote <url>` or `uruk brain add main` registers it there; each project is a section `projects/<key>/`.
+
 ## Development
 
 ```sh

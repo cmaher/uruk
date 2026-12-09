@@ -117,8 +117,8 @@ Brains are git repos of markdown (one, `main`, holds every project): top `CLAUDE
 |---|---|
 | `uruk brain list` / `show <name>` | Registered brains: path, remote, `default_for` |
 | `uruk brain search "<words>" [--brain <name>] [--project <key> \| --shared] [--limit <n>]` | Full-text search, best first (all words match; `word*` prefix) |
-| `uruk brain add <name> --path <dir> [--remote <url>] [--default-for <dir>]` | Register an existing checkout (creates nothing); `update` / `remove` (never deletes files) |
-| `uruk brain clone <name> --remote <url> --path <dir> [--sections shared,projects/<key>]` | Clone (sparse with `--sections`) and register |
+| `uruk brain add <name> [--path <dir>] [--remote <url>] [--default-for <dir>]` | Register an existing checkout (creates nothing; `--path` defaults to `~/.uruk/brain`, where the main brain lives); `update` / `remove` (never deletes files) |
+| `uruk brain clone <name> --remote <url> [--path <dir>] [--sections shared,projects/<key>]` | Clone (sparse with `--sections`) and register; `--path` defaults to `~/.uruk/brain` (refused if another brain is there) |
 | `uruk brain sections <name> [add\|remove <section>...]` | Show or change the sparse-checkout sections |
 | `uruk brain sync [<name> \| --all]` | Pull --rebase, push, reindex; stops on a conflict (resolve by hand) |
 | `uruk brain reindex [name]` | Rescan markdown into the search index |
