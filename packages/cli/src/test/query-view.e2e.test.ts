@@ -26,7 +26,7 @@ interface View {
 	columns: string[];
 }
 
-/** Project gs with tickets A (prio 1), B (prio 3, closed), C (prio 0, type design); project ot with D. */
+/** gs: A widget (prio 1), B widget (prio 3, closed), C (prio 0, design); ot: D widget, E widget (closed). */
 async function setup() {
 	const env = e2e();
 	await env.json(["project", "add", "gs"]);
@@ -34,7 +34,7 @@ async function setup() {
 	const create = async (args: string[]) =>
 		(await env.json<TicketDetail>(["ticket", "create", ...args])).id;
 	const a = await create(["Alpha widget", "-p", "gs", "--priority", "1"]);
-	const b = await create(["Beta", "-p", "gs", "--priority", "3"]);
+	const b = await create(["Beta widget", "-p", "gs", "--priority", "3"]);
 	const c = await create([
 		"Gamma",
 		"-p",
@@ -45,12 +45,14 @@ async function setup() {
 		"design",
 	]);
 	const d = await create(["Delta widget", "-p", "ot"]);
+	const e = await create(["Epsilon widget", "-p", "ot"]);
 	await env.json(["ticket", "close", b]);
+	await env.json(["ticket", "close", e]);
 	const ids = async (args: string[]) =>
 		(await env.json<Page>(["ticket", "list", ...args])).tickets.map(
 			(t) => t.id,
 		);
-	return { ...env, a, b, c, d, ids };
+	return { ...env, a, b, c, d, e, ids };
 }
 
 test("-q filters with the query language; JSON is {tickets,total}", async () => {
@@ -81,7 +83,7 @@ test("--limit/--offset page the results and report the total on stderr", async (
 	expect(first.stdout).toContain("2 ticket(s)");
 	expect(first.stdout).toContain(c);
 	expect(first.stdout).toContain(a);
-	expect(first.stderr).toBe("(showing 2 of 3)\n");
+	expect(first.stderr).toBe("(showing 1-2 of 3)\n");
 	const rest = await run([
 		"--output",
 		"json",
@@ -98,7 +100,73 @@ test("--limit/--offset page the results and report the total on stderr", async (
 		tickets: [{ id: d }],
 		total: 3,
 	});
-	expect(rest.stderr).toBe("(showing 1 of 3)\n");
+	expect(rest.stderr).toBe("(showing 3-3 of 3)\n");
+	const past = await run(["ticket", "list", "-q", "", "--offset", "5"]);
+	expect(past).toMatchObject({ code: 0, stderr: "(showing 0 of 3)\n" });
+	const all = await run(["ticket", "list", "-q", "", "--limit", "3"]);
+	expect(all).toMatchObject({ code: 0, stderr: "" });
+	const none = await run(["ticket", "list", "-q", "nomatch"]);
+	expect(none).toMatchObject({ code: 0, stderr: "" });
+});
+
+test("--view and -q are a real AND: default status, sort override", async () => {
+	const { json, a, b, e, ids } = await setup();
+	await json(["view", "create", "--name", "widgets", "--query", "widget"]);
+	// The view's implicit open/in_progress status still applies.
+	expect(await ids(["--view", "widgets", "-q", "status:closed"])).toEqual([]);
+	expect(await ids(["--view", "widgets", "-q", "project:gs"])).toEqual([a]);
+	// -q's sort: replaces the view's (Recently closed sorts by -updated).
+	expect(await ids(["--view", "Recently closed", "-q", "sort:title"])).toEqual([
+		b,
+		e,
+	]);
+	expect(await ids(["--view", "Recently closed", "-q", "sort:-title"])).toEqual(
+		[e, b],
+	);
+});
+
+test("view -p refuses a query that already has a project: term", async () => {
+	const { run } = await setup();
+	const res = await run([
+		"view",
+		"create",
+		"--name",
+		"x",
+		"--query",
+		"project:ot is:ready",
+		"-p",
+		"gs",
+	]);
+	expect(res.code).toBe(2);
+	expect(res.stderr).toContain("already has a project: term");
+	const negated = await run([
+		"view",
+		"create",
+		"--name",
+		"y",
+		"--query",
+		"-project:ot",
+		"-p",
+		"gs",
+	]);
+	expect(negated.code).toBe(0);
+});
+
+test("a bad view --query is marked in the user's own text", async () => {
+	const { run } = await setup();
+	const res = await run([
+		"view",
+		"create",
+		"--name",
+		"x",
+		"--query",
+		"is:ready bogus:1",
+		"-p",
+		"gs",
+	]);
+	expect(res.code).toBe(1);
+	expect(res.stderr).toContain("(at 9-14)");
+	expect(res.stderr).toContain("\n  is:ready bogus:1\n           ^^^^^\n");
 });
 
 test("--view by name and by V-n, ANDed with -q", async () => {
@@ -253,4 +321,16 @@ test("remote mode: -q and --view over TCP with the bearer token", async () => {
 		await server.close();
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test("ticket list --help says -q/--view search every project", async () => {
+	const { run } = e2e();
+	const help = (await run(["ticket", "list", "--help"])).stdout.replace(
+		/\s+/g,
+		" ",
+	);
+	expect(help).toContain(
+		"searches every project unless it has a project: term",
+	);
+	expect(help).toContain("a sort: in -q overrides the view's");
 });

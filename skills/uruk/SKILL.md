@@ -39,7 +39,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 
 ### Query language (`-q`) and saved views (`--view`)
 
-`uruk ticket list -q '<query>'` searches every project with the query language instead of the filter flags (mixing `-q`/`--view` with `-p`, `--status`, `--type`, `--all`, `--children`, `--parent`, `--tree` or `--feature` is exit 2). Terms are whitespace-separated and ANDed; `key:a,b` ORs values; `-key:v` negates; bare words and `"phrases"` are full-text (prefix) search.
+`uruk ticket list -q '<query>'` searches with the query language instead of the filter flags — every project unless the query has a `project:` term (mixing `-q`/`--view` with `-p`, `--status`, `--type`, `--all`, `--children`, `--parent`, `--tree` or `--feature` is exit 2). Terms are whitespace-separated and ANDed; `key:a,b` ORs values; `-key:v` negates; bare words and `"phrases"` are full-text (prefix) search.
 
 | Key | Values |
 |---|---|
@@ -56,10 +56,10 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | Command | Purpose |
 |---|---|
 | `uruk ticket list -q 'project:ur is:ready prio:<=1'` | Query; output `{tickets,total}` in JSON |
-| `uruk ticket list --view Ready` / `--view V-2` | A saved view's query; with `-q`, the two are ANDed |
-| `uruk ticket list -q '…' --limit 50 --offset 50` | Paging (default 200, max 500); `(showing N of TOTAL)` on stderr when truncated |
+| `uruk ticket list --view Ready` / `--view V-2` | A saved view's query; with `-q` the two are ANDed (the view keeps its status, default open,in_progress) and a `sort:` in `-q` overrides the view's sort |
+| `uruk ticket list -q '…' --limit 50 --offset 50` | Paging (default 200, max 500); `(showing A-B of TOTAL)` on stderr when the page is not everything, `(showing 0 of TOTAL)` past the end |
 | `uruk view list` / `show <name\|V-n>` | Saved views (the web UI's tabs), in tab order |
-| `uruk view create --name N --query Q [--columns id,title,…] [-p key]` | `-p` prefixes `project:key` to the query |
+| `uruk view create --name N --query Q [--columns id,title,…] [-p key]` | `-p` prefixes `project:key` to the query (refused if the query already has a `project:` term); the query is checked before saving |
 | `uruk view update <ref> [--name] [--query] [--columns]` / `delete <ref>` | Edit or remove |
 | `uruk view rank <ref> --before <ref>` / `--after <ref>` | Reorder tabs |
 

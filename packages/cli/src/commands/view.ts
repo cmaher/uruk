@@ -5,6 +5,7 @@ import type { Ctx } from "../context.js";
 import { UsageError } from "../errors.js";
 import { nonEmpty, rankCommand, requireChange } from "../options.js";
 import { emit, fields, table } from "../output.js";
+import { hasProjectTerm, parseOrThrow } from "../query-text.js";
 
 type View = z.infer<typeof viewSchema>;
 
@@ -113,11 +114,21 @@ export function registerView(program: Command, ctx: Ctx): void {
 	rankCommand(view, ctx, "view", routes.rankView);
 }
 
-/** `project:<keys> <query>`; the query language ANDs the terms. */
+/**
+ * The query checked locally (errors point into the user's own text), then
+ * `project:<keys> <query>` with `-p`; the query language ANDs the terms.
+ * `-p` next to a query that already selects projects is refused.
+ */
 function withProject(query: string, project: string | undefined): string {
+	const parsed = parseOrThrow(query);
 	if (project === undefined) return query;
 	if (/\s/.test(project)) {
 		throw new UsageError("--project takes comma-separated keys, no spaces");
+	}
+	if (hasProjectTerm(parsed)) {
+		throw new UsageError(
+			"--project cannot be combined with a query that already has a project: term; put the projects in the query",
+		);
 	}
 	return query.trim() === ""
 		? `project:${project}`
