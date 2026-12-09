@@ -7,7 +7,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { type IncomingHttpHeaders, request } from "node:http";
+import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SECURITY_HEADERS } from "./auth.js";
 import { loadConfig, type ServerConfig } from "./config.js";
 import { type RunningServer, startServer } from "./start.js";
+import { socketGet } from "./testing.js";
 
 let home: string;
 let config: ServerConfig;
@@ -39,23 +40,7 @@ afterEach(async () => {
 	rmSync(join(home, ".."), { recursive: true, force: true });
 });
 
-function overSocket(
-	path: string,
-): Promise<{ status: number; body: string; headers: IncomingHttpHeaders }> {
-	return new Promise((resolve, reject) => {
-		request({ socketPath: server.socketPath, path }, (res) => {
-			let body = "";
-			res.on("data", (chunk) => {
-				body += chunk;
-			});
-			res.on("end", () =>
-				resolve({ status: res.statusCode ?? 0, body, headers: res.headers }),
-			);
-		})
-			.on("error", reject)
-			.end();
-	});
-}
+const overSocket = (path: string) => socketGet(server.socketPath, path);
 
 function call(path: string, init: RequestInit = {}): Promise<Response> {
 	return fetch(url + path, { redirect: "manual", ...init });

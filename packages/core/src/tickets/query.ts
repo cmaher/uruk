@@ -7,6 +7,7 @@ import {
 	parseQuery,
 	type QueryError,
 	type QueryFilter,
+	queryErrorMessage,
 	type SortField,
 	STATUS_ALL,
 	type TextTerm,
@@ -81,10 +82,7 @@ export interface QueryRefs {
 /** `invalid_argument` for query text that does not parse; `errors` holds each span. */
 export class InvalidQueryError extends UrukError {
 	constructor(readonly errors: QueryError[]) {
-		super(
-			"invalid_argument",
-			`invalid query: ${errors.map((e) => `${e.message} (at ${e.start}-${e.end})`).join("; ")}`,
-		);
+		super("invalid_argument", queryErrorMessage(errors));
 	}
 }
 

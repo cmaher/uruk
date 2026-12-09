@@ -62,7 +62,7 @@ export async function startServer(
 		await clearStaleSocket(socketPath);
 		db = withUmask(() => openPrivateDatabase(dbPath));
 		const managers = createManagers(db);
-		// First start (or every view deleted): the default views.
+		// The default views, once per DB (see ViewManager.seedDefaults).
 		managers.views.seedDefaults();
 		const app = createApp(managers, {
 			tokenPath: config.tokenPath,

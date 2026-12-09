@@ -1,15 +1,7 @@
-import {
-	mkdirSync,
-	mkdtempSync,
-	realpathSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
 import { crossSectionLinks, normalizeTitle, sectionOf } from "./brain-links.js";
-import { errorCode, testManagers } from "./testing.js";
+import { errorCode, tempBrain, testManagers, writeFile } from "./testing.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -17,17 +9,9 @@ afterEach(() => {
 		rmSync(dir, { recursive: true, force: true });
 });
 
-function write(dir: string, rel: string, text: string) {
-	const path = join(dir, rel);
-	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, text);
-}
-
 /** A brain with sections shared, projects/aa and projects/bb, and projects aa, bb in it. */
 function setup() {
 	const m = testManagers();
-	const path = realpathSync(mkdtempSync(join(tmpdir(), "uruk-links-")));
-	dirs.push(path);
 	const files: Record<string, string> = {
 		"CLAUDE.md": "- [aa](projects/aa/CLAUDE.md)\n",
 		"projects/aa/reference/auth.md":
@@ -42,7 +26,7 @@ function setup() {
 		"projects/bb/CLAUDE.md": "# Reference\n",
 		"shared/reference/style.md": "# Style\n",
 	};
-	for (const [rel, text] of Object.entries(files)) write(path, rel, text);
+	const path = tempBrain(dirs, files);
 	m.brains.add({ name: "main", path });
 	for (const key of ["aa", "bb", "cc"]) m.projects.add({ key });
 	m.projects.update("aa", { brain: "main" });
@@ -158,7 +142,7 @@ describe("BrainLinkManager", () => {
 		const m = setup();
 		m.brainIndex.reindex("main");
 		m.db.prepare("UPDATE brain_link SET created_at = 'old'").run();
-		write(m.path, "projects/bb/reference/tokens.md", "# Tokens\n");
+		writeFile(m.path, "projects/bb/reference/tokens.md", "# Tokens\n");
 		m.brainIndex.reindex("main");
 		m.brainIndex.reindex("main");
 		const rows = m.db

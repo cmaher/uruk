@@ -33,16 +33,12 @@ export class SettingsManager {
 	}
 
 	update(changes: UpdateUiSettings): UiSettings {
-		const upsert = this.db.prepare(
-			`INSERT INTO ui_setting (key, value) VALUES (?, ?)
-			 ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-		);
 		const remove = this.db.prepare("DELETE FROM ui_setting WHERE key = ?");
 		this.db.transaction(() => {
 			for (const key of UI_SETTING_KEYS) {
 				const value = changes[key];
 				if (value === null) remove.run(key);
-				else if (value !== undefined) upsert.run(key, value);
+				else if (value !== undefined) this.upsert(key, value);
 			}
 		})();
 		return this.get();
@@ -57,6 +53,10 @@ export class SettingsManager {
 	}
 
 	setInternal(key: InternalSettingKey, value: string): void {
+		this.upsert(key, value);
+	}
+
+	private upsert(key: string, value: string): void {
 		this.db
 			.prepare(
 				`INSERT INTO ui_setting (key, value) VALUES (?, ?)

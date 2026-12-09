@@ -1,3 +1,4 @@
+import { type IncomingHttpHeaders, request } from "node:http";
 import { buildPath, errorEnvelopeSchema, type Route } from "@uruk/contract";
 import { type Managers, testManagers } from "@uruk/core";
 import type { Hono } from "hono";
@@ -89,4 +90,30 @@ export function testApp(): TestApp {
 			return { status: res.status, ...error };
 		},
 	};
+}
+
+export interface SocketResponse {
+	status: number;
+	headers: IncomingHttpHeaders;
+	body: string;
+}
+
+/** A GET over the Unix socket on a fresh connection (no keep-alive reuse across restarts). */
+export function socketGet(
+	socketPath: string,
+	path: string,
+): Promise<SocketResponse> {
+	return new Promise((resolve, reject) => {
+		request({ socketPath, path, agent: false }, (res) => {
+			let body = "";
+			res.on("data", (chunk) => {
+				body += chunk;
+			});
+			res.on("end", () =>
+				resolve({ status: res.statusCode ?? 0, headers: res.headers, body }),
+			);
+		})
+			.on("error", reject)
+			.end();
+	});
 }

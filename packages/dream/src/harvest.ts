@@ -114,14 +114,45 @@ export function pendingTranscripts(
 	asOf: Instant,
 	home: string | null,
 ): { paths: string[]; errors: ReadError[] } {
-	const h = cfg.raw.harvest;
-	const since = h.since === null ? null : parseDate(h.since);
-	const dirs = expandGlobs(brain, h.transcripts, "transcripts", []);
 	const errors: ReadError[] = [];
-	const paths = candidates(dirs, st, asOf, since, home, errors).map(
-		(c) => c.path,
-	);
+	const paths = transcriptCandidates(
+		brain,
+		cfg,
+		st,
+		asOf,
+		home,
+		[],
+		errors,
+	).map((c) => c.path);
 	return { paths, errors };
+}
+
+/** `[harvest] since` as `YYYY-MM-DD` (validated with the config), or null. */
+function harvestSince(cfg: Config): string | null {
+	const { since } = cfg.raw.harvest;
+	return since === null ? null : parseDate(since);
+}
+
+/**
+ * The transcripts a harvest at `asOf` reads, oldest first: the `[harvest] transcripts`
+ * globs (each recorded in `globs`) expanded and filtered by `candidates`.
+ */
+function transcriptCandidates(
+	brain: string,
+	cfg: Config,
+	st: State,
+	asOf: Instant,
+	home: string | null,
+	globs: GlobMatch[],
+	errors: ReadError[],
+): Candidate[] {
+	const dirs = expandGlobs(
+		brain,
+		cfg.raw.harvest.transcripts,
+		"transcripts",
+		globs,
+	);
+	return candidates(dirs, st, asOf, harvestSince(cfg), home, errors);
 }
 
 /** A harvest and the session cursors `recordHarvest` stores. */
@@ -152,15 +183,18 @@ export function harvest(
 	home: string | null,
 ): Harvested {
 	const h = cfg.raw.harvest;
-	// Validated with the config; compared as `YYYY-MM-DD` (`2026-1-5` is `2026-01-05`).
-	const since = h.since === null ? null : parseDate(h.since);
+	// Compared as `YYYY-MM-DD` (`2026-1-5` is `2026-01-05`).
+	const since = harvestSince(cfg);
 	const errors: ReadError[] = [];
 	const globs: GlobMatch[] = [];
-	const transcriptDirs = expandGlobs(
+	const transcripts = transcriptCandidates(
 		brain,
-		h.transcripts,
-		"transcripts",
+		cfg,
+		st,
+		asOf,
+		home,
 		globs,
+		errors,
 	);
 	const memoryDirs = expandGlobs(brain, h.memory, "memory", globs);
 
@@ -168,7 +202,7 @@ export function harvest(
 	const cursors: [string, number][] = [];
 	let remaining = 0;
 	let skipped = 0;
-	for (const c of candidates(transcriptDirs, st, asOf, since, home, errors)) {
+	for (const c of transcripts) {
 		if (sessions.length === h.max_sessions) {
 			remaining += 1;
 			continue;

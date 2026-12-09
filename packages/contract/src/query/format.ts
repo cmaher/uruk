@@ -2,6 +2,7 @@ import type {
 	DateValue,
 	MetaValue,
 	PrioValue,
+	QueryError,
 	QueryFilter,
 	TicketQuery,
 } from "./types.js";
@@ -10,7 +11,8 @@ const NEEDS_QUOTES = /[\s,]/;
 /** Words that would not lex back as one free-text word. */
 const NOT_A_WORD = /^$|\s|^-?[A-Za-z_]+:/;
 
-function quote(value: string): string {
+/** A query value, double-quoted when it holds whitespace or a comma. */
+export function quote(value: string): string {
 	return NEEDS_QUOTES.test(value) ? `"${value}"` : value;
 }
 
@@ -61,4 +63,9 @@ export function formatQuery(q: TicketQuery): string {
 	}
 	if (q.sort) parts.push(`sort:${q.sort.desc ? "-" : ""}${q.sort.field}`);
 	return parts.join(" ");
+}
+
+/** The one-line message for parse errors: `invalid query: <message> (at S-E); …`. */
+export function queryErrorMessage(errors: readonly QueryError[]): string {
+	return `invalid query: ${errors.map((e) => `${e.message} (at ${e.start}-${e.end})`).join("; ")}`;
 }

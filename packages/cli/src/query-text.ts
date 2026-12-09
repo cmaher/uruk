@@ -3,6 +3,7 @@ import {
 	formatQuery,
 	parseQuery,
 	type QueryError,
+	queryErrorMessage,
 	type TicketQuery,
 } from "@uruk/contract";
 import { ServerError } from "./errors.js";
@@ -17,11 +18,7 @@ export function parseOrThrow(text: string): TicketQuery {
 	if (result.ok) return result.query;
 	throw new ServerError(
 		"invalid_argument",
-		withMarkers(
-			`invalid query: ${result.errors.map((e) => `${e.message} (at ${e.start}-${e.end})`).join("; ")}`,
-			text,
-			result.errors,
-		),
+		withMarkers(queryErrorMessage(result.errors), text, result.errors),
 	);
 }
 

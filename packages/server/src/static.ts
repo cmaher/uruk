@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Hono } from "hono";
-import { type AppEnv, isApiPath, page } from "./auth.js";
+import { type AppEnv, isApiPath } from "./auth.js";
 
 /** `packages/web/dist`, from both `src/` (tests) and `dist/` (built). */
 export const DEFAULT_WEB_DIST = fileURLToPath(
@@ -29,9 +29,7 @@ export function staticRoutes(app: Hono<AppEnv>, dist: string): void {
 		if (isApiPath(c.req.path)) return next();
 		if (!existsSync(join(dist, "index.html"))) {
 			return c.html(
-				page(
-					"<h1>uruk web UI is not built</h1><p>Run <code>make install</code> in the uruk repo.</p>",
-				),
+				'<!doctype html><html><head><meta charset="utf-8"><title>uruk</title></head><body><h1>uruk web UI is not built</h1><p>Run <code>make install</code> in the uruk repo.</p></body></html>',
 				503,
 			);
 		}

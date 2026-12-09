@@ -95,21 +95,43 @@ function existingBrain(brain: string): string {
 	return dir;
 }
 
+/** An opened brain: its directory, validated config and (loaded on first use) its layout. */
+interface OpenBrain {
+	dir: string;
+	cfg: Config;
+	readonly layout: Layout;
+}
+
+/** `existingBrain` plus `Config.load`; the layout is read only if a command asks for it. */
+function open(brain: string): OpenBrain {
+	const dir = existingBrain(brain);
+	const cfg = Config.load(dir);
+	let layout: Layout | undefined;
+	return {
+		dir,
+		cfg,
+		get layout() {
+			layout ??= Layout.load(dir);
+			return layout;
+		},
+	};
+}
+
 /** `config`: the validated DREAM.md config block, defaults filled. */
 export function dreamConfig(brain: string): RawConfig {
-	return Config.load(existingBrain(brain)).raw;
+	return open(brain).cfg.raw;
 }
 
 /** `lint`: broken links, index gaps, orphans, long entries, empty and unlisted folders. */
 export function dreamLint(brain: string): LintReport {
-	const dir = existingBrain(brain);
-	return lint(dir, Config.load(dir), Layout.load(dir));
+	const b = open(brain);
+	return lint(b.dir, b.cfg, b.layout);
 }
 
 /** `refs`: scratch streams with their status, refs and last change. */
 export function dreamRefs(brain: string, opts: ClockOptions = {}): RefsReport {
-	const dir = existingBrain(brain);
-	return scan(dir, Config.load(dir), Layout.load(dir), opts.now ?? new Date());
+	const b = open(brain);
+	return scan(b.dir, b.cfg, b.layout, opts.now ?? new Date());
 }
 
 /**
@@ -120,12 +142,11 @@ export async function dreamCheck(
 	brain: string,
 	opts: CheckOptions & ClockOptions = {},
 ): Promise<CheckReport> {
-	const dir = existingBrain(brain);
-	const cfg = Config.load(dir);
+	const { dir, cfg, layout } = open(brain);
 	const st = loadState(dir);
 	const now = opts.now ?? new Date();
 	const today = localDate(now);
-	const scanned = scan(dir, cfg, Layout.load(dir), now);
+	const scanned = scan(dir, cfg, layout, now);
 	const results = await checkAll(cfg, scanned.active_refs, st, today, opts);
 	record(st, results, today);
 	saveState(dir, st);
@@ -139,7 +160,7 @@ export async function dreamTry(
 	text: string,
 	opts: CheckOptions = {},
 ): Promise<TryResult> {
-	const cfg = Config.load(existingBrain(brain));
+	const { cfg } = open(brain);
 	const ref = parseRef(cfg, kind, text);
 	const [state, done] = await runOne(cfg, ref, opts);
 	return { ref, argv: argv(cfg, ref, opts), state, done };
@@ -150,9 +171,8 @@ export function dreamCandidates(
 	brain: string,
 	opts: ClockOptions = {},
 ): CandidatesReport {
-	const dir = existingBrain(brain);
-	const cfg = Config.load(dir);
-	const scanned = scan(dir, cfg, Layout.load(dir), opts.now ?? new Date());
+	const { dir, cfg, layout } = open(brain);
+	const scanned = scan(dir, cfg, layout, opts.now ?? new Date());
 	return classify(scanned, loadState(dir), cfg.raw.thresholds.quiet_days);
 }
 
@@ -175,8 +195,7 @@ export function dreamHarvest(
 	brain: string,
 	opts: HarvestOptions = {},
 ): HarvestReport {
-	const dir = existingBrain(brain);
-	const cfg = Config.load(dir);
+	const { dir, cfg } = open(brain);
 	const home = opts.home === undefined ? homedir() : opts.home;
 	const st = loadState(dir, home);
 	const asOf = defaultAsOf(cfg, opts.now ?? new Date());
@@ -191,15 +210,8 @@ export function dreamReview(
 	brain: string,
 	opts: ClockOptions = {},
 ): ReviewReport {
-	const dir = existingBrain(brain);
-	const cfg = Config.load(dir);
-	return schedule(
-		dir,
-		cfg,
-		Layout.load(dir),
-		loadState(dir),
-		opts.now ?? new Date(),
-	);
+	const { dir, cfg, layout } = open(brain);
+	return schedule(dir, cfg, layout, loadState(dir), opts.now ?? new Date());
 }
 
 export interface ReviewedOptions extends ClockOptions {
@@ -216,8 +228,8 @@ export function dreamReviewed(
 	outcome: Outcome,
 	opts: ReviewedOptions = {},
 ): Record<string, unknown> {
-	const dir = existingBrain(brain);
-	const cfg = Config.load(dir);
+	const b = open(brain);
+	const { dir, cfg } = b;
 	const st = loadState(dir);
 	const at = resolveAt(dir, cfg, (opts.at ?? []).map(parseAt));
 	const docs = files.map((f) => f.replace(/^(\.\/)+/, ""));
@@ -225,7 +237,7 @@ export function dreamReviewed(
 	const recs = recordAll(
 		dir,
 		cfg,
-		Layout.load(dir),
+		b.layout,
 		st,
 		docs,
 		finding,
@@ -239,24 +251,19 @@ export function dreamReviewed(
 
 /** `links`, DREAM.md's part: refs cited in two or more sections. */
 export function dreamRefLinks(brain: string): RefLink[] {
-	const dir = existingBrain(brain);
-	return refLinks(dir, Config.load(dir), Layout.load(dir));
+	const b = open(brain);
+	return refLinks(b.dir, b.cfg, b.layout);
 }
 
 /** Streams of the brain that are active and cite uruk ticket `id` (for the close nudge). */
 export function dreamStreamsCiting(
 	brain: string,
 	id: string,
-	opts: { ticketKind?: string; now?: Date } = {},
+	opts: ClockOptions = {},
 ): string[] {
-	const dir = existingBrain(brain);
-	const report = scan(
-		dir,
-		Config.load(dir),
-		Layout.load(dir),
-		opts.now ?? new Date(),
-	);
-	return [...ticketStreams(report, opts.ticketKind)]
+	const b = open(brain);
+	const report = scan(b.dir, b.cfg, b.layout, opts.now ?? new Date());
+	return [...ticketStreams(report)]
 		.filter(([, ids]) => ids.has(id))
 		.map(([name]) => name);
 }
@@ -266,9 +273,9 @@ export async function dreamDue(
 	brain: string,
 	opts: Omit<DueInputs, "now" | "home"> & { now?: Date; home?: string },
 ): Promise<DueReport> {
-	const dir = existingBrain(brain);
+	const { dir, cfg, layout } = open(brain);
 	const home = opts.home ?? homedir();
-	return due(dir, Config.load(dir), Layout.load(dir), loadState(dir, home), {
+	return due(dir, cfg, layout, loadState(dir, home), {
 		...opts,
 		now: opts.now ?? new Date(),
 		home,

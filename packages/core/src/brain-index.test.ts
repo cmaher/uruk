@@ -1,19 +1,9 @@
-import {
-	chmodSync,
-	mkdirSync,
-	mkdtempSync,
-	realpathSync,
-	rmSync,
-	symlinkSync,
-	utimesSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { chmodSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { ftsQuery } from "./brain-index.js";
 import { docTitle, MAX_DOC_BYTES } from "./brain-index-scan.js";
-import { errorCode, testManagers } from "./testing.js";
+import { errorCode, tempBrain, testManagers, writeFile } from "./testing.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -22,20 +12,7 @@ afterEach(() => {
 	}
 });
 
-function brainDir(files: Record<string, string>): string {
-	const dir = realpathSync(mkdtempSync(join(tmpdir(), "uruk-brain-")));
-	dirs.push(dir);
-	for (const [rel, text] of Object.entries(files)) write(dir, rel, text);
-	return dir;
-}
-
-function write(dir: string, rel: string, text: string, mtimeSec?: number) {
-	const path = join(dir, rel);
-	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, text);
-	if (mtimeSec !== undefined) utimesSync(path, mtimeSec, mtimeSec);
-}
-
+const brainDir = (files: Record<string, string>) => tempBrain(dirs, files);
 function setup(files: Record<string, string>) {
 	const m = testManagers();
 	const path = brainDir(files);
@@ -71,14 +48,14 @@ describe("BrainIndexManager.reindex", () => {
 
 	test("rescans only changed files and drops vanished ones", () => {
 		const { brainIndex, path } = setup({});
-		write(path, "a.md", "apple", 1000);
-		write(path, "b.md", "banana", 1000);
+		writeFile(path, "a.md", "apple", 1000);
+		writeFile(path, "b.md", "banana", 1000);
 		brainIndex.reindex("main");
 		expect(brainIndex.reindex("main")).toMatchObject({
 			indexed: 0,
 			removed: 0,
 		});
-		write(path, "a.md", "cherry", 2000);
+		writeFile(path, "a.md", "cherry", 2000);
 		rmSync(join(path, "b.md"));
 		expect(brainIndex.reindex("main")).toMatchObject({
 			indexed: 1,
@@ -122,9 +99,9 @@ describe("BrainIndexManager.reindex", () => {
 
 	test("a changed size is re-read even when the mtime is unchanged", () => {
 		const { brainIndex, path } = setup({});
-		write(path, "a.md", "plum", 1000);
+		writeFile(path, "a.md", "plum", 1000);
 		brainIndex.reindex("main");
-		write(path, "a.md", "pear pear", 1000);
+		writeFile(path, "a.md", "pear pear", 1000);
 		expect(brainIndex.reindex("main")).toMatchObject({ indexed: 1 });
 		expect(paths(brainIndex.search({ query: "pear" }))).toEqual(["a.md"]);
 	});
@@ -174,7 +151,7 @@ describe("BrainIndexManager.search", () => {
 	test("lazily reindexes stale brains but not fresh ones", () => {
 		const { brainIndex, db, path } = setup({ "a.md": "first" });
 		expect(paths(brainIndex.search({ query: "first" }))).toEqual(["a.md"]);
-		write(path, "b.md", "second");
+		writeFile(path, "b.md", "second");
 		expect(brainIndex.search({ query: "second" })).toEqual([]);
 		db.prepare("UPDATE brain SET indexed_at = ?").run(
 			new Date(Date.now() - 61_000).toISOString(),

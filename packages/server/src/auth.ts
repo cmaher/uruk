@@ -93,7 +93,3 @@ function checkBearer(authorization: string | undefined, token: string): void {
 export function isApiPath(path: string): boolean {
 	return path === "/api" || path.startsWith("/api/");
 }
-
-export function page(body: string): string {
-	return `<!doctype html><html><head><meta charset="utf-8"><title>uruk</title></head><body>${body}</body></html>`;
-}

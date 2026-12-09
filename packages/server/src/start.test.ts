@@ -10,13 +10,14 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { createServer as createHttpServer, request } from "node:http";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { loadConfig, type ServerConfig } from "./config.js";
 import { listen, type RunningServer, startServer } from "./start.js";
+import { socketGet } from "./testing.js";
 
 let home: string;
 let config: ServerConfig;
@@ -38,18 +39,8 @@ async function start(): Promise<RunningServer> {
 	return server;
 }
 
-function get(socketPath: string, path: string): Promise<unknown> {
-	return new Promise((resolve, reject) => {
-		request({ socketPath, path, agent: false }, (res) => {
-			let text = "";
-			res.on("data", (chunk) => {
-				text += chunk;
-			});
-			res.on("end", () => resolve(JSON.parse(text)));
-		})
-			.on("error", reject)
-			.end();
-	});
+async function get(socketPath: string, path: string): Promise<unknown> {
+	return JSON.parse((await socketGet(socketPath, path)).body);
 }
 
 test("serves /health over a 0600 socket in a 0700 home", async () => {

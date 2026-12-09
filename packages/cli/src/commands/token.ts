@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { renameSync, rmSync, writeFileSync } from "node:fs";
-import { readToken } from "@uruk/server/token";
+import { newToken, readToken } from "@uruk/server/token";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
 import { UsageError } from "../errors.js";
@@ -59,7 +59,7 @@ export function currentToken(path: string): string {
 function rotateToken(path: string): void {
 	const temp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
 	try {
-		writeFileSync(temp, `${randomBytes(32).toString("base64url")}\n`, {
+		writeFileSync(temp, newToken(), {
 			mode: 0o600,
 			flag: "wx",
 		});

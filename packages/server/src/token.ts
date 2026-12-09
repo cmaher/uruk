@@ -14,11 +14,16 @@ export function ensureToken(path: string): void {
 		readToken(path);
 		return;
 	}
-	writeFileSync(path, `${randomBytes(32).toString("base64url")}\n`, {
+	writeFileSync(path, newToken(), {
 		mode: 0o600,
 		flag: "wx",
 	});
 	chmodSync(path, 0o600);
+}
+
+/** A fresh token file body: 32 random bytes, base64url, and a newline. */
+export function newToken(): string {
+	return `${randomBytes(32).toString("base64url")}\n`;
 }
 
 /**

@@ -2,7 +2,7 @@
  * `due`: whether a brain needs dreaming, and why. Reads only: tickets go through the injected
  * lookup, transcripts are found the way `harvest` finds them, and nothing is written.
  */
-import { DEFAULT_TICKET_KIND, type TicketLookup } from "./check.js";
+import { TICKET_KIND, type TicketLookup } from "./check.js";
 import type { Config } from "./config.js";
 import { DreamError } from "./errors.js";
 import { parseDate } from "./files.js";
@@ -42,8 +42,6 @@ export interface DueReport {
 
 export interface DueInputs {
 	ticketLookup: TicketLookup;
-	/** The DREAM.md ref kind whose refs are uruk tickets (default `ticket`). */
-	ticketKind?: string;
 	/** Cross-section links indexed since the last recorded dream run. */
 	newLinks: number;
 	now: Date;
@@ -59,7 +57,7 @@ export async function due(
 ): Promise<DueReport> {
 	const reasons: Reason[] = [];
 	const report = scan(brain, cfg, layout, inputs.now);
-	for (const [name, ids] of ticketStreams(report, inputs.ticketKind)) {
+	for (const [name, ids] of ticketStreams(report)) {
 		const closed: string[] = [];
 		for (const id of ids) {
 			if ((await inputs.ticketLookup(id)) === "closed") closed.push(id);
@@ -116,18 +114,15 @@ export async function due(
 
 /**
  * Each active stream's uruk ticket ids: its recorded and discovered refs of the ticket kind
- * (default `ticket`, as `check` uses) that parsed. Streams citing no ticket are left out.
+ * (`ticket`, as `check` uses) that parsed. Streams citing no ticket are left out.
  */
-export function ticketStreams(
-	report: RefsReport,
-	ticketKind = DEFAULT_TICKET_KIND,
-): Map<string, Set<string>> {
+export function ticketStreams(report: RefsReport): Map<string, Set<string>> {
 	const out = new Map<string, Set<string>>();
 	for (const [name, s] of Object.entries(report.streams)) {
 		if (!isActive(s)) continue;
 		const ids = new Set(
 			[...s.recorded_refs, ...s.discovered_refs]
-				.filter((r) => r.kind === ticketKind && r.problem === undefined)
+				.filter((r) => r.kind === TICKET_KIND && r.problem === undefined)
 				.map((r) => r.id),
 		);
 		if (ids.size > 0) out.set(name, ids);

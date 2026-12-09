@@ -24,11 +24,9 @@ export interface CheckOptions {
 	ticketLookup?: TicketLookup;
 	/** Check command timeout (default `TIMEOUT_MS`). */
 	timeoutMs?: number;
-	/** The ref kind `ticketLookup` resolves (default `ticket`). */
-	ticketKind?: string;
 }
 
-export const DEFAULT_TICKET_KIND = "ticket";
+export const TICKET_KIND = "ticket";
 
 export interface Checked {
 	state: string;
@@ -135,10 +133,7 @@ function viaLookup(
 	r: Ref,
 	opts: CheckOptions,
 ): opts is CheckOptions & { ticketLookup: TicketLookup } {
-	return (
-		opts.ticketLookup !== undefined &&
-		r.kind === (opts.ticketKind ?? DEFAULT_TICKET_KIND)
-	);
+	return opts.ticketLookup !== undefined && r.kind === TICKET_KIND;
 }
 
 /**

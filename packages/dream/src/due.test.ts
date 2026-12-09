@@ -117,8 +117,8 @@ describe("streams citing a ticket", () => {
 		expect(dreamStreamsCiting(b, "EXAMPLE-1")).toEqual(["working/a.md"]);
 		// A recorded value no ticket pattern matches is not a ticket ref.
 		expect(dreamStreamsCiting(b, "NOPE-1")).toEqual([]);
-		expect(dreamStreamsCiting(b, "EXAMPLE-1", { ticketKind: "pr" })).toEqual(
-			[],
-		);
+		// Refs of other kinds (a pr) are not tickets.
+		write(b, "working/c.md", "example-org/web#7\n");
+		expect(dreamStreamsCiting(b, "web#7")).toEqual([]);
 	});
 });

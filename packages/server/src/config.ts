@@ -57,15 +57,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
  * tailnet exposure goes through `tailscale serve`, never a wider bind.
  */
 export function assertLoopback(host: string): void {
-	const loopback =
-		host === "localhost" ||
-		host === "::1" ||
-		(isIPv4(host) && host.startsWith("127."));
-	if (!loopback) {
+	if (!isLoopbackHost(host)) {
 		throw new Error(
 			`http_host ${host} is not a loopback address; uruk-server only binds 127.0.0.1, ::1 or localhost`,
 		);
 	}
+}
+
+/** `localhost`, `::1` or an IPv4 address in 127.0.0.0/8. */
+export function isLoopbackHost(host: string): boolean {
+	return (
+		host === "localhost" ||
+		host === "::1" ||
+		(isIPv4(host) && host.startsWith("127."))
+	);
 }
 
 /** `~/…` is under the user's home directory; other relative paths are under `home`. */

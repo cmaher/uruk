@@ -1,15 +1,17 @@
 # uruk
 
-Ticket engine: a TypeScript redesign of ur that keeps tickets and drops agent orchestration. One `uruk-server` per OS user owns a SQLite DB (`~/.uruk/uruk.db`) and serves HTTP/JSON over a Unix socket; the `uruk` CLI is a thin client.
+Ticket engine: a TypeScript redesign of ur that keeps tickets and drops agent orchestration. One `uruk-server` per OS user owns a SQLite DB (`~/.uruk/uruk.db`) and serves HTTP/JSON over a Unix socket and, when `http_port` is set, loopback TCP with bearer-token auth, where it also serves the web UI; the `uruk` CLI is a thin client.
 
 ## Structure
 
 pnpm workspace (`packages/*`):
 
 - `packages/contract/` - zod request/response schemas, error codes, `{data}` / `{error}` envelopes, shared routes. Depends only on zod.
-- `packages/core/` - DB open + migrations, domain managers, all business rules. No HTTP.
-- `packages/server/` - Hono app over the socket: validate with contract, call core, map errors.
-- `packages/cli/` - `uruk` binary: HTTP client over the socket, plus `uruk server`.
+- `packages/core/` - DB open + migrations, domain managers, all business rules. No HTTP. Depends on contract (shared enums and the query language).
+- `packages/server/` - Hono app over the socket and loopback TCP: validate with contract, call core, map errors; token auth on TCP, live change events, the built web UI.
+- `packages/dream/` - the mechanical half of the brain:dream skill (a library; `uruk dream` wires it in).
+- `packages/web/` - the browser UI: React + Vite SPA over the `/api` routes.
+- `packages/cli/` - `uruk` binary: HTTP client over the socket (or a remote server), plus `uruk server`.
 
 Each package has its own `CLAUDE.md`.
 
