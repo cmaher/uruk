@@ -1,3 +1,4 @@
+use crate::model::QUERY_PAGE_LIMIT;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use urukui::api::{Rank, Ticket};
 
@@ -32,7 +33,7 @@ pub fn handle_ticket_detail_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Ve
                 && detail.children_table.page_right()
                 && let Some(offset) = detail.children_table.next_fetch_offset()
             {
-                let cmd = children_query_cmd(detail, offset);
+                let cmd = children_query_cmd(detail, offset, QUERY_PAGE_LIMIT);
                 return (model, vec![cmd]);
             }
             (model, vec![])
@@ -78,7 +79,7 @@ pub fn build_detail_fetch_cmd(model: &Model) -> Cmd {
         Cmd::Fetch(FetchCmd::TicketDetail {
             ticket_id: detail.ticket_id.clone(),
         }),
-        children_query_cmd(detail, 0),
+        children_query_cmd(detail, 0, detail.children_table.refresh_limit()),
     ])
 }
 
@@ -92,13 +93,14 @@ pub fn children_query(ticket_id: &str, show_closed: bool) -> String {
     }
 }
 
-fn children_query_cmd(detail: &TicketDetailModel, offset: u32) -> Cmd {
+fn children_query_cmd(detail: &TicketDetailModel, offset: u32, limit: u32) -> Cmd {
     Cmd::Fetch(FetchCmd::QueryTickets {
         target: QueryTarget::Children {
             ticket_id: detail.ticket_id.clone(),
         },
         q: children_query(&detail.ticket_id, detail.show_closed),
         offset,
+        limit,
     })
 }
 
@@ -228,9 +230,12 @@ fn handle_detail_goto(model: Model) -> (Model, Vec<Cmd>) {
 fn handle_toggle_closed(mut model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ref mut detail) = model.ticket_detail {
         detail.show_closed = !detail.show_closed;
+        // The rows belong to the old filter: drop them so no selection
+        // carries over.
+        detail.children_table.tickets.clear();
         detail.children_table.current_page = 0;
         detail.children_table.selected_row = 0;
-        let cmd = children_query_cmd(detail, 0);
+        let cmd = children_query_cmd(detail, 0, QUERY_PAGE_LIMIT);
         return (model, vec![cmd]);
     }
     (model, vec![])

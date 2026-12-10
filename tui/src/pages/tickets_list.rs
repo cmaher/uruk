@@ -1,3 +1,4 @@
+use crate::model::QUERY_PAGE_LIMIT;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -92,7 +93,11 @@ pub fn handle_ticket_table_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec
         NavMsg::TicketTablePageRight => {
             let table = &mut model.ticket_list.table;
             let cmds = match table.page_right().then(|| table.next_fetch_offset()) {
-                Some(Some(offset)) => vec![list_query_cmd(&model.ticket_list.query, offset)],
+                Some(Some(offset)) => vec![list_query_cmd(
+                    &model.ticket_list.query,
+                    offset,
+                    QUERY_PAGE_LIMIT,
+                )],
                 _ => vec![],
             };
             (model, cmds)
@@ -169,21 +174,24 @@ fn request_query(model: &mut Model, query: String, view: Option<View>) -> Cmd {
     if !list.data.is_loaded() {
         list.data = LoadState::Loading;
     }
-    let cmd = list_query_cmd(&query, 0);
+    let cmd = list_query_cmd(&query, 0, QUERY_PAGE_LIMIT);
     list.requested = Some(RequestedQuery { query, view });
     cmd
 }
 
-/// Reload the list from its first server page (after a create or edit).
+/// Reload every loaded row of the list in one call (after an edit or a
+/// live change), so the page shown stays filled.
 pub fn refetch_first_page(model: &Model) -> Cmd {
-    list_query_cmd(&model.ticket_list.query, 0)
+    let list = &model.ticket_list;
+    list_query_cmd(&list.query, 0, list.table.refresh_limit())
 }
 
-fn list_query_cmd(q: &str, offset: u32) -> Cmd {
+fn list_query_cmd(q: &str, offset: u32, limit: u32) -> Cmd {
     Cmd::Fetch(FetchCmd::QueryTickets {
         target: QueryTarget::List,
         q: q.to_string(),
         offset,
+        limit,
     })
 }
 
@@ -239,6 +247,9 @@ pub fn apply_query_page(
             if let Some(view) = requested.view {
                 list.active_view = Some(view);
             }
+            // The rows belong to the old query: drop them so no selection
+            // carries over.
+            list.table.tickets.clear();
             list.table.current_page = 0;
             list.table.selected_row = 0;
         }
@@ -745,6 +756,7 @@ mod tests {
                 target: QueryTarget::List,
                 q,
                 offset,
+                ..
             }) => Some((q.as_str(), *offset)),
             _ => None,
         }

@@ -194,6 +194,10 @@ pub const TICKET_TABLE_DEFAULT_PAGE_SIZE: usize = 20;
 /// How many tickets one `GET /api/tickets/query` call loads.
 pub const QUERY_PAGE_LIMIT: u32 = 100;
 
+/// The most tickets one query call may ask for (the server's
+/// `MAX_TICKET_PAGE`).
+pub const MAX_QUERY_LIMIT: u32 = 500;
+
 /// Shared sub-model for ticket table state (reused on ticket list page and
 /// ticket detail page for the children table).
 ///
@@ -292,10 +296,19 @@ impl TicketTableModel {
         (wanted > loaded && (loaded as u32) < self.total_count).then_some(loaded as u32)
     }
 
-    /// Store one server page: offset 0 replaces the rows, a later offset
+    /// How many rows a refresh asks for: every row loaded so far, in one
+    /// call (at least a page, at most [`MAX_QUERY_LIMIT`]).
+    pub fn refresh_limit(&self) -> u32 {
+        let loaded = u32::try_from(self.tickets.len()).unwrap_or(u32::MAX);
+        loaded.clamp(QUERY_PAGE_LIMIT, MAX_QUERY_LIMIT)
+    }
+
+    /// Store one server page: offset 0 replaces the rows (keeping the
+    /// selected ticket selected when it is still there), a later offset
     /// appends (a page that does not continue the loaded rows is ignored).
-    /// Clamps the page and selection to the rows now present.
+    /// Clamps the page to the rows loaded and the selection to its rows.
     pub fn apply_page(&mut self, offset: u32, rows: Vec<TicketListItem>, total: u32) {
+        let keep = self.selected_ticket().map(|t| t.id.clone());
         if offset == 0 {
             self.tickets = rows;
         } else if offset as usize == self.tickets.len() {
@@ -304,8 +317,17 @@ impl TicketTableModel {
             return;
         }
         self.total_count = total;
-        let last_page = self.total_pages() - 1;
-        self.current_page = self.current_page.min(last_page);
+        let page_size = self.page_size.max(1);
+        let kept = keep
+            .filter(|_| offset == 0)
+            .and_then(|id| self.tickets.iter().position(|r| r.ticket.id == id));
+        if let Some(index) = kept {
+            self.current_page = index / page_size;
+            self.selected_row = index % page_size;
+            return;
+        }
+        let last_loaded_page = self.tickets.len().saturating_sub(1) / page_size;
+        self.current_page = self.current_page.min(last_loaded_page);
         let count = self.page_rows().len();
         if count == 0 {
             self.selected_row = 0;

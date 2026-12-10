@@ -162,7 +162,8 @@ fn banner_error(model: Model, message: String) -> (Model, Vec<Cmd>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::msg::NavMsg;
+    use crate::model::TicketTableModel;
+    use crate::msg::{DataMsg, NavMsg, QueryTarget};
 
     /// Every fetch in `cmds`, batches flattened.
     fn fetches(cmds: &[Cmd]) -> Vec<FetchCmd> {
@@ -197,6 +198,109 @@ mod tests {
             ticket_id: id.into(),
         };
         update(Model::initial(), Msg::Nav(NavMsg::Push(page))).0
+    }
+
+    /// The table a refresh `target` fills.
+    fn table_of<'a>(model: &'a mut Model, target: &QueryTarget) -> &'a mut TicketTableModel {
+        match target {
+            QueryTarget::List => &mut model.ticket_list.table,
+            QueryTarget::Children { .. } => {
+                &mut model.ticket_detail.as_mut().unwrap().children_table
+            }
+            QueryTarget::Feature { .. } => &mut model.feature_detail.as_mut().unwrap().tickets,
+        }
+    }
+
+    /// 130 of 400 rows loaded, showing page 6 of 20 (rows 100..120): a
+    /// change reloads all 130 in one call, and page 6 still shows rows,
+    /// even when the reload comes back shorter.
+    fn refresh_keeps_the_page_filled(mut model: Model, target: QueryTarget) {
+        let table = table_of(&mut model, &target);
+        table.apply_page(0, crate::test_support::rows(130), 400);
+        table.current_page = 5;
+        table.selected_row = 3;
+        let msgs = vec![
+            change(ChangeKind::Ticket, &["p-1", "t-103"]),
+            Msg::ChangesDue,
+        ];
+        let (model, cmds) = send(model, msgs);
+        let queries: Vec<_> = fetches(&cmds)
+            .into_iter()
+            .filter_map(|f| match f {
+                FetchCmd::QueryTickets {
+                    target: t,
+                    q,
+                    offset,
+                    limit,
+                } if t == target => Some((q, offset, limit)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(queries.len(), 1, "{queries:?}");
+        let (q, offset, limit) = queries[0].clone();
+        assert_eq!((offset, limit), (0, 130));
+
+        let answer = |rows: usize| {
+            Msg::Data(Box::new(DataMsg::TicketsQueried {
+                target: target.clone(),
+                q: q.clone(),
+                offset: 0,
+                result: Ok((crate::test_support::rows(rows), 400)),
+            }))
+        };
+        let (mut model, _) = update(model, answer(130));
+        let table = table_of(&mut model, &target);
+        assert_eq!(table.current_page, 5);
+        assert_eq!(table.selected_ticket().unwrap().id, "t-103");
+
+        // A row inserted above: the selection follows its ticket.
+        let mut shifted = vec![crate::test_support::row("new", "New")];
+        shifted.extend(crate::test_support::rows(130));
+        let msg = Msg::Data(Box::new(DataMsg::TicketsQueried {
+            target: target.clone(),
+            q: q.clone(),
+            offset: 0,
+            result: Ok((shifted, 401)),
+        }));
+        let (mut model, _) = update(model, msg);
+        let table = table_of(&mut model, &target);
+        assert_eq!(table.selected_ticket().unwrap().id, "t-103");
+        assert_eq!(table.selected_row, 4);
+
+        // Fewer rows come back: the page clamps to the rows loaded.
+        let (mut model, _) = update(model, answer(90));
+        let table = table_of(&mut model, &target);
+        assert_eq!(table.current_page, 4);
+        assert!(!table.page_rows().is_empty());
+        assert!(table.selected_ticket().is_some());
+    }
+
+    #[test]
+    fn live_refresh_keeps_the_ticket_list_page_filled() {
+        let mut model = Model::initial();
+        model.ticket_list.query = "status:all".into();
+        model.ticket_list.data = crate::model::LoadState::Loaded(());
+        refresh_keeps_the_page_filled(model, QueryTarget::List);
+    }
+
+    #[test]
+    fn live_refresh_keeps_the_children_page_filled() {
+        let target = QueryTarget::Children {
+            ticket_id: "p-1".into(),
+        };
+        refresh_keeps_the_page_filled(on_detail("p-1"), target);
+    }
+
+    #[test]
+    fn live_refresh_keeps_the_feature_tickets_page_filled() {
+        let page = PageId::FeatureDetail {
+            feature_id: "F-1".into(),
+        };
+        let (model, _) = update(Model::initial(), Msg::Nav(NavMsg::Push(page)));
+        let target = QueryTarget::Feature {
+            feature_id: "F-1".into(),
+        };
+        refresh_keeps_the_page_filled(model, target);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! A feature's detail page: its fields, body, and its tickets (query
 //! `feature:<id> status:all`) in the shared ticket table.
 
+use crate::model::QUERY_PAGE_LIMIT;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -54,7 +55,7 @@ pub fn fetch_cmd(model: &Model) -> Cmd {
         Cmd::Fetch(FetchCmd::Feature {
             id: detail.feature_id.clone(),
         }),
-        tickets_cmd(&detail.feature_id, 0),
+        tickets_cmd(&detail.feature_id, 0, detail.tickets.refresh_limit()),
     ])
 }
 
@@ -62,13 +63,14 @@ pub fn tickets_query(feature_id: &str) -> String {
     format!("feature:{feature_id} status:all")
 }
 
-fn tickets_cmd(feature_id: &str, offset: u32) -> Cmd {
+fn tickets_cmd(feature_id: &str, offset: u32, limit: u32) -> Cmd {
     Cmd::Fetch(FetchCmd::QueryTickets {
         target: QueryTarget::Feature {
             feature_id: feature_id.to_string(),
         },
         q: tickets_query(feature_id),
         offset,
+        limit,
     })
 }
 
@@ -131,7 +133,7 @@ pub fn handle_nav(mut model: Model, nav: PlanNav) -> (Model, Vec<Cmd>) {
             if table.page_right()
                 && let Some(offset) = table.next_fetch_offset()
             {
-                let cmd = tickets_cmd(&detail.feature_id, offset);
+                let cmd = tickets_cmd(&detail.feature_id, offset, QUERY_PAGE_LIMIT);
                 return (model, vec![cmd]);
             }
         }

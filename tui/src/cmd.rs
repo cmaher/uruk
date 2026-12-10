@@ -71,12 +71,13 @@ pub enum Cmd {
 pub enum FetchCmd {
     /// Fetch the saved views.
     Views,
-    /// Fetch one page (`QUERY_PAGE_LIMIT` rows from `offset`) of query `q`
-    /// for `target`.
+    /// Fetch `limit` rows of query `q` from `offset` for `target`
+    /// (`QUERY_PAGE_LIMIT` when paging; a refresh reloads every loaded row).
     QueryTickets {
         target: QueryTarget,
         q: String,
         offset: u32,
+        limit: u32,
     },
     /// Fetch a ticket's detail by ID.
     TicketDetail { ticket_id: String },
@@ -149,6 +150,7 @@ mod tests {
             target: QueryTarget::List,
             q: "status:all".into(),
             offset: 0,
+            limit: 100,
         });
         let _ = format!("{cmd:?}");
     }

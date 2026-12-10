@@ -10,7 +10,7 @@ use urukui::client::{ClientError, EventBytes, UrukClient};
 use urukui::sse::{SseParser, parse_change};
 
 use super::cmd::{Cmd, FetchCmd};
-use super::model::{LiveStatus, QUERY_PAGE_LIMIT};
+use super::model::LiveStatus;
 use super::msg::{
     DataMsg, Msg, PendingTicket, PlanOpMsg, PlanOpResult, PlanRollback, QueryPage, Rollback,
     TicketOpMsg, TicketOpResult,
@@ -143,8 +143,13 @@ impl CmdRunner {
 async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
     match fetch {
         FetchCmd::Views => DataMsg::ViewsLoaded(client.list_views().await.map_err(text)),
-        FetchCmd::QueryTickets { target, q, offset } => {
-            let result = query_page(client, &q, offset).await;
+        FetchCmd::QueryTickets {
+            target,
+            q,
+            offset,
+            limit,
+        } => {
+            let result = query_page(client, &q, offset, limit).await;
             DataMsg::TicketsQueried {
                 target,
                 q,
@@ -290,12 +295,14 @@ fn text(e: ClientError) -> String {
     e.to_string()
 }
 
-/// One page of query `q` from `offset`, as table rows.
-async fn query_page(client: &UrukClient, q: &str, offset: u32) -> Result<QueryPage, String> {
-    let page = client
-        .query_tickets(q, QUERY_PAGE_LIMIT, offset)
-        .await
-        .map_err(text)?;
+/// `limit` rows of query `q` from `offset`, as table rows.
+async fn query_page(
+    client: &UrukClient,
+    q: &str,
+    offset: u32,
+    limit: u32,
+) -> Result<QueryPage, String> {
+    let page = client.query_tickets(q, limit, offset).await.map_err(text)?;
     let rows = page
         .tickets
         .into_iter()
@@ -452,6 +459,7 @@ mod tests {
             target: crate::msg::QueryTarget::List,
             q: String::new(),
             offset: 0,
+            limit: 100,
         }));
         match rx.recv().await.unwrap() {
             Msg::Data(data) => match *data {
