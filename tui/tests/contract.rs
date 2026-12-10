@@ -550,6 +550,7 @@ async fn exercise_views_and_settings(c: &UrukClient, key: &str) {
     let dark = UpdateSettings {
         theme: Some(Some("dark".into())),
     };
+    let events = c.events().await.unwrap();
     assert_eq!(
         c.update_settings(&dark).await.unwrap().theme.as_deref(),
         Some("dark")
@@ -558,6 +559,7 @@ async fn exercise_views_and_settings(c: &UrukClient, key: &str) {
         c.get_settings().await.unwrap().theme.as_deref(),
         Some("dark")
     );
+    wait_for_event(events, ChangeKind::Settings, "theme").await;
     let clear = UpdateSettings { theme: Some(None) };
     assert_eq!(c.update_settings(&clear).await.unwrap().theme, None);
 }

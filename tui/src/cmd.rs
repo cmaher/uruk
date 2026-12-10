@@ -38,6 +38,11 @@ pub enum Cmd {
     SubscribeEvents,
     /// Send `msg` after `delay`.
     After { delay: Duration, msg: Box<Msg> },
+    /// `PATCH /api/settings {theme}`; answers with `Msg::ThemeSaved`.
+    SaveTheme {
+        theme: String,
+        previous: Option<String>,
+    },
     /// Break out of the TEA loop and spawn $EDITOR for ticket creation.
     /// After the editor exits, the TEA loop re-enters with the parsed result.
     ///
@@ -94,6 +99,8 @@ pub enum FetchCmd {
     Roadmaps { parent: Option<String> },
     /// Fetch one roadmap.
     Roadmap { id: String },
+    /// Fetch the settings shared with the web UI.
+    Settings,
 }
 
 impl Cmd {

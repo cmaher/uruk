@@ -35,7 +35,7 @@ use crossterm::event::{self, Event};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
-use urukui::api::View;
+use urukui::api::{UiSettings, View};
 use urukui::client::UrukClient;
 
 use context::TuiContext;
@@ -68,13 +68,15 @@ async fn main() -> anyhow::Result<()> {
 
     // Reach the server before taking over the terminal, so an unreachable
     // server is a plain error message and exit status 1.
-    let (client, views) = match connect().await {
+    let (client, views, settings) = match connect().await {
         Ok(connected) => connected,
         Err(message) => {
             eprintln!("{message}");
             std::process::exit(1);
         }
     };
+
+    theme::check_truecolor_support(theme::setting_name(settings.theme.as_deref()));
 
     let mut terminal = setup_terminal()?;
 
@@ -85,7 +87,7 @@ async fn main() -> anyhow::Result<()> {
         default_hook(info);
     }));
 
-    let result = tea_loop(&mut terminal, client, views).await;
+    let result = tea_loop(&mut terminal, client, views, settings).await;
 
     restore_terminal();
 
@@ -93,12 +95,15 @@ async fn main() -> anyhow::Result<()> {
 }
 
 /// Resolve the server (as the CLI does), build the client, and load the
-/// saved views; any failure is the message to print.
-async fn connect() -> Result<(UrukClient, Vec<View>), String> {
+/// saved views and the settings shared with the web UI; any failure is the
+/// message to print.
+async fn connect() -> Result<(UrukClient, Vec<View>, UiSettings), String> {
     let target = urukui::remote::resolve_from_env().map_err(|e| e.to_string())?;
     let client = UrukClient::new(&target).map_err(|e| e.to_string())?;
-    let views = client.list_views().await.map_err(|e| e.to_string())?;
-    Ok((client, views))
+    let (views, settings) = tokio::join!(client.list_views(), client.get_settings());
+    let views = views.map_err(|e| e.to_string())?;
+    let settings = settings.map_err(|e| e.to_string())?;
+    Ok((client, views, settings))
 }
 
 /// Poll for one crossterm event and send it through the channel.
@@ -127,8 +132,9 @@ async fn tea_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     client: UrukClient,
     views: Vec<View>,
+    settings: UiSettings,
 ) -> anyhow::Result<()> {
-    let mut ctx = TuiContext::default();
+    let mut ctx = TuiContext::new(theme::setting_name(settings.theme.as_deref()));
 
     let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<Msg>();
     let cmd_runner = CmdRunner::new(msg_tx.clone(), client);
@@ -163,6 +169,7 @@ async fn tea_loop(
     let mut model = Model::initial();
     // The startup check already loaded the views; the list starts on the first.
     pages::tickets_list::set_views(&mut model, views);
+    model.theme = settings.theme;
     cmd_runner.execute(cmd::Cmd::SubscribeEvents);
 
     // The working directory's project is the default for new tickets.

@@ -2,7 +2,7 @@ use crate::draft::Draft;
 use crossterm::event::KeyEvent;
 use urukui::api::{
     Activity, ChangeKind, Feature, PlanStatus, Rank, Roadmap, Ticket, TicketDetail, TicketListItem,
-    TicketType, UpdateTicket, View,
+    TicketType, UiSettings, UpdateTicket, View,
 };
 use urukui::client::ClientError;
 
@@ -58,6 +58,12 @@ pub enum Msg {
     ChangesDue,
     /// The event stream connected or dropped.
     Live(LiveStatus),
+    /// A theme save finished; `previous` is the setting to restore on error.
+    ThemeSaved {
+        theme: String,
+        previous: Option<String>,
+        result: Result<UiSettings, String>,
+    },
 }
 
 /// Messages produced by overlay components.
@@ -463,6 +469,8 @@ pub enum DataMsg {
         id: String,
         result: Result<Feature, String>,
     },
+    /// The settings shared with the web UI.
+    SettingsLoaded(Result<UiSettings, String>),
 }
 
 /// Ticket operation request messages. Each variant carries the parameters needed

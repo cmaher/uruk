@@ -8,7 +8,7 @@ use super::cmd::{Cmd, FetchCmd};
 use super::components::create_action_menu::{action_at, action_count};
 use super::components::goto_menu::resolve_goto_target;
 use super::components::priority_picker::{cursor_to_priority, priority_count, priority_to_cursor};
-use super::components::settings_overlay::{build_settings_state, selected_theme_name, snap_cursor};
+use super::components::settings_overlay::{build_settings_state, snap_cursor};
 use super::components::type_menu::{cursor_to_type, type_count, type_to_cursor};
 use super::model::{ActiveOverlay, LoadState, Model, SettingsLevel};
 use super::msg::{GotoTarget, OverlayMsg};
@@ -678,7 +678,7 @@ fn handle_title_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<
 fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
         OverlayMsg::OpenSettings => {
-            model.open_overlay(build_settings_state(vec![]));
+            model.open_overlay(build_settings_state());
             (model, vec![])
         }
         OverlayMsg::SettingsEsc => handle_settings_esc(model),
@@ -687,11 +687,7 @@ fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd
             (model, vec![])
         }
         OverlayMsg::SettingsActivate => handle_settings_activate(model),
-        OverlayMsg::ThemeSelected(name) => {
-            // Apply the theme immediately by setting pending_theme_swap.
-            model.pending_theme_swap = Some(name);
-            (model, vec![])
-        }
+        OverlayMsg::ThemeSelected(name) => super::live::pick_theme(model, name),
         OverlayMsg::SettingsClosed => {
             model.close_overlay();
             (model, vec![])
@@ -788,95 +784,59 @@ fn handle_settings_esc(mut model: Model) -> (Model, Vec<Cmd>) {
 fn handle_settings_navigate(model: &mut Model, direction: super::msg::SettingsDirection) {
     use super::msg::SettingsDirection;
 
-    if let Some(ActiveOverlay::Settings {
-        ref level,
+    let Some(ActiveOverlay::Settings {
+        level: SettingsLevel::ThemePicker,
         ref mut active_column,
         ref mut column_cursors,
-        ref light_themes,
-        ref dark_themes,
-        ref custom_themes,
+        ref columns,
         ..
     }) = model.active_overlay
-    {
-        if *level != SettingsLevel::ThemePicker {
-            return;
-        }
-
-        match direction {
-            SettingsDirection::Left => {
-                if *active_column > 0 {
-                    *active_column -= 1;
-                    let count =
-                        column_item_count(*active_column, light_themes, dark_themes, custom_themes);
-                    column_cursors[*active_column] =
-                        snap_cursor(column_cursors[*active_column], count);
-                }
-            }
-            SettingsDirection::Right => {
-                if *active_column < 2 {
-                    *active_column += 1;
-                    let count =
-                        column_item_count(*active_column, light_themes, dark_themes, custom_themes);
-                    column_cursors[*active_column] =
-                        snap_cursor(column_cursors[*active_column], count);
-                }
-            }
-            SettingsDirection::Down => {
-                let count =
-                    column_item_count(*active_column, light_themes, dark_themes, custom_themes);
-                if count > 0 && column_cursors[*active_column] < count - 1 {
-                    column_cursors[*active_column] += 1;
-                }
-            }
-            SettingsDirection::Up => {
-                if column_cursors[*active_column] > 0 {
-                    column_cursors[*active_column] -= 1;
-                }
-            }
-        }
-    }
-}
-
-fn column_item_count(col: usize, light: &[String], dark: &[String], custom: &[String]) -> usize {
-    match col {
-        0 => light.len(),
-        1 => dark.len(),
-        2 => custom.len(),
-        _ => 0,
-    }
+    else {
+        return;
+    };
+    let col = match direction {
+        SettingsDirection::Left => active_column.saturating_sub(1),
+        SettingsDirection::Right => (*active_column + 1).min(columns.len() - 1),
+        SettingsDirection::Down | SettingsDirection::Up => *active_column,
+    };
+    *active_column = col;
+    let count = columns[col].len();
+    let cursor = &mut column_cursors[col];
+    *cursor = match direction {
+        SettingsDirection::Down => *cursor + 1,
+        SettingsDirection::Up => cursor.saturating_sub(1),
+        SettingsDirection::Left | SettingsDirection::Right => *cursor,
+    };
+    *cursor = snap_cursor(*cursor, count);
 }
 
 fn handle_settings_activate(mut model: Model) -> (Model, Vec<Cmd>) {
-    if let Some(ActiveOverlay::Settings {
+    let Some(ActiveOverlay::Settings {
         ref mut level,
         active_column,
         column_cursors,
-        ref light_themes,
-        ref dark_themes,
-        ref custom_themes,
+        ref columns,
         ..
     }) = model.active_overlay
-    {
-        match level {
-            SettingsLevel::TopLevel => {
-                *level = SettingsLevel::ThemePicker;
-                return (model, vec![]);
-            }
-            SettingsLevel::ThemePicker => {
-                if let Some(name) = selected_theme_name(
-                    active_column,
-                    column_cursors,
-                    light_themes,
-                    dark_themes,
-                    custom_themes,
-                ) {
-                    // Don't close the overlay — user can keep browsing themes.
-                    return handle_overlay(model, OverlayMsg::ThemeSelected(name));
+    else {
+        return (model, vec![]);
+    };
+    match level {
+        SettingsLevel::TopLevel => {
+            *level = SettingsLevel::ThemePicker;
+            (model, vec![])
+        }
+        SettingsLevel::ThemePicker => {
+            match columns[active_column].get(column_cursors[active_column]) {
+                // Don't close the overlay — user can keep browsing themes.
+                Some(name) => {
+                    let name = name.clone();
+                    handle_overlay(model, OverlayMsg::ThemeSelected(name))
                 }
+                None => (model, vec![]),
             }
         }
     }
-    (model, vec![])
 }
 
 /// Handle a create action on a draft: submit it, go back to the editor, or

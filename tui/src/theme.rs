@@ -134,19 +134,26 @@ impl Theme {
         if name == "system" {
             return system_theme();
         }
-        match builtin_theme(name) {
-            Some(builtin) => {
-                check_truecolor_support();
-                builtin
-            }
-            None => system_theme(),
-        }
+        builtin_theme(name).unwrap_or_else(system_theme)
     }
 }
 
-/// Emit a warning to stderr if the terminal does not advertise 24-bit color
-/// support via `COLORTERM`.
-fn check_truecolor_support() {
+/// The theme to show for the `theme` setting shared with the web UI:
+/// `None` (never chosen) and names the TUI doesn't have use the default.
+pub fn setting_name(setting: Option<&str>) -> &str {
+    match setting {
+        Some(name) if BUILTIN_THEME_NAMES.contains(&name) => name,
+        _ => DEFAULT_THEME,
+    }
+}
+
+/// Emit a warning to stderr if `name` is a truecolor theme and the terminal
+/// does not advertise 24-bit color support via `COLORTERM`. Called before
+/// the terminal is taken over, so the warning stays readable.
+pub fn check_truecolor_support(name: &str) {
+    if name == DEFAULT_THEME {
+        return;
+    }
     match std::env::var("COLORTERM") {
         Ok(val) if val == "truecolor" || val == "24bit" => {}
         _ => {
@@ -226,6 +233,13 @@ mod tests {
     fn resolve_defaults_to_system() {
         let resolved = Theme::resolve(DEFAULT_THEME);
         assert_eq!(resolved, system_theme());
+    }
+
+    #[test]
+    fn setting_name_uses_known_names_else_the_default() {
+        assert_eq!(setting_name(Some("dracula")), "dracula");
+        assert_eq!(setting_name(Some("no-such-theme")), DEFAULT_THEME);
+        assert_eq!(setting_name(None), DEFAULT_THEME);
     }
 
     #[test]

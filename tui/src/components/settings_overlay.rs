@@ -133,95 +133,55 @@ fn render_top_level(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Mode
 }
 
 fn render_theme_picker(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
-    let (active_column, column_cursors, light_themes, dark_themes, custom_themes) =
-        match &model.active_overlay {
-            Some(ActiveOverlay::Settings {
-                active_column,
-                column_cursors,
-                light_themes,
-                dark_themes,
-                custom_themes,
-                ..
-            }) => (
-                *active_column,
-                *column_cursors,
-                light_themes,
-                dark_themes,
-                custom_themes,
-            ),
-            _ => return,
-        };
+    let Some(ActiveOverlay::Settings {
+        active_column,
+        column_cursors,
+        columns,
+        ..
+    }) = &model.active_overlay
+    else {
+        return;
+    };
 
-    let max_rows = light_themes
-        .len()
-        .max(dark_themes.len())
-        .max(custom_themes.len());
+    let max_rows = columns.iter().map(Vec::len).max().unwrap_or(0);
     let height = (max_rows as u16 + 1).min(area.height.saturating_sub(4)) + 2;
-    let width = 60u16.min(area.width.saturating_sub(4));
+    let width = 40u16.min(area.width.saturating_sub(4));
     let inner = render_overlay(area, buf, ctx, " Theme ", width, height);
 
     if inner.height == 0 || inner.width == 0 {
         return;
     }
 
-    let col_width = inner.width / 3;
-    render_theme_column(
-        inner,
-        buf,
-        ctx,
-        0,
-        col_width,
-        active_column,
-        column_cursors,
-        light_themes,
-    );
-    render_theme_column(
-        inner,
-        buf,
-        ctx,
-        1,
-        col_width,
-        active_column,
-        column_cursors,
-        dark_themes,
-    );
-    let last_width = inner.width - col_width * 2;
-    render_theme_column(
-        inner,
-        buf,
-        ctx,
-        2,
-        last_width,
-        active_column,
-        column_cursors,
-        custom_themes,
-    );
+    let col_width = inner.width / 2;
+    for (col_index, items) in columns.iter().enumerate() {
+        let x = inner.x + col_index as u16 * col_width;
+        let w = if col_index == 0 {
+            col_width
+        } else {
+            inner.width - col_width
+        };
+        let column = Rect::new(x, inner.y, w, inner.height);
+        let cursor = (col_index == *active_column).then_some(column_cursors[col_index]);
+        render_theme_column(column, buf, ctx, col_index, cursor, items);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One column of theme names; `cursor` is set on the active column.
 fn render_theme_column(
     area: Rect,
     buf: &mut Buffer,
     ctx: &TuiContext,
     col_index: usize,
-    col_width: u16,
-    active_column: usize,
-    column_cursors: [usize; 3],
+    cursor: Option<usize>,
     items: &[String],
 ) {
-    let header = match col_index {
-        0 => "Light",
-        1 => "Dark",
-        _ => "Custom",
-    };
+    let header = if col_index == 0 { "Light" } else { "Dark" };
     let cur_theme = &ctx.theme;
-    let x = area.x + (col_index as u16) * (area.width / 3);
-    let is_active_col = col_index == active_column;
 
     // Render header
     if area.height > 0 {
-        let header_area = Rect::new(x, area.y, col_width, 1);
-        let header_style = if is_active_col {
+        let header_area = Rect::new(area.x, area.y, area.width, 1);
+        let header_style = if cursor.is_some() {
             Style::default()
                 .fg(cur_theme.accent)
                 .bg(cur_theme.base_200)
@@ -237,16 +197,13 @@ fn render_theme_column(
     }
 
     // Render items
-    let cursor = column_cursors[col_index];
     for (i, name) in items.iter().enumerate() {
         let row_y = area.y + 1 + i as u16;
         if row_y >= area.y + area.height {
             break;
         }
-        let row_area = Rect::new(x, row_y, col_width, 1);
-        let is_selected = is_active_col && i == cursor;
-
-        let style = if is_selected {
+        let row_area = Rect::new(area.x, row_y, area.width, 1);
+        let style = if cursor == Some(i) {
             Style::default()
                 .fg(cur_theme.primary_content)
                 .bg(cur_theme.primary)
@@ -257,7 +214,7 @@ fn render_theme_column(
         };
 
         buf.set_style(row_area, style);
-        let truncated = truncate_name(name, col_width.saturating_sub(2) as usize);
+        let truncated = truncate_name(name, area.width.saturating_sub(2) as usize);
         let line = Line::from(Span::raw(format!(" {truncated}"))).style(style);
         line.render(row_area, buf);
     }
@@ -274,49 +231,21 @@ fn truncate_name(name: &str, max: usize) -> String {
     }
 }
 
-/// Build the initial settings overlay state with classified themes.
-pub fn build_settings_state(custom_theme_names: Vec<String>) -> ActiveOverlay {
-    let mut light_themes = Vec::new();
-    let mut dark_themes = Vec::new();
-
-    for &name in theme::BUILTIN_THEME_NAMES {
-        if is_light_theme(name) {
-            light_themes.push(name.to_string());
-        } else {
-            dark_themes.push(name.to_string());
-        }
-    }
-
-    let mut custom_themes = custom_theme_names;
-    custom_themes.sort();
+/// Build the initial settings overlay state: the built-in themes, split
+/// into light and dark.
+pub fn build_settings_state() -> ActiveOverlay {
+    let (light, dark): (Vec<&str>, Vec<&str>) = theme::BUILTIN_THEME_NAMES
+        .iter()
+        .partition(|name| is_light_theme(name));
+    let owned = |names: Vec<&str>| names.into_iter().map(str::to_string).collect();
 
     ActiveOverlay::Settings {
         level: SettingsLevel::TopLevel,
         top_cursor: 0,
         active_column: 0,
-        column_cursors: [0; 3],
-        light_themes,
-        dark_themes,
-        custom_themes,
+        column_cursors: [0; 2],
+        columns: [owned(light), owned(dark)],
     }
-}
-
-/// Returns the currently selected theme name from settings state, if any.
-pub fn selected_theme_name(
-    active_column: usize,
-    column_cursors: [usize; 3],
-    light_themes: &[String],
-    dark_themes: &[String],
-    custom_themes: &[String],
-) -> Option<String> {
-    let items = match active_column {
-        0 => light_themes,
-        1 => dark_themes,
-        2 => custom_themes,
-        _ => return None,
-    };
-    let cursor = column_cursors[active_column];
-    items.get(cursor).cloned()
 }
 
 /// Snap a column cursor to the valid range for the given column's items.
@@ -391,38 +320,15 @@ mod tests {
 
     #[test]
     fn build_settings_state_classifies_themes() {
-        let state = build_settings_state(vec!["mycustom".to_string()]);
-        match state {
-            ActiveOverlay::Settings {
-                light_themes,
-                dark_themes,
-                custom_themes,
-                ..
-            } => {
-                assert!(!light_themes.is_empty());
-                assert!(!dark_themes.is_empty());
-                assert_eq!(custom_themes, vec!["mycustom".to_string()]);
+        match build_settings_state() {
+            ActiveOverlay::Settings { columns, .. } => {
+                assert!(columns[0].iter().any(|n| n == "light"));
+                assert!(columns[1].iter().any(|n| n == "dark"));
+                assert!(columns[0].iter().all(|n| is_light_theme(n)));
+                assert!(!columns[1].iter().any(|n| is_light_theme(n)));
             }
             _ => panic!("expected Settings variant"),
         }
-    }
-
-    #[test]
-    fn selected_theme_name_valid() {
-        let light = vec!["light".to_string(), "cupcake".to_string()];
-        let dark = vec!["dark".to_string()];
-        let custom = vec![];
-        let name = selected_theme_name(0, [1, 0, 0], &light, &dark, &custom);
-        assert_eq!(name, Some("cupcake".to_string()));
-    }
-
-    #[test]
-    fn selected_theme_name_out_of_range() {
-        let light = vec!["light".to_string()];
-        let dark = vec![];
-        let custom = vec![];
-        let name = selected_theme_name(1, [0, 5, 0], &light, &dark, &custom);
-        assert_eq!(name, None);
     }
 
     #[test]

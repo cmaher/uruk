@@ -1,15 +1,17 @@
-//! Live updates: change events from `/api/events` are merged over
-//! [`COALESCE`] and then refetch what's on screen (whole pages, never row
-//! patches).
+//! Live updates and the shared theme: change events from `/api/events` are
+//! merged over [`COALESCE`] and then refetch what's on screen (whole pages,
+//! never row patches); the `theme` setting follows `/api/settings`.
 
 use std::time::Duration;
 
-use urukui::api::ChangeKind;
+use urukui::api::{ChangeKind, UiSettings};
 
 use super::cmd::{Cmd, FetchCmd};
+use super::components::banner::BannerVariant;
 use super::model::{ChangeBatch, LiveStatus, Model};
 use super::msg::Msg;
 use super::navigation::PageId;
+use super::update::update;
 
 /// How long change events are collected before one refetch round.
 pub const COALESCE: Duration = Duration::from_millis(150);
@@ -52,6 +54,9 @@ pub fn due(mut model: Model) -> (Model, Vec<Cmd>) {
     if has(ChangeKind::View) {
         cmds.push(Cmd::Fetch(FetchCmd::Views));
     }
+    if has(ChangeKind::Settings) {
+        cmds.push(Cmd::Fetch(FetchCmd::Settings));
+    }
     cmds.retain(|c| !matches!(c, Cmd::None));
     (model, cmds)
 }
@@ -88,11 +93,76 @@ fn page_refetch(model: &Model, batch: &ChangeBatch, everything: bool) -> Cmd {
     }
 }
 
+/// Show the `theme` setting: record it and ask the loop to swap the theme
+/// when what shows changes.
+pub fn set_theme(model: &mut Model, setting: Option<String>) {
+    if model.theme == setting {
+        return;
+    }
+    let shown = crate::theme::setting_name(model.theme.as_deref());
+    let next = crate::theme::setting_name(setting.as_deref());
+    if shown != next {
+        model.pending_theme_swap = Some(next.to_string());
+    }
+    model.theme = setting;
+}
+
+/// Settings fetched. Ignored while a save is in flight (its answer wins);
+/// a failed fetch keeps the current theme.
+pub fn settings_loaded(mut model: Model, result: Result<UiSettings, String>) -> (Model, Vec<Cmd>) {
+    match result {
+        Ok(settings) if model.theme_saves == 0 => set_theme(&mut model, settings.theme),
+        Ok(_) => {}
+        Err(message) => return banner_error(model, message),
+    }
+    (model, vec![])
+}
+
+/// The user picked a theme: show it at once and save it.
+pub fn pick_theme(mut model: Model, theme: String) -> (Model, Vec<Cmd>) {
+    let previous = model.theme.clone();
+    set_theme(&mut model, Some(theme.clone()));
+    model.theme_saves += 1;
+    (model, vec![Cmd::SaveTheme { theme, previous }])
+}
+
+/// A save finished. On success the last answer is the server's value; on
+/// error the pick is undone (unless a later pick replaced it), the error
+/// shows, and the settings are refetched so the screen converges.
+pub fn theme_saved(
+    mut model: Model,
+    theme: String,
+    previous: Option<String>,
+    result: Result<UiSettings, String>,
+) -> (Model, Vec<Cmd>) {
+    model.theme_saves = model.theme_saves.saturating_sub(1);
+    match result {
+        Ok(settings) => {
+            if model.theme_saves == 0 {
+                set_theme(&mut model, settings.theme);
+            }
+            (model, vec![])
+        }
+        Err(message) => {
+            if model.theme.as_deref() == Some(theme.as_str()) {
+                set_theme(&mut model, previous);
+            }
+            let (model, mut cmds) = banner_error(model, message);
+            cmds.push(Cmd::Fetch(FetchCmd::Settings));
+            (model, cmds)
+        }
+    }
+}
+
+fn banner_error(model: Model, message: String) -> (Model, Vec<Cmd>) {
+    let variant = BannerVariant::Error;
+    update(model, Msg::BannerShow { message, variant })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::msg::NavMsg;
-    use crate::update::update;
 
     /// Every fetch in `cmds`, batches flattened.
     fn fetches(cmds: &[Cmd]) -> Vec<FetchCmd> {
@@ -190,11 +260,12 @@ mod tests {
                     .any(|f| matches!(f, FetchCmd::TicketDetail { .. }))
             );
             assert!(fetched.iter().any(|f| matches!(f, FetchCmd::Views)));
+            assert!(fetched.iter().any(|f| matches!(f, FetchCmd::Settings)));
         }
     }
 
     #[test]
-    fn view_changes_refetch_only_the_views() {
+    fn settings_and_view_changes_refetch_only_those() {
         let msgs = vec![
             change(ChangeKind::Settings, &["theme"]),
             change(ChangeKind::View, &["v-1"]),
@@ -202,7 +273,9 @@ mod tests {
         ];
         let (_, cmds) = send(Model::initial(), msgs);
         let fetched = fetches(&cmds);
-        assert!(matches!(fetched.as_slice(), [FetchCmd::Views]));
+        assert_eq!(fetched.len(), 2);
+        assert!(matches!(fetched[0], FetchCmd::Views));
+        assert!(matches!(fetched[1], FetchCmd::Settings));
     }
 
     #[test]
@@ -224,5 +297,101 @@ mod tests {
     fn live_status_is_recorded() {
         let (model, _) = update(Model::initial(), Msg::Live(LiveStatus::Reconnecting));
         assert_eq!(model.live, LiveStatus::Reconnecting);
+    }
+
+    fn settings(theme: Option<&str>) -> Result<UiSettings, String> {
+        Ok(UiSettings {
+            theme: theme.map(str::to_string),
+        })
+    }
+
+    fn loaded(model: Model, theme: Option<&str>) -> Model {
+        let data = crate::msg::DataMsg::SettingsLoaded(settings(theme));
+        update(model, Msg::Data(Box::new(data))).0
+    }
+
+    #[test]
+    fn loaded_settings_set_the_theme_and_unknown_names_use_the_default() {
+        let model = loaded(Model::initial(), Some("dracula"));
+        assert_eq!(model.theme.as_deref(), Some("dracula"));
+        assert_eq!(model.pending_theme_swap.as_deref(), Some("dracula"));
+
+        let mut model = model;
+        model.pending_theme_swap = None;
+        let model = loaded(model, Some("from-a-newer-server"));
+        assert_eq!(model.theme.as_deref(), Some("from-a-newer-server"));
+        assert_eq!(
+            model.pending_theme_swap.as_deref(),
+            Some(crate::theme::DEFAULT_THEME)
+        );
+
+        let mut model = model;
+        model.pending_theme_swap = None;
+        let model = loaded(model, None);
+        assert_eq!(model.theme, None);
+        assert_eq!(
+            model.pending_theme_swap, None,
+            "already showing the default"
+        );
+    }
+
+    #[test]
+    fn picking_a_theme_shows_it_and_saves_it() {
+        let model = loaded(Model::initial(), Some("dark"));
+        let (model, cmds) = pick_theme(model, "dracula".into());
+        assert_eq!(model.theme.as_deref(), Some("dracula"));
+        assert_eq!(model.pending_theme_swap.as_deref(), Some("dracula"));
+        assert!(matches!(
+            cmds.as_slice(),
+            [Cmd::SaveTheme { theme, previous }]
+                if theme == "dracula" && previous.as_deref() == Some("dark")
+        ));
+
+        // A fetch landing mid-save is stale.
+        let model = loaded(model, Some("dark"));
+        assert_eq!(model.theme.as_deref(), Some("dracula"));
+
+        let saved = Msg::ThemeSaved {
+            theme: "dracula".into(),
+            previous: Some("dark".into()),
+            result: settings(Some("dracula")),
+        };
+        let (model, cmds) = update(model, saved);
+        assert_eq!(model.theme.as_deref(), Some("dracula"));
+        assert_eq!(model.theme_saves, 0);
+        assert!(cmds.is_empty());
+        assert!(model.banner.is_none());
+    }
+
+    #[test]
+    fn a_failed_save_rolls_back_and_refetches() {
+        let mut model = loaded(Model::initial(), Some("dark"));
+        (model, _) = pick_theme(model, "dracula".into());
+        model.pending_theme_swap = None;
+        let failed = Msg::ThemeSaved {
+            theme: "dracula".into(),
+            previous: Some("dark".into()),
+            result: Err("unreachable".into()),
+        };
+        let (model, cmds) = update(model, failed);
+        assert_eq!(model.theme.as_deref(), Some("dark"));
+        assert_eq!(model.pending_theme_swap.as_deref(), Some("dark"));
+        assert!(model.banner.is_some());
+        assert!(matches!(fetches(&cmds).as_slice(), [FetchCmd::Settings]));
+    }
+
+    #[test]
+    fn a_failed_save_keeps_a_later_pick() {
+        let mut model = loaded(Model::initial(), Some("dark"));
+        (model, _) = pick_theme(model, "dracula".into());
+        (model, _) = pick_theme(model, "nord".into());
+        let failed = Msg::ThemeSaved {
+            theme: "dracula".into(),
+            previous: Some("dark".into()),
+            result: Err("boom".into()),
+        };
+        let (model, _) = update(model, failed);
+        assert_eq!(model.theme.as_deref(), Some("nord"));
+        assert_eq!(model.theme_saves, 1);
     }
 }

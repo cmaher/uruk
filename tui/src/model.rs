@@ -488,10 +488,9 @@ pub enum ActiveOverlay {
         level: SettingsLevel,
         top_cursor: usize,
         active_column: usize,
-        column_cursors: [usize; 3],
-        light_themes: Vec<String>,
-        dark_themes: Vec<String>,
-        custom_themes: Vec<String>,
+        column_cursors: [usize; 2],
+        /// Light then dark built-in theme names.
+        columns: [Vec<String>; 2],
     },
     /// Help overlay (keybinding quick-reference card).
     Help,
@@ -566,6 +565,11 @@ pub struct Model {
     /// When set, the tea loop should swap the theme on ctx before the next render.
     /// Cleared after each swap.
     pub pending_theme_swap: Option<String>,
+    /// The `theme` setting shared with the web UI (`None`: never chosen).
+    pub theme: Option<String>,
+    /// Theme saves sent but not yet answered; settings fetched meanwhile
+    /// are stale and ignored.
+    pub theme_saves: u32,
     /// The live-update stream's state.
     pub live: LiveStatus,
     /// Changes waiting for the coalescing window to close (`None`: no
@@ -611,6 +615,8 @@ impl Model {
                 },
             },
             pending_theme_swap: None,
+            theme: None,
+            theme_saves: 0,
             live: LiveStatus::Connecting,
             changes: None,
             default_project: None,
@@ -810,10 +816,8 @@ mod tests {
             level: SettingsLevel::TopLevel,
             top_cursor: 0,
             active_column: 0,
-            column_cursors: [0, 0, 0],
-            light_themes: vec![],
-            dark_themes: vec![],
-            custom_themes: vec![],
+            column_cursors: [0, 0],
+            columns: [vec![], vec![]],
         });
         assert!(matches!(
             model.active_overlay,

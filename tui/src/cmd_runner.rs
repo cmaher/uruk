@@ -4,7 +4,7 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use urukui::api::{
     AddActivity, ChangeKind, CreateTicket, TicketListItem, TicketStatus, UpdateFeature,
-    UpdateTicket,
+    UpdateSettings, UpdateTicket,
 };
 use urukui::client::{ClientError, EventBytes, UrukClient};
 use urukui::sse::{SseParser, parse_change};
@@ -69,6 +69,7 @@ impl CmdRunner {
                     let _ = tx.send(*msg);
                 });
             }
+            Cmd::SaveTheme { theme, previous } => self.execute_save_theme(theme, previous),
             Cmd::SpawnEditor { .. } | Cmd::EditTicket { .. } => {
                 // Handled by the TEA loop directly, not by CmdRunner.
             }
@@ -109,6 +110,22 @@ impl CmdRunner {
                 rollback,
             };
             let _ = tx.send(Msg::PlanOpResult(Box::new(msg)));
+        });
+    }
+
+    fn execute_save_theme(&self, theme: String, previous: Option<String>) {
+        let tx = self.msg_tx.clone();
+        let client = self.client.clone();
+        tokio::spawn(async move {
+            let req = UpdateSettings {
+                theme: Some(Some(theme.clone())),
+            };
+            let result = client.update_settings(&req).await.map_err(text);
+            let _ = tx.send(Msg::ThemeSaved {
+                theme,
+                previous,
+                result,
+            });
         });
     }
 
@@ -195,6 +212,7 @@ async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
             let result = client.get_feature(&id).await.map_err(text);
             DataMsg::FeatureLoaded { id, result }
         }
+        FetchCmd::Settings => DataMsg::SettingsLoaded(client.get_settings().await.map_err(text)),
     }
 }
 

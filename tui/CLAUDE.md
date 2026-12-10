@@ -29,7 +29,7 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `main.rs` — Entry point: startup check (unreachable server → message, exit 1), terminal setup/teardown, TEA loop
 - `editor.rs` — `$EDITOR` hand-off for `SpawnEditor` / `EditTicket` (no network calls)
 - `draft.rs` — `Draft`: editor text kept until the server accepts it; a parse error or refusal reopens the action menu on it
-- `live.rs` — Live updates: `Msg::Changed` merged over 150 ms, then one refetch of the visible data per window (`reset`/unknown kinds refetch everything)
+- `live.rs` — Live updates: `Msg::Changed` merged over 150 ms, then one refetch of the visible data per window (`reset`/unknown kinds refetch everything); the `theme` setting shared with the web UI (load, pick → `PATCH /api/settings`, rollback on error)
 - `ticket_ops.rs` — Ticket operations: optimistic model change, rollback on error, refetch on success, force-close retry
 - `model.rs` — `Model` (all application state), sub-models, `LoadState<T>`
 - `update.rs` — Pure update function: `update(Model, Msg) -> (Model, Vec<Cmd>)`
@@ -41,7 +41,7 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `navigation.rs` — `NavigationModel`, `TabId`, `PageId` (tab switching, page stack)
 - `context.rs` — `TuiContext` (theme, keymap — read-only rendering context)
 - `terminal.rs` — Terminal setup (alternate screen, raw mode) and restore helpers
-- `theme.rs` — `Theme` struct with ratatui `Color` fields, built-in theme loading from `build.rs`
+- `theme.rs` — `Theme` struct with ratatui `Color` fields, built-in theme loading from `build.rs`, `setting_name` (the `theme` setting → a built-in name; `null` or unknown → the default)
 - `keymap.rs` — `Action` enum and the default key bindings
 - `overlay_update.rs` — Overlay state update logic (priority picker, goto, settings, etc.)
 - `create_ticket.rs` — Editor front matter (title, project, type, priority, parent, feature, branch) to and from `PendingTicket`, and the field diff for edits
@@ -87,7 +87,7 @@ Reusable rendering components (not navigation pages):
 - `project_picker.rs` — Project picker for a new ticket whose front matter names no project
 - `view_picker.rs` — Saved-view picker for the ticket list
 - `title_input.rs` — Text input overlay for ticket title
-- `settings_overlay.rs` — Settings overlay with theme picker
+- `settings_overlay.rs` — Settings overlay with the theme picker (built-in themes, light and dark columns)
 
 ## Key Conventions
 
@@ -95,7 +95,7 @@ Reusable rendering components (not navigation pages):
 - Every server call is async, executed by `CmdRunner` (never inline in `update`), and results arrive as `Msg` variants. Server errors show in the banner as `code: message`.
 - Edits apply to the model at once; the `Cmd::TicketOp` carries a `Rollback` that undoes them if the call fails.
 - Theme colors are generated at compile time from `themes/themes.css` via `build.rs` (oklch to sRGB conversion).
-- There is no config file: theme and keymap are built-in defaults; a theme picked in settings lasts for the session.
+- There is no config file: the keymap is built in; the theme is the web UI's `theme` setting (`/api/settings`), loaded at startup, followed live, and saved from the settings overlay.
 
 ## Footer Command Ordering
 

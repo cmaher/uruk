@@ -37,6 +37,11 @@ pub fn update(model: Model, msg: Msg) -> (Model, Vec<Cmd>) {
         Msg::Changed { kind, ids } => super::live::changed(model, kind, ids),
         Msg::ChangesDue => super::live::due(model),
         Msg::Live(status) => super::live::status(model, status),
+        Msg::ThemeSaved {
+            theme,
+            previous,
+            result,
+        } => super::live::theme_saved(model, theme, previous, result),
     }
 }
 
@@ -502,6 +507,7 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
             );
         }
         DataMsg::CwdResolved(Ok(project)) => model.default_project = project,
+        DataMsg::SettingsLoaded(result) => return super::live::settings_loaded(model, result),
         DataMsg::ProjectsLoaded(result) => {
             return (super::overlay_update::apply_projects(model, result), vec![]);
         }
