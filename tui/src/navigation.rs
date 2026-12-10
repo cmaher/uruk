@@ -13,12 +13,12 @@ pub enum TabId {
 }
 
 impl TabId {
-    /// Returns all tab variants in display order.
+    /// Returns all tab variants in display order (the app starts on Tickets).
     pub fn all() -> &'static [TabId] {
         &[
-            TabId::Tickets,
-            TabId::Features,
             TabId::Roadmaps,
+            TabId::Features,
+            TabId::Tickets,
             TabId::Help,
         ]
     }
@@ -26,10 +26,10 @@ impl TabId {
     /// Returns the next tab in display order, wrapping around.
     pub fn next(self) -> TabId {
         match self {
-            TabId::Tickets => TabId::Features,
-            TabId::Features => TabId::Roadmaps,
-            TabId::Roadmaps => TabId::Help,
-            TabId::Help => TabId::Tickets,
+            TabId::Roadmaps => TabId::Features,
+            TabId::Features => TabId::Tickets,
+            TabId::Tickets => TabId::Help,
+            TabId::Help => TabId::Roadmaps,
         }
     }
 
@@ -410,10 +410,27 @@ mod tests {
 
     #[test]
     fn tab_next_cycles() {
-        assert_eq!(TabId::Tickets.next(), TabId::Features);
-        assert_eq!(TabId::Features.next(), TabId::Roadmaps);
-        assert_eq!(TabId::Roadmaps.next(), TabId::Help);
-        assert_eq!(TabId::Help.next(), TabId::Tickets);
+        assert_eq!(TabId::Roadmaps.next(), TabId::Features);
+        assert_eq!(TabId::Features.next(), TabId::Tickets);
+        assert_eq!(TabId::Tickets.next(), TabId::Help);
+        assert_eq!(TabId::Help.next(), TabId::Roadmaps);
+    }
+
+    #[test]
+    fn tabs_display_roadmaps_features_tickets_help() {
+        assert_eq!(
+            TabId::all(),
+            [
+                TabId::Roadmaps,
+                TabId::Features,
+                TabId::Tickets,
+                TabId::Help
+            ]
+        );
+        // Tab walks the display order.
+        for pair in TabId::all().windows(2) {
+            assert_eq!(pair[0].next(), pair[1]);
+        }
     }
 
     #[test]

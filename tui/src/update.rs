@@ -850,7 +850,7 @@ mod tests {
         let model = Model::initial();
         assert_eq!(model.navigation_model.active_tab, TabId::Tickets);
         let (new_model, _cmds) = update(model, Msg::Nav(NavMsg::TabNext));
-        assert_eq!(new_model.navigation_model.active_tab, TabId::Features);
+        assert_eq!(new_model.navigation_model.active_tab, TabId::Help);
     }
 
     #[test]

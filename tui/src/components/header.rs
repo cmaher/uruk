@@ -114,8 +114,10 @@ mod tests {
                     .unwrap_or(' ')
             })
             .collect();
-        assert!(rendered.contains("ickets"), "should contain tab label text");
-        assert!(rendered.contains("help"), "should contain help tab");
+        let at = |label: &str| rendered.find(label).expect(label);
+        assert!(at("road(m)aps") < at("(f)eatures"), "{rendered}");
+        assert!(at("(f)eatures") < at("(t)ickets"), "{rendered}");
+        assert!(at("(t)ickets") < at("(~) help"), "{rendered}");
     }
 
     #[test]
@@ -145,8 +147,8 @@ mod tests {
         let mut buf = Buffer::empty(area);
         render_header(area, &mut buf, &ctx, &nav, LiveStatus::Open);
 
-        // The first tab cell (x=0) should have primary background
-        let cell = buf.cell((0, 0)).unwrap();
+        // The third tab, " (t)ickets  ", spans x=26..38.
+        let cell = buf.cell((30, 0)).unwrap();
         assert_eq!(
             cell.bg, ctx.theme.primary,
             "active tab should use primary bg"
@@ -161,9 +163,8 @@ mod tests {
         let mut buf = Buffer::empty(area);
         render_header(area, &mut buf, &ctx, &nav, LiveStatus::Open);
 
-        // Find a cell in the "help" tab area (well past the first tab)
-        // First tab "(t)ickets  " is ~13 chars, so x=15 should be in help
-        let cell = buf.cell((15, 0)).unwrap();
+        // The first tab, " road(m)aps  ", is inactive.
+        let cell = buf.cell((0, 0)).unwrap();
         assert_eq!(
             cell.bg, ctx.theme.base_200,
             "inactive tab should use base_200 bg"
@@ -179,8 +180,8 @@ mod tests {
         let mut buf = Buffer::empty(area);
         render_header(area, &mut buf, &ctx, &nav, LiveStatus::Open);
 
-        // First tab should now be inactive (base_200)
-        let cell = buf.cell((0, 0)).unwrap();
+        // The tickets tab should now be inactive (base_200)
+        let cell = buf.cell((30, 0)).unwrap();
         assert_eq!(
             cell.bg, ctx.theme.base_200,
             "tickets tab should be inactive"

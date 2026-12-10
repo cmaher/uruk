@@ -32,5 +32,6 @@ A keyboard-driven terminal UI for uruk tickets.
 
 ## Everywhere
 
-* `t` switches to Tickets, `f` to Features, `m` to Roadmaps, `~` to this help, `Tab` to the next tab
+* Tabs run Roadmaps, Features, Tickets, Help; urukui starts on Tickets
+* `m` switches to Roadmaps, `f` to Features, `t` to Tickets, `~` to this help, `Tab` to the next tab
 * `,` opens the theme picker on the current theme ("Follow the OS" above the light and dark columns; `Space` applies), `?` lists commands, `Q` or `Ctrl+C` quits

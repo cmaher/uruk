@@ -102,7 +102,7 @@ Reusable rendering components (not navigation pages):
 - Terminal setup (alternate screen, raw mode) and teardown happen in `main.rs` to guarantee cleanup even on panic.
 - Every server call is async, executed by `CmdRunner` (never inline in `update`), and results arrive as `Msg` variants. Server errors show in the banner as `code: message`.
 - Edits apply to the model at once; the `Cmd::TicketOp` carries a `Rollback` that undoes them if the call fails.
-- Tabs are Tickets (`t`), Features (`f`), Roadmaps (`m`) and Help (`~`); `J`/`K` reorder only among siblings (a roadmap's children, a feature within its roadmap, a ticket's children).
+- Tabs are Roadmaps (`m`), Features (`f`), Tickets (`t`) and Help (`~`), in that order (`TabId::all`); the app starts on Tickets; `J`/`K` reorder only among siblings (a roadmap's children, a feature within its roadmap, a ticket's children).
 - Live updates: the `/api/events` stream is dropped and reconnected after 60 s of silence (`STREAM_IDLE_TIMEOUT` in `cmd_runner.rs`), and a `reset` refetches everything.
 - Theme colors are generated at compile time from `themes/themes.css` via `build.rs` (oklch to sRGB conversion).
 - There is no config file: key bindings are built in; the theme is the web UI's `theme` setting (`/api/settings`), loaded at startup, followed live, and saved from the settings overlay.
