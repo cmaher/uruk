@@ -6,8 +6,6 @@ mod create_ticket;
 mod draft;
 mod editor;
 pub mod input;
-#[allow(dead_code)]
-mod keymap;
 mod live;
 mod markdown;
 mod model;

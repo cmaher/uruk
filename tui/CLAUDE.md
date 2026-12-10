@@ -39,10 +39,9 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `msg.rs` — `Msg` enum, `NavMsg`, `OverlayMsg`, `DataMsg`, operation request/result enums
 - `input.rs` — `InputStack` and `InputHandler` trait (focus stack for key event dispatch)
 - `navigation.rs` — `NavigationModel`, `TabId`, `PageId` (tab switching, page stack)
-- `context.rs` — `TuiContext` (theme, keymap — read-only rendering context)
+- `context.rs` — `TuiContext` (the theme — read-only rendering context)
 - `terminal.rs` — Terminal setup (alternate screen, raw mode) and restore helpers
 - `theme.rs` — `Theme` struct with ratatui `Color` fields, built-in theme loading from `build.rs`, `setting_name` (the `theme` setting → a built-in name; `null` or unknown → the default)
-- `keymap.rs` — `Action` enum and the default key bindings
 - `plan.rs` — What features and roadmaps share: status names, list model, page key map, sibling-aware J/K reordering
 - `plan_ops.rs` — Feature and roadmap operations (status, reorder): optimistic change, rollback, refetch
 - `overlay_update.rs` — Overlay state update logic (priority picker, goto, settings, etc.)
@@ -93,11 +92,9 @@ Reusable rendering components (not navigation pages):
 - `text_input.rs` — Generic text input overlay (parameterized title: query, add activity, branch)
 - `project_picker.rs` — Project picker for a new ticket whose front matter names no project
 - `view_picker.rs` — Saved-view picker for the ticket list
-- `title_input.rs` — Text input overlay for ticket title
 - `status_picker.rs` — Status picker overlay for features and roadmaps (plan statuses; `S`)
 - `scrollable_markdown.rs` — Shared scrolling markdown render, used by the help page and the ticket body page
 - `help_overlay.rs` — `?` command list
-- `hyperlink.rs` — OSC 8 terminal hyperlinks (override with `URUI_HYPERLINKS=on|off`; the variable keeps its urui name)
 - `settings_overlay.rs` — Settings overlay with the theme picker (built-in themes, light and dark columns)
 
 ## Key Conventions
@@ -108,7 +105,7 @@ Reusable rendering components (not navigation pages):
 - Tabs are Tickets (`t`), Features (`f`), Roadmaps (`m`) and Help (`~`); `J`/`K` reorder only among siblings (a roadmap's children, a feature within its roadmap, a ticket's children).
 - Live updates: the `/api/events` stream is dropped and reconnected after 60 s of silence (`STREAM_IDLE_TIMEOUT` in `cmd_runner.rs`), and a `reset` refetches everything.
 - Theme colors are generated at compile time from `themes/themes.css` via `build.rs` (oklch to sRGB conversion).
-- There is no config file: the keymap is built in; the theme is the web UI's `theme` setting (`/api/settings`), loaded at startup, followed live, and saved from the settings overlay.
+- There is no config file: key bindings are built in; the theme is the web UI's `theme` setting (`/api/settings`), loaded at startup, followed live, and saved from the settings overlay.
 
 ## Footer Command Ordering
 

@@ -202,23 +202,8 @@ pub enum OverlayMsg {
     BranchInputBackspace,
     /// The user pressed Enter in the branch input (resolved by update to BranchInputSubmitted).
     BranchInputSubmitRequest,
-    /// The user submitted branch input text.
-    BranchInputSubmitted { ticket_id: String, branch: String },
     /// The user cancelled branch input.
     BranchInputCancelled,
-
-    /// Open the title input overlay.
-    OpenTitleInput,
-    /// A character was typed into the title input.
-    TitleInputChar(char),
-    /// Backspace in the title input.
-    TitleInputBackspace,
-    /// The user pressed Enter in the title input (resolved by update to TitleInputSubmitted).
-    TitleInputSubmitRequest,
-    /// The user submitted title input text.
-    TitleInputSubmitted(String),
-    /// The user cancelled title input.
-    TitleInputCancelled,
 
     /// Open the help (commands) overlay.
     OpenHelp,
@@ -235,8 +220,6 @@ pub enum OverlayMsg {
     SettingsActivate,
     /// The user selected a theme in settings.
     ThemeSelected(String),
-    /// The settings overlay was closed.
-    SettingsClosed,
 
     /// Open the status picker for a feature or roadmap at its current status.
     OpenStatusPicker {

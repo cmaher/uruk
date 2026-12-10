@@ -1,4 +1,3 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Style;
@@ -9,9 +8,7 @@ use urukui::api::{Ticket, TicketListItem, TicketStatus, TicketType};
 use crate::components::ThemedTable;
 use crate::context::TuiContext;
 
-use super::super::input::{FooterCommand, InputHandler, InputResult};
 use super::super::model::TicketTableModel;
-use super::super::msg::{Msg, NavMsg};
 
 /// Column headers for the ticket table.
 const HEADERS: [&str; 6] = ["ID", "P", "Type", "Status", "Progress", "Title"];
@@ -136,84 +133,9 @@ fn render_empty_message(area: Rect, buf: &mut Buffer, ctx: &TuiContext, msg: &st
         .render(area, buf);
 }
 
-/// Input handler for the ticket table.
-///
-/// Captures hjkl/arrow keys for navigation, left/right for pagination,
-/// and Enter for selection. This handler is reusable: the same instance
-/// works on both the ticket list page and the ticket detail children table.
-pub struct TicketTableHandler;
-
-impl InputHandler for TicketTableHandler {
-    fn handle_key(&self, key: KeyEvent) -> InputResult {
-        if key.modifiers != KeyModifiers::NONE {
-            return InputResult::Bubble;
-        }
-
-        match key.code {
-            // Navigation: up
-            KeyCode::Char('k') | KeyCode::Up => {
-                InputResult::Capture(Msg::Nav(NavMsg::TicketTableNavigate { delta: -1 }))
-            }
-            // Navigation: down
-            KeyCode::Char('j') | KeyCode::Down => {
-                InputResult::Capture(Msg::Nav(NavMsg::TicketTableNavigate { delta: 1 }))
-            }
-            // Pagination: previous page
-            KeyCode::Char('h') | KeyCode::Left => {
-                InputResult::Capture(Msg::Nav(NavMsg::TicketTablePageLeft))
-            }
-            // Pagination: next page
-            KeyCode::Char('l') | KeyCode::Right => {
-                InputResult::Capture(Msg::Nav(NavMsg::TicketTablePageRight))
-            }
-            // Selection
-            KeyCode::Enter => InputResult::Capture(Msg::Nav(NavMsg::TicketTableSelect)),
-            _ => InputResult::Bubble,
-        }
-    }
-
-    fn footer_commands(&self) -> Vec<FooterCommand> {
-        vec![
-            FooterCommand {
-                key_label: "j/k".to_string(),
-                description: "Navigate".to_string(),
-                common: false,
-            },
-            FooterCommand {
-                key_label: "h/l".to_string(),
-                description: "Page".to_string(),
-                common: false,
-            },
-            FooterCommand {
-                key_label: "Enter".to_string(),
-                description: "Select".to_string(),
-                common: false,
-            },
-        ]
-    }
-
-    fn name(&self) -> &str {
-        "ticket_table"
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
-
-    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
-
-    fn plain_key(code: KeyCode) -> KeyEvent {
-        make_key(code, KeyModifiers::NONE)
-    }
 
     fn make_ticket(id: &str, title: &str) -> Ticket {
         crate::test_support::ticket(id, title)
@@ -360,33 +282,6 @@ mod tests {
         assert!(m.selected_ticket().is_none());
     }
 
-    // ── Page size tests ───────────────────────────────────────────────
-
-    #[test]
-    fn update_page_size_from_area_height() {
-        let mut m = make_model_with_tickets(5);
-        m.page_size = 20;
-        // area_height 13 -> 13 - 3 chrome = 10 rows
-        assert!(m.update_page_size(13));
-        assert_eq!(m.page_size, 10);
-        assert_eq!(m.current_page, 0);
-        assert_eq!(m.selected_row, 0);
-    }
-
-    #[test]
-    fn update_page_size_no_change_returns_false() {
-        let mut m = make_model_with_tickets(5);
-        m.page_size = 10;
-        assert!(!m.update_page_size(13)); // 13 - 3 = 10, same
-    }
-
-    #[test]
-    fn update_page_size_zero_area_returns_false() {
-        let mut m = make_model_with_tickets(5);
-        assert!(!m.update_page_size(0));
-        assert!(!m.update_page_size(3)); // 3 - 3 = 0
-    }
-
     // ── Page info string ──────────────────────────────────────────────
 
     #[test]
@@ -396,128 +291,6 @@ mod tests {
         m.total_count = 25;
         m.current_page = 1;
         assert_eq!(m.page_info(), "Page 2/3 (25 total)");
-    }
-
-    // ── Handler tests ─────────────────────────────────────────────────
-
-    #[test]
-    fn handler_captures_j_as_navigate_down() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Char('j'));
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTableNavigate { delta: 1 })) => {}
-            other => panic!("expected navigate down, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_captures_k_as_navigate_up() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Char('k'));
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTableNavigate { delta: -1 })) => {}
-            other => panic!("expected navigate up, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_captures_arrow_down() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Down);
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTableNavigate { delta: 1 })) => {}
-            other => panic!("expected navigate down, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_captures_arrow_up() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Up);
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTableNavigate { delta: -1 })) => {}
-            other => panic!("expected navigate up, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_captures_h_as_page_left() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Char('h'));
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTablePageLeft)) => {}
-            other => panic!("expected page left, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_captures_l_as_page_right() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Char('l'));
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTablePageRight)) => {}
-            other => panic!("expected page right, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_captures_left_arrow_as_page_left() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Left);
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTablePageLeft)) => {}
-            other => panic!("expected page left, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_captures_right_arrow_as_page_right() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Right);
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTablePageRight)) => {}
-            other => panic!("expected page right, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_captures_enter_as_select() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Enter);
-        match handler.handle_key(key) {
-            InputResult::Capture(Msg::Nav(NavMsg::TicketTableSelect)) => {}
-            other => panic!("expected select, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn handler_bubbles_unrecognized_keys() {
-        let handler = TicketTableHandler;
-        let key = plain_key(KeyCode::Char('x'));
-        assert!(matches!(handler.handle_key(key), InputResult::Bubble));
-    }
-
-    #[test]
-    fn handler_bubbles_modified_keys() {
-        let handler = TicketTableHandler;
-        let key = make_key(KeyCode::Char('j'), KeyModifiers::CONTROL);
-        assert!(matches!(handler.handle_key(key), InputResult::Bubble));
-    }
-
-    #[test]
-    fn handler_has_footer_commands() {
-        let handler = TicketTableHandler;
-        let commands = handler.footer_commands();
-        assert!(!commands.is_empty());
-        assert!(commands.iter().any(|c| c.description == "Navigate"));
-        assert!(commands.iter().any(|c| c.description == "Page"));
-        assert!(commands.iter().any(|c| c.description == "Select"));
-    }
-
-    #[test]
-    fn handler_name() {
-        let handler = TicketTableHandler;
-        assert_eq!(handler.name(), "ticket_table");
     }
 
     // ── status_label tests ────────────────────────────────────────────

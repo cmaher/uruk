@@ -1,15 +1,12 @@
-use crate::keymap::Keymap;
 use crate::theme::{DEFAULT_THEME, Theme};
 
 /// Cross-cutting context passed to all TUI render functions.
 ///
-/// Holds the resolved theme and keymap so that widgets can access colors and
-/// key bindings without threading individual parameters through every call.
+/// Holds the resolved theme so that widgets can access colors without
+/// threading them through every call.
 #[derive(Debug, Clone)]
 pub struct TuiContext {
     pub theme: Theme,
-    #[allow(dead_code)]
-    pub keymap: Keymap,
 }
 
 impl TuiContext {
@@ -17,7 +14,6 @@ impl TuiContext {
     pub fn new(theme_name: &str) -> Self {
         Self {
             theme: Theme::resolve(theme_name),
-            keymap: Keymap::default(),
         }
     }
 

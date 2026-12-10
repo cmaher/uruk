@@ -84,20 +84,11 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
         | OverlayMsg::ActivityInputSubmit
         | OverlayMsg::ActivityInputCancelled => handle_activity_input_overlay(model, msg),
 
-        // === Title Input ===
-        OverlayMsg::OpenTitleInput
-        | OverlayMsg::TitleInputChar(_)
-        | OverlayMsg::TitleInputBackspace
-        | OverlayMsg::TitleInputSubmitRequest
-        | OverlayMsg::TitleInputSubmitted(_)
-        | OverlayMsg::TitleInputCancelled => handle_title_input_overlay(model, msg),
-
         // === Branch Input ===
         OverlayMsg::OpenBranchInput { .. }
         | OverlayMsg::BranchInputChar(_)
         | OverlayMsg::BranchInputBackspace
         | OverlayMsg::BranchInputSubmitRequest
-        | OverlayMsg::BranchInputSubmitted { .. }
         | OverlayMsg::BranchInputCancelled => handle_branch_input_overlay(model, msg),
 
         // === Settings Overlay ===
@@ -105,8 +96,7 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
         | OverlayMsg::SettingsEsc
         | OverlayMsg::SettingsNavigate { .. }
         | OverlayMsg::SettingsActivate
-        | OverlayMsg::ThemeSelected(_)
-        | OverlayMsg::SettingsClosed => handle_settings_overlay(model, msg),
+        | OverlayMsg::ThemeSelected(_) => handle_settings_overlay(model, msg),
 
         // === Help Overlay ===
         OverlayMsg::OpenHelp | OverlayMsg::HelpClosed => handle_help_overlay(model, msg),
@@ -635,45 +625,6 @@ fn handle_activity_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, V
     }
 }
 
-/// Handle title input overlay messages.
-///
-/// These overlays are no longer used by the create ticket flow (which now uses
-/// $EDITOR), but the handlers remain for backward compatibility.
-fn handle_title_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
-    match msg {
-        OverlayMsg::OpenTitleInput => {
-            model.open_overlay(ActiveOverlay::TitleInput {
-                buffer: String::new(),
-            });
-            (model, vec![])
-        }
-        OverlayMsg::TitleInputChar(c) => {
-            if let Some(ActiveOverlay::TitleInput { ref mut buffer }) = model.active_overlay {
-                buffer.push(c);
-            }
-            (model, vec![])
-        }
-        OverlayMsg::TitleInputBackspace => {
-            if let Some(ActiveOverlay::TitleInput { ref mut buffer }) = model.active_overlay {
-                buffer.pop();
-            }
-            (model, vec![])
-        }
-        OverlayMsg::TitleInputSubmitRequest => {
-            if let Some(ActiveOverlay::TitleInput { .. }) = model.active_overlay {
-                model.close_overlay();
-            }
-            (model, vec![])
-        }
-        OverlayMsg::TitleInputSubmitted(_) => (model, vec![]),
-        OverlayMsg::TitleInputCancelled => {
-            model.close_overlay();
-            (model, vec![])
-        }
-        _ => (model, vec![]),
-    }
-}
-
 /// Handle settings overlay messages.
 fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
@@ -688,10 +639,6 @@ fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd
         }
         OverlayMsg::SettingsActivate => handle_settings_activate(model),
         OverlayMsg::ThemeSelected(name) => super::live::pick_theme(model, name),
-        OverlayMsg::SettingsClosed => {
-            model.close_overlay();
-            (model, vec![])
-        }
         _ => (model, vec![]),
     }
 }
@@ -739,7 +686,6 @@ fn handle_branch_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec
             }
             (model, vec![])
         }
-        OverlayMsg::BranchInputSubmitted { .. } => (model, vec![]),
         OverlayMsg::BranchInputCancelled => {
             model.close_overlay();
             (model, vec![])
@@ -1418,9 +1364,6 @@ mod tests {
             model.active_overlay,
             Some(ActiveOverlay::Settings { .. })
         ));
-
-        let (model, _) = handle_overlay(model, OverlayMsg::SettingsClosed);
-        assert!(model.active_overlay.is_none());
     }
 
     #[test]

@@ -348,22 +348,6 @@ impl TicketTableModel {
         }
     }
 
-    /// Update page size based on render area height. Returns true if the
-    /// page size changed.
-    pub fn update_page_size(&mut self, area_height: u16) -> bool {
-        // 3 lines of chrome: 1 top border + 1 header row + 1 bottom border
-        let chrome = 3u16;
-        let available = area_height.saturating_sub(chrome) as usize;
-        if available > 0 && available != self.page_size {
-            self.page_size = available;
-            self.current_page = 0;
-            self.selected_row = 0;
-            true
-        } else {
-            false
-        }
-    }
-
     /// Returns the currently selected ticket, if any.
     pub fn selected_ticket(&self) -> Option<&Ticket> {
         self.page_rows().get(self.selected_row).map(|r| &r.ticket)
@@ -513,8 +497,6 @@ pub enum ActiveOverlay {
     },
     /// Add-activity text input for a ticket.
     ActivityInput { ticket_id: String, buffer: String },
-    /// Title input text overlay.
-    TitleInput { buffer: String },
     /// Branch input text overlay for a specific ticket.
     BranchInput { buffer: String, ticket_id: String },
     /// Settings overlay.

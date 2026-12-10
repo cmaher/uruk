@@ -16,7 +16,6 @@ use super::components::priority_picker::render_priority_picker;
 use super::components::settings_overlay::render_settings_overlay;
 use super::components::status::render_status;
 use super::components::text_input::render_text_input;
-use super::components::title_input::render_title_input;
 use super::components::type_menu::render_type_menu;
 use super::input::FooterCommand;
 use super::model::{ActiveOverlay, Model};
@@ -127,7 +126,6 @@ fn overlay_footer_commands(overlay: &ActiveOverlay) -> Vec<FooterCommand> {
     use super::components::priority_picker;
     use super::components::settings_overlay;
     use super::components::text_input;
-    use super::components::title_input;
     use super::components::type_menu;
 
     match overlay {
@@ -141,7 +139,6 @@ fn overlay_footer_commands(overlay: &ActiveOverlay) -> Vec<FooterCommand> {
         ActiveOverlay::ProjectPicker { .. } => super::components::project_picker::footer_commands(),
         ActiveOverlay::ActivityInput { .. } => text_input::footer_commands(),
         ActiveOverlay::BranchInput { .. } => text_input::footer_commands(),
-        ActiveOverlay::TitleInput { .. } => title_input::footer_commands(),
         ActiveOverlay::Settings { .. } => settings_overlay::footer_commands(),
         ActiveOverlay::Help => help_overlay::footer_commands(),
         ActiveOverlay::StatusPicker { .. } => super::components::status_picker::footer_commands(),
@@ -227,9 +224,6 @@ fn render_active_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: 
         }
         Some(ActiveOverlay::BranchInput { .. }) => {
             render_text_input(area, buf, ctx, model, " Branch ");
-        }
-        Some(ActiveOverlay::TitleInput { .. }) => {
-            render_title_input(area, buf, ctx, model);
         }
         Some(ActiveOverlay::Settings { .. }) => {
             render_settings_overlay(area, buf, ctx, model);

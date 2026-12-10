@@ -81,7 +81,7 @@ fn handle_key(model: Model, key: crossterm::event::KeyEvent) -> (Model, Vec<Cmd>
 fn dispatch_overlay_key(overlay: &ActiveOverlay, key: crossterm::event::KeyEvent) -> Msg {
     use super::components::{
         create_action_menu, force_close_confirm, goto_menu, help_overlay, priority_picker,
-        project_picker, settings_overlay, text_input, title_input, type_menu,
+        project_picker, settings_overlay, text_input, type_menu,
     };
 
     match overlay {
@@ -104,7 +104,6 @@ fn dispatch_overlay_key(overlay: &ActiveOverlay, key: crossterm::event::KeyEvent
                 _ => Msg::Overlay(OverlayMsg::Consumed),
             }
         }
-        ActiveOverlay::TitleInput { .. } => title_input::handle_key(key),
         ActiveOverlay::Settings { .. } => settings_overlay::handle_key(key),
         ActiveOverlay::Help => help_overlay::handle_key(key),
         ActiveOverlay::StatusPicker { .. } => super::components::status_picker::handle_key(key),

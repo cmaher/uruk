@@ -5,7 +5,6 @@ pub mod force_close_confirm;
 pub mod goto_menu;
 pub mod header;
 pub mod help_overlay;
-pub mod hyperlink;
 pub mod overlay;
 pub mod priority_picker;
 pub mod project_picker;
@@ -16,9 +15,7 @@ pub mod status_picker;
 pub mod table;
 pub mod text_input;
 pub mod ticket_table;
-pub mod title_input;
 pub mod type_menu;
 pub mod view_picker;
 
-pub use hyperlink::{format_pr_short, render_hyperlink, supports_osc8};
 pub use table::ThemedTable;
