@@ -474,6 +474,9 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
         | DataMsg::RoadmapsLoaded { .. }
         | DataMsg::RoadmapLoaded { .. }) => return handle_plan_data(model, msg),
         DataMsg::DetailLoaded(result) => {
+            if let Ok(detail) = &result {
+                super::pages::ticket_body::replace_body(&mut model, &detail.ticket);
+            }
             if let Some(ref mut detail_model) = model.ticket_detail {
                 match result {
                     // An answer for a ticket this page no longer shows is stale.

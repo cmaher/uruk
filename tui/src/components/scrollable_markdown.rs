@@ -40,6 +40,7 @@ pub fn render_scrollable_markdown(
     // Update cached metrics for use by the next scroll action.
     scroll.last_body_height.set(visible_height.max(1));
     scroll.last_total_lines.set(total);
+    scroll.last_width.set(area.width as usize);
 
     // Clamp scroll offset to valid range.
     let max_offset = total.saturating_sub(visible_height);
@@ -72,6 +73,7 @@ mod tests {
             scroll_offset: offset,
             last_body_height: Cell::new(0),
             last_total_lines: Cell::new(0),
+            last_width: Cell::new(0),
         }
     }
 

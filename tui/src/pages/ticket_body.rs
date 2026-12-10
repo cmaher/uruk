@@ -77,6 +77,31 @@ fn render_body_pane(body_model: &TicketBodyModel, area: Rect, buf: &mut Buffer, 
     render_scrollable_markdown(&body_model.body, area, buf, ctx, &body_model.scroll);
 }
 
+/// A fetched ticket replaces the open body page's text when it is that
+/// ticket, keeping the scroll position (clamped to the new length).
+pub fn replace_body(model: &mut Model, ticket: &urukui::api::Ticket) {
+    let Some(body_model) = model
+        .ticket_body
+        .as_mut()
+        .filter(|b| b.ticket_id == ticket.id)
+    else {
+        return;
+    };
+    body_model.title = ticket.title.clone();
+    body_model.body = ticket.body.clone();
+    let width = body_model.scroll.last_width.get();
+    if width > 0 {
+        let colors = crate::markdown::MarkdownColors {
+            text: ratatui::style::Color::Reset,
+            heading: ratatui::style::Color::Reset,
+            code: ratatui::style::Color::Reset,
+            dim: ratatui::style::Color::Reset,
+        };
+        let total = crate::markdown::render_markdown(&body_model.body, width, &colors).len();
+        body_model.scroll.clamp_to(total);
+    }
+}
+
 /// Initialize the body model for a ticket. No async fetch needed since body text
 /// is passed in directly.
 pub fn init_body_model(model: &mut Model, ticket_id: String, title: String, body: String) {

@@ -95,6 +95,9 @@ pub struct ScrollableMarkdownModel {
     pub last_body_height: Cell<usize>,
     /// Rendered line count from the last render, used to clamp scroll.
     pub last_total_lines: Cell<usize>,
+    /// Width of the body pane from the last render (0: not rendered yet),
+    /// used to measure replaced content.
+    pub last_width: Cell<usize>,
 }
 
 impl Default for ScrollableMarkdownModel {
@@ -103,6 +106,7 @@ impl Default for ScrollableMarkdownModel {
             scroll_offset: 0,
             last_body_height: Cell::new(0),
             last_total_lines: Cell::new(0),
+            last_width: Cell::new(0),
         }
     }
 }
@@ -113,11 +117,19 @@ impl Clone for ScrollableMarkdownModel {
             scroll_offset: self.scroll_offset,
             last_body_height: self.last_body_height.clone(),
             last_total_lines: self.last_total_lines.clone(),
+            last_width: self.last_width.clone(),
         }
     }
 }
 
 impl ScrollableMarkdownModel {
+    /// The content now has `total` rendered lines: clamp the offset to it.
+    pub fn clamp_to(&mut self, total: usize) {
+        self.last_total_lines.set(total);
+        let height = self.last_body_height.get().max(1);
+        self.scroll_offset = self.scroll_offset.min(total.saturating_sub(height));
+    }
+
     /// Scroll down by the given number of lines, clamped to the maximum offset.
     pub fn scroll_down(&mut self, delta: usize) {
         let total = self.last_total_lines.get();
@@ -630,11 +642,7 @@ impl Model {
             ticket_activities: None,
             ticket_body: None,
             help_page: HelpPageModel {
-                scroll: ScrollableMarkdownModel {
-                    scroll_offset: 0,
-                    last_body_height: Cell::new(0),
-                    last_total_lines: Cell::new(0),
-                },
+                scroll: ScrollableMarkdownModel::default(),
             },
             pending_theme_swap: None,
             theme: None,
@@ -722,6 +730,7 @@ mod tests {
             scroll_offset: offset,
             last_body_height: Cell::new(height),
             last_total_lines: Cell::new(total),
+            last_width: Cell::new(0),
         }
     }
 

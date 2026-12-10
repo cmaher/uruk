@@ -77,6 +77,11 @@ fn page_refetch(model: &Model, batch: &ChangeBatch, everything: bool) -> Cmd {
         PageId::TicketDetail { ticket_id } if names(ticket_id) => {
             crate::pages::ticket_detail::build_detail_fetch_cmd(model)
         }
+        PageId::TicketBody { ticket_id, .. } if names(ticket_id) => {
+            Cmd::Fetch(FetchCmd::TicketDetail {
+                ticket_id: ticket_id.clone(),
+            })
+        }
         PageId::TicketActivities { ticket_id, .. } if names(ticket_id) => model
             .ticket_activities
             .as_ref()
@@ -301,6 +306,44 @@ mod tests {
             feature_id: "F-1".into(),
         };
         refresh_keeps_the_page_filled(model, target);
+    }
+
+    #[test]
+    fn a_change_to_the_open_body_page_replaces_its_body() {
+        let long: String = (0..100).map(|i| format!("line {i}\n\n")).collect();
+        let page = PageId::TicketBody {
+            ticket_id: "p-1".into(),
+            title: "Old".into(),
+            body: long,
+        };
+        let (mut model, _) = update(Model::initial(), Msg::Nav(NavMsg::Push(page)));
+        let scroll = &mut model.ticket_body.as_mut().unwrap().scroll;
+        scroll.last_width.set(40);
+        scroll.last_body_height.set(10);
+        scroll.last_total_lines.set(199);
+        scroll.scroll_offset = 80;
+
+        let msgs = vec![change(ChangeKind::Ticket, &["x-1"]), Msg::ChangesDue];
+        let (model, cmds) = send(model, msgs);
+        assert!(fetches(&cmds).is_empty());
+
+        let msgs = vec![change(ChangeKind::Ticket, &["p-1"]), Msg::ChangesDue];
+        let (model, cmds) = send(model, msgs);
+        assert!(matches!(
+            fetches(&cmds).as_slice(),
+            [FetchCmd::TicketDetail { ticket_id }] if ticket_id == "p-1"
+        ));
+
+        let mut detail = crate::test_support::detail("p-1", "p");
+        detail.ticket.title = "New".into();
+        detail.ticket.body = (0..20).map(|i| format!("row {i}\n\n")).collect();
+        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Ok(Box::new(detail)))));
+        let (model, _) = update(model, msg);
+        let body = model.ticket_body.as_ref().unwrap();
+        assert_eq!(body.title, "New");
+        assert!(body.body.starts_with("row 0"));
+        // 20 paragraphs render to 20 lines: at most 10 with 10 visible.
+        assert_eq!(body.scroll.scroll_offset, 10);
     }
 
     #[test]
