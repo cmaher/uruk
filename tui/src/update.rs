@@ -34,6 +34,9 @@ pub fn update(model: Model, msg: Msg) -> (Model, Vec<Cmd>) {
         Msg::TicketOpResult(result) => super::ticket_ops::result(model, *result),
         Msg::PlanOp(op) => super::plan_ops::request(model, op),
         Msg::PlanOpResult(result) => super::plan_ops::result(model, *result),
+        Msg::Changed { kind, ids } => super::live::changed(model, kind, ids),
+        Msg::ChangesDue => super::live::due(model),
+        Msg::Live(status) => super::live::status(model, status),
     }
 }
 
@@ -336,7 +339,7 @@ fn activities_refresh(am: &mut super::model::TicketActivitiesModel) -> Cmd {
 }
 
 /// Build the fetch command for the current activities model state.
-fn activities_fetch_cmd(am: &super::model::TicketActivitiesModel) -> Cmd {
+pub(crate) fn activities_fetch_cmd(am: &super::model::TicketActivitiesModel) -> Cmd {
     let author_filter = if am.author_index == 0 {
         None
     } else {

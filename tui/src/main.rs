@@ -8,6 +8,7 @@ mod editor;
 pub mod input;
 #[allow(dead_code)]
 mod keymap;
+mod live;
 mod markdown;
 mod model;
 mod msg;
@@ -162,6 +163,7 @@ async fn tea_loop(
     let mut model = Model::initial();
     // The startup check already loaded the views; the list starts on the first.
     pages::tickets_list::set_views(&mut model, views);
+    cmd_runner.execute(cmd::Cmd::SubscribeEvents);
 
     // The working directory's project is the default for new tickets.
     if let Ok(cwd) = std::env::current_dir() {

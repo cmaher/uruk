@@ -13,12 +13,13 @@ use futures_util::StreamExt;
 use reqwest::Method;
 use serde_json::json;
 use urukui::api::{
-    AddActivity, ChangeEvent, ChangeKind, CreateTicket, Edge, EdgeDirection, EdgeKind, Feature,
-    FeatureCounts, PlanStatus, Project, Rank, Repo, Roadmap, Ticket, TicketCounts, TicketDetail,
-    TicketStatus, TicketType, UpdateFeature, UpdateSettings, UpdateTicket, View,
+    AddActivity, ChangeKind, CreateTicket, Edge, EdgeDirection, EdgeKind, Feature, FeatureCounts,
+    PlanStatus, Project, Rank, Repo, Roadmap, Ticket, TicketCounts, TicketDetail, TicketStatus,
+    TicketType, UpdateFeature, UpdateSettings, UpdateTicket, View,
 };
 use urukui::client::{ClientError, EventBytes, UrukClient};
 use urukui::remote::{self, Target};
+use urukui::sse::{SseParser, parse_change};
 
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 const EVENT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -133,7 +134,7 @@ async fn exercise(c: &UrukClient, key: &str, home: &Path) {
     let (roadmap, feature) = exercise_planning(c, key).await;
     let events = c.events().await.unwrap();
     let child = exercise_tickets(c, key, &feature.id).await;
-    wait_for_ticket_event(events, &child).await;
+    wait_for_event(events, ChangeKind::Ticket, &child).await;
 
     let feature = c.get_feature(&feature.id).await.unwrap();
     let one_closed = TicketCounts {
@@ -571,27 +572,28 @@ async fn post<T: serde::de::DeserializeOwned>(
         .unwrap()
 }
 
-/// Reads the event stream until a `ticket` event naming `id` arrives (bounded).
-async fn wait_for_ticket_event(mut events: EventBytes, id: &str) {
-    let mut buffer = String::new();
+/// Reads the event stream through the TUI's parser until a `kind` event
+/// naming `id` arrives (bounded).
+async fn wait_for_event(mut events: EventBytes, kind: ChangeKind, id: &str) {
+    let mut parser = SseParser::new();
+    let mut seen = Vec::new();
     let found = tokio::time::timeout(EVENT_TIMEOUT, async {
         while let Some(chunk) = events.next().await {
-            buffer.push_str(&String::from_utf8(chunk.unwrap()).unwrap());
-            let complete = &buffer[..buffer.rfind('\n').map_or(0, |i| i + 1)];
-            let hit = complete
-                .lines()
-                .filter_map(|l| l.strip_prefix("data:"))
-                .any(|data| {
-                    let event: ChangeEvent = serde_json::from_str(data.trim()).unwrap();
-                    assert_ne!(event.kind, ChangeKind::Unknown, "{data}");
-                    event.kind == ChangeKind::Ticket && event.ids.iter().any(|i| i == id)
-                });
+            let batch = parser.feed(&chunk.unwrap());
+            let hit = batch.iter().map(|d| parse_change(d)).any(|event| {
+                assert!(
+                    !matches!(event.kind, ChangeKind::Unknown | ChangeKind::Reset),
+                    "{event:?}"
+                );
+                event.kind == kind && event.ids.iter().any(|i| i == id)
+            });
             if hit {
                 return true;
             }
+            seen.extend(batch);
         }
         false
     })
     .await;
-    assert_eq!(found, Ok(true), "no ticket event for {id} in:\n{buffer}");
+    assert_eq!(found, Ok(true), "no {kind:?} event for {id} in {seen:?}");
 }

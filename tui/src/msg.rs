@@ -1,12 +1,13 @@
 use crate::draft::Draft;
 use crossterm::event::KeyEvent;
 use urukui::api::{
-    Activity, Feature, PlanStatus, Rank, Roadmap, Ticket, TicketDetail, TicketListItem, TicketType,
-    UpdateTicket, View,
+    Activity, ChangeKind, Feature, PlanStatus, Rank, Roadmap, Ticket, TicketDetail, TicketListItem,
+    TicketType, UpdateTicket, View,
 };
 use urukui::client::ClientError;
 
 use super::components::banner::BannerVariant;
+use super::model::LiveStatus;
 use super::navigation::{PageId, TabId};
 use super::plan::{PlanKind, PlanNav};
 
@@ -50,6 +51,13 @@ pub enum Msg {
     PlanOp(PlanOpMsg),
     /// A feature or roadmap operation result (rollback on error).
     PlanOpResult(Box<PlanOpResult>),
+    /// The server says something changed (`Reset`: refetch everything, as
+    /// after a reconnect). Merged over a short window, then refetched.
+    Changed { kind: ChangeKind, ids: Vec<String> },
+    /// The coalescing window closed: refetch what the changes touched.
+    ChangesDue,
+    /// The event stream connected or dropped.
+    Live(LiveStatus),
 }
 
 /// Messages produced by overlay components.

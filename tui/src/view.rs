@@ -56,7 +56,13 @@ pub fn view(model: &Model, frame: &mut Frame, ctx: &TuiContext) {
     .split(area);
 
     // Header: tab bar
-    render_header(chunks[0], frame.buffer_mut(), ctx, &model.navigation_model);
+    render_header(
+        chunks[0],
+        frame.buffer_mut(),
+        ctx,
+        &model.navigation_model,
+        model.live,
+    );
 
     // Sub-header: banner takes priority over status
     if let Some(ref banner) = model.banner {

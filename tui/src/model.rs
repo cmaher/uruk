@@ -1,7 +1,10 @@
 use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use urukui::api::{Activity, Feature, Roadmap, Ticket, TicketDetail, TicketListItem, View};
+use urukui::api::{
+    Activity, ChangeKind, Feature, Roadmap, Ticket, TicketDetail, TicketListItem, View,
+};
 
 use super::components::banner::BannerVariant;
 use super::input::{GlobalHandler, InputStack};
@@ -500,6 +503,20 @@ pub enum ActiveOverlay {
     },
 }
 
+/// The state of the `/api/events` stream, shown in the header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveStatus {
+    /// The first connect has not finished.
+    Connecting,
+    Open,
+    /// The stream failed or ended; retrying with backoff.
+    Reconnecting,
+}
+
+/// Change events collected during one coalescing window: each kind with the
+/// IDs it named.
+pub type ChangeBatch = HashMap<ChangeKind, HashSet<String>>;
+
 /// Which level the settings overlay is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsLevel {
@@ -549,6 +566,11 @@ pub struct Model {
     /// When set, the tea loop should swap the theme on ctx before the next render.
     /// Cleared after each swap.
     pub pending_theme_swap: Option<String>,
+    /// The live-update stream's state.
+    pub live: LiveStatus,
+    /// Changes waiting for the coalescing window to close (`None`: no
+    /// window open).
+    pub changes: Option<ChangeBatch>,
     /// The project containing the working directory: the default project
     /// for new top-level tickets.
     pub default_project: Option<String>,
@@ -589,6 +611,8 @@ impl Model {
                 },
             },
             pending_theme_swap: None,
+            live: LiveStatus::Connecting,
+            changes: None,
             default_project: None,
         }
     }

@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use crate::context::TuiContext;
+use crate::model::LiveStatus;
 use crate::navigation::{NavigationModel, TabId};
 
 /// Render a tab bar header into the given area.
@@ -36,7 +37,24 @@ fn tab_display_text(tab: TabId) -> String {
     format!(" ({}){}  ", shortcut, rest.to_lowercase())
 }
 
-pub fn render_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, nav: &NavigationModel) {
+/// The live-update indicator: its text and colour.
+fn live_indicator(ctx: &TuiContext, live: LiveStatus) -> Span<'static> {
+    let theme = &ctx.theme;
+    let (text, fg) = match live {
+        LiveStatus::Connecting => (" ○ connecting ", theme.base_content),
+        LiveStatus::Open => (" ● live ", theme.success),
+        LiveStatus::Reconnecting => (" ○ reconnecting ", theme.warning),
+    };
+    Span::styled(text, Style::default().bg(theme.base_200).fg(fg))
+}
+
+pub fn render_header(
+    area: Rect,
+    buf: &mut Buffer,
+    ctx: &TuiContext,
+    nav: &NavigationModel,
+    live: LiveStatus,
+) {
     let theme = &ctx.theme;
 
     // Fill the entire header row with base_200 background first.
@@ -58,6 +76,11 @@ pub fn render_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, nav: &Navig
 
     let line = Line::from(spans);
     line.render(area, buf);
+
+    let indicator = live_indicator(ctx, live);
+    let width = (indicator.width() as u16).min(area.width);
+    let right = Rect::new(area.x + area.width - width, area.y, width, 1);
+    Line::from(indicator).render(right, buf);
 }
 
 #[cfg(test)]
@@ -74,7 +97,7 @@ mod tests {
         let nav = NavigationModel::initial();
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
-        render_header(area, &mut buf, &ctx, &nav);
+        render_header(area, &mut buf, &ctx, &nav, LiveStatus::Open);
     }
 
     #[test]
@@ -83,7 +106,7 @@ mod tests {
         let nav = NavigationModel::initial();
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
-        render_header(area, &mut buf, &ctx, &nav);
+        render_header(area, &mut buf, &ctx, &nav, LiveStatus::Open);
 
         let rendered: String = (0..area.width)
             .map(|x| {
@@ -100,12 +123,31 @@ mod tests {
     }
 
     #[test]
+    fn live_indicator_shows_at_the_right_edge() {
+        let ctx = make_ctx();
+        let nav = NavigationModel::initial();
+        let area = Rect::new(0, 0, 100, 1);
+        for (live, text) in [
+            (LiveStatus::Connecting, "connecting"),
+            (LiveStatus::Open, "live"),
+            (LiveStatus::Reconnecting, "reconnecting"),
+        ] {
+            let mut buf = Buffer::empty(area);
+            render_header(area, &mut buf, &ctx, &nav, live);
+            let row: String = (0..area.width)
+                .map(|x| buf.cell((x, 0)).unwrap().symbol().to_string())
+                .collect();
+            assert!(row.trim_end().ends_with(text), "{row}");
+        }
+    }
+
+    #[test]
     fn active_tab_uses_primary_colors() {
         let ctx = make_ctx();
         let nav = NavigationModel::initial(); // active_tab = Tickets
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
-        render_header(area, &mut buf, &ctx, &nav);
+        render_header(area, &mut buf, &ctx, &nav, LiveStatus::Open);
 
         // The first tab cell (x=0) should have primary background
         let cell = buf.cell((0, 0)).unwrap();
@@ -121,7 +163,7 @@ mod tests {
         let nav = NavigationModel::initial(); // active_tab = Tickets
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
-        render_header(area, &mut buf, &ctx, &nav);
+        render_header(area, &mut buf, &ctx, &nav, LiveStatus::Open);
 
         // Find a cell in the "help" tab area (well past the first tab)
         // First tab "(t)ickets  " is ~13 chars, so x=15 should be in help
@@ -139,7 +181,7 @@ mod tests {
         nav.active_tab = TabId::Help;
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
-        render_header(area, &mut buf, &ctx, &nav);
+        render_header(area, &mut buf, &ctx, &nav, LiveStatus::Open);
 
         // First tab should now be inactive (base_200)
         let cell = buf.cell((0, 0)).unwrap();

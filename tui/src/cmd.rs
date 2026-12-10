@@ -1,6 +1,8 @@
+use std::time::Duration;
+
 use urukui::api::Ticket;
 
-use super::msg::{PlanOpMsg, PlanRollback, QueryTarget, Rollback, TicketOpMsg};
+use super::msg::{Msg, PlanOpMsg, PlanRollback, QueryTarget, Rollback, TicketOpMsg};
 
 /// Commands returned by the update function to be executed by the command runner.
 ///
@@ -30,6 +32,12 @@ pub enum Cmd {
         op: PlanOpMsg,
         rollback: Option<PlanRollback>,
     },
+    /// Stream `/api/events` for the rest of the session, reconnecting with
+    /// backoff; sends `Msg::Live`, `Msg::Changed` (a `Reset` after each
+    /// reconnect).
+    SubscribeEvents,
+    /// Send `msg` after `delay`.
+    After { delay: Duration, msg: Box<Msg> },
     /// Break out of the TEA loop and spawn $EDITOR for ticket creation.
     /// After the editor exits, the TEA loop re-enters with the parsed result.
     ///

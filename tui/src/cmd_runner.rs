@@ -1,11 +1,16 @@
+use std::time::Duration;
+
+use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use urukui::api::{
-    AddActivity, CreateTicket, TicketListItem, TicketStatus, UpdateFeature, UpdateTicket,
+    AddActivity, ChangeKind, CreateTicket, TicketListItem, TicketStatus, UpdateFeature,
+    UpdateTicket,
 };
-use urukui::client::{ClientError, UrukClient};
+use urukui::client::{ClientError, EventBytes, UrukClient};
+use urukui::sse::{SseParser, parse_change};
 
 use super::cmd::{Cmd, FetchCmd};
-use super::model::QUERY_PAGE_LIMIT;
+use super::model::{LiveStatus, QUERY_PAGE_LIMIT};
 use super::msg::{
     DataMsg, Msg, PendingTicket, PlanOpMsg, PlanOpResult, PlanRollback, QueryPage, Rollback,
     TicketOpMsg, TicketOpResult,
@@ -14,6 +19,11 @@ use super::plan::{PlanKind, status_name};
 
 /// Author recorded on activities added from the TUI.
 pub const ACTIVITY_AUTHOR: &str = "tui";
+
+/// First reconnect delay of the event stream; doubles per failure.
+const BACKOFF_BASE: Duration = Duration::from_secs(1);
+/// Longest reconnect delay of the event stream.
+const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
 /// Executes `Cmd` values produced by the update function and sends result
 /// `Msg`s back through the event channel.
@@ -49,6 +59,16 @@ impl CmdRunner {
             Cmd::Fetch(fetch) => self.execute_fetch(fetch),
             Cmd::TicketOp { op, rollback } => self.execute_ticket_op(op, rollback),
             Cmd::PlanOp { op, rollback } => self.execute_plan_op(op, rollback),
+            Cmd::SubscribeEvents => {
+                tokio::spawn(run_event_stream(self.client.clone(), self.msg_tx.clone()));
+            }
+            Cmd::After { delay, msg } => {
+                let tx = self.msg_tx.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    let _ = tx.send(*msg);
+                });
+            }
             Cmd::SpawnEditor { .. } | Cmd::EditTicket { .. } => {
                 // Handled by the TEA loop directly, not by CmdRunner.
             }
@@ -175,6 +195,52 @@ async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
             let result = client.get_feature(&id).await.map_err(text);
             DataMsg::FeatureLoaded { id, result }
         }
+    }
+}
+
+/// Forward one connection's change events until it fails or ends.
+async fn forward_events(mut stream: EventBytes, tx: &mpsc::UnboundedSender<Msg>) {
+    let mut parser = SseParser::new();
+    while let Some(Ok(chunk)) = stream.next().await {
+        for event in parser.feed(&chunk).iter().map(|d| parse_change(d)) {
+            let _ = tx.send(Msg::Changed {
+                kind: event.kind,
+                ids: event.ids,
+            });
+        }
+    }
+}
+
+/// The wait before reconnect attempt `attempt` (0-based): 1 s doubling to 30 s.
+fn backoff(attempt: u32) -> Duration {
+    BACKOFF_BASE
+        .saturating_mul(2u32.saturating_pow(attempt))
+        .min(BACKOFF_MAX)
+}
+
+/// Read `/api/events` into `tx` until the TUI exits. A failed or ended
+/// stream reconnects with backoff; a connect after a failure sends a `Reset`
+/// change, since events may have been missed meanwhile.
+async fn run_event_stream(client: UrukClient, tx: mpsc::UnboundedSender<Msg>) {
+    let mut attempt = 0;
+    while !tx.is_closed() {
+        if let Ok(stream) = client.events().await {
+            if attempt > 0 {
+                let resync = Msg::Changed {
+                    kind: ChangeKind::Reset,
+                    ids: vec![],
+                };
+                let _ = tx.send(resync);
+            }
+            attempt = 0;
+            let _ = tx.send(Msg::Live(LiveStatus::Open));
+            forward_events(stream, &tx).await;
+        }
+        if tx.send(Msg::Live(LiveStatus::Reconnecting)).is_err() {
+            return;
+        }
+        tokio::time::sleep(backoff(attempt)).await;
+        attempt += 1;
     }
 }
 
@@ -412,6 +478,33 @@ mod tests {
             }
             other => panic!("expected op result, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn backoff_doubles_from_one_second_to_thirty() {
+        let secs: Vec<u64> = (0..7).map(|a| backoff(a).as_secs()).collect();
+        assert_eq!(secs, vec![1, 2, 4, 8, 16, 30, 30]);
+        assert_eq!(backoff(u32::MAX), BACKOFF_MAX);
+    }
+
+    #[tokio::test]
+    async fn event_stream_reports_reconnecting_when_server_unavailable() {
+        let (runner, mut rx) = make_runner();
+        runner.execute(Cmd::SubscribeEvents);
+        assert!(matches!(
+            rx.recv().await.unwrap(),
+            Msg::Live(LiveStatus::Reconnecting)
+        ));
+    }
+
+    #[tokio::test]
+    async fn after_sends_its_msg_later() {
+        let (runner, mut rx) = make_runner();
+        runner.execute(Cmd::After {
+            delay: Duration::from_millis(1),
+            msg: Box::new(Msg::ChangesDue),
+        });
+        assert!(matches!(rx.recv().await.unwrap(), Msg::ChangesDue));
     }
 
     #[test]

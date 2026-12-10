@@ -29,12 +29,13 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `main.rs` — Entry point: startup check (unreachable server → message, exit 1), terminal setup/teardown, TEA loop
 - `editor.rs` — `$EDITOR` hand-off for `SpawnEditor` / `EditTicket` (no network calls)
 - `draft.rs` — `Draft`: editor text kept until the server accepts it; a parse error or refusal reopens the action menu on it
+- `live.rs` — Live updates: `Msg::Changed` merged over 150 ms, then one refetch of the visible data per window (`reset`/unknown kinds refetch everything)
 - `ticket_ops.rs` — Ticket operations: optimistic model change, rollback on error, refetch on success, force-close retry
 - `model.rs` — `Model` (all application state), sub-models, `LoadState<T>`
 - `update.rs` — Pure update function: `update(Model, Msg) -> (Model, Vec<Cmd>)`
 - `view.rs` — Pure view function: renders model to ratatui frame
 - `cmd.rs` — `Cmd` enum (side effects) and `FetchCmd` (one variant per server read)
-- `cmd_runner.rs` — Executes `Cmd` values, spawns async tasks, sends results as `Msg`
+- `cmd_runner.rs` — Executes `Cmd` values, spawns async tasks, sends results as `Msg`; runs the `/api/events` stream (reconnect with backoff 1 s doubling to 30 s, then a `reset`)
 - `msg.rs` — `Msg` enum, `NavMsg`, `OverlayMsg`, `DataMsg`, operation request/result enums
 - `input.rs` — `InputStack` and `InputHandler` trait (focus stack for key event dispatch)
 - `navigation.rs` — `NavigationModel`, `TabId`, `PageId` (tab switching, page stack)
@@ -53,6 +54,7 @@ The library target holds the uruk-server I/O layer, so the binary and `tests/` s
 - `remote.rs` — `Target` resolution, same rules and messages as `packages/cli/src/remote.ts`: `URUK_URL`, then `[remote] url` in `$URUK_HOME/config.toml`, else the socket
 - `api.rs` — serde wire types mirroring `packages/contract` (only fields the TUI reads; enums have an `Unknown` catch-all)
 - `client.rs` — `UrukClient` (reqwest over the Unix socket or http(s)): one method per route, `{data}` → `Ok`, error envelope → `ClientError::Api(ApiError)`, the CLI's unreachable messages, `events()` as raw SSE bytes
+- `sse.rs` — Incremental SSE parser (the web UI's rules) and `parse_change` (unparsable data counts as `reset`)
 
 ### Pages (`pages/`)
 
@@ -69,7 +71,7 @@ Each page implements the `Component` trait and handles a specific view:
 
 Reusable rendering components (not navigation pages):
 
-- `header.rs` — Top tab bar with active tab indicator
+- `header.rs` — Top tab bar with active tab indicator and the live-update status (connecting / live / reconnecting)
 - `footer.rs` — Bottom key-info bar showing available commands
 - `banner.rs` — Success/error notification banner with auto-dismiss
 - `status.rs` — Status message display in the header area
