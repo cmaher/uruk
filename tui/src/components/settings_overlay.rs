@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -45,13 +45,10 @@ fn is_light_theme(name: &str) -> bool {
 
 /// Handle a key event for the settings overlay.
 ///
-/// All keys are captured (modal); Ctrl+C quits, as on the pages. h/l switch
+/// All keys are captured (modal; Ctrl+C never reaches overlays). h/l switch
 /// columns, j/k navigate (k from the top of a column
 /// reaches "Follow the OS"), Space/Enter applies, Esc closes.
 pub fn handle_key(key: KeyEvent) -> Msg {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-        return Msg::Quit;
-    }
     let navigate = |direction| Msg::Overlay(OverlayMsg::SettingsNavigate { direction });
     match key.code {
         KeyCode::Esc => Msg::Overlay(OverlayMsg::SettingsClosed),
@@ -322,16 +319,6 @@ mod tests {
             handle_key(key(KeyCode::Esc)),
             Msg::Overlay(OverlayMsg::SettingsClosed)
         ));
-    }
-
-    #[test]
-    fn ctrl_c_quits_from_the_settings_overlay() {
-        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert!(matches!(handle_key(ctrl_c), Msg::Quit));
-        let mut model = Model::initial();
-        model.open_overlay(build_settings_state(None));
-        let (model, _) = crate::update::update(model, Msg::KeyPressed(ctrl_c));
-        assert!(model.should_quit);
     }
 
     #[test]

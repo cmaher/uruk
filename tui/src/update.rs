@@ -51,6 +51,7 @@ pub fn update(model: Model, msg: Msg) -> (Model, Vec<Cmd>) {
 
 /// Handle a key press event through the priority dispatch chain:
 ///
+/// 0. **Ctrl+C** quits, whatever is open.
 /// 1. **Overlay** — if an overlay is active, its component `handle_key` captures
 ///    the key unconditionally (modal).
 /// 2. **Banner** — if a banner is visible, `dispatch_banner_key` gets a chance.
@@ -58,6 +59,12 @@ pub fn update(model: Model, msg: Msg) -> (Model, Vec<Cmd>) {
 /// 3. **Input stack** — `GlobalHandler`, `MarkdownScrollHandler`, etc.
 /// 4. **Root page** — tab-specific key handling as a final fallback.
 fn handle_key(model: Model, key: crossterm::event::KeyEvent) -> (Model, Vec<Cmd>) {
+    use crossterm::event::{KeyCode, KeyModifiers};
+    // 0. Ctrl+C quits, even from an overlay (a text input does not type it).
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        return update(model, Msg::Quit);
+    }
+
     // 1. Overlay gets unconditional capture (modal).
     if let Some(overlay) = model.active_overlay.as_ref() {
         let msg = dispatch_overlay_key(overlay, key);
@@ -1117,5 +1124,32 @@ mod tests {
         let msg = Msg::Data(Box::new(DataMsg::CwdResolved(Ok(Some("p".into())))));
         let (model, _) = update(model, msg);
         assert_eq!(model.default_project.as_deref(), Some("p"));
+    }
+
+    #[test]
+    fn ctrl_c_quits_from_any_overlay() {
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let (input, _) = update(model_with_query_input(), Msg::KeyPressed(ctrl_c));
+        assert!(input.should_quit);
+        assert!(matches!(
+            &input.active_overlay,
+            Some(ActiveOverlay::TextInput { buffer, .. }) if buffer.is_empty()
+        ));
+        let (menu, _) = update(Model::initial(), Msg::Overlay(OverlayMsg::OpenViewPicker));
+        assert!(menu.active_overlay.is_some());
+        assert!(update(menu, Msg::KeyPressed(ctrl_c)).0.should_quit);
+        let mut settings = Model::initial();
+        settings.open_overlay(crate::components::settings_overlay::build_settings_state(
+            None,
+        ));
+        assert!(update(settings, Msg::KeyPressed(ctrl_c)).0.should_quit);
+    }
+
+    fn model_with_query_input() -> Model {
+        let open = OverlayMsg::OpenTextInput {
+            purpose: crate::model::InputPurpose::Query,
+            buffer: String::new(),
+        };
+        update(Model::initial(), Msg::Overlay(open)).0
     }
 }
