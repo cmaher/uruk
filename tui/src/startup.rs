@@ -221,6 +221,37 @@ mod tests {
     }
 
     #[test]
+    fn a_pick_before_the_restored_answer_keeps_its_query_view_and_fallback() {
+        let entry = DirState {
+            project: Some("alpha".into()),
+            view: Some("v2".into()),
+            query: "type:task".into(),
+        };
+        let mut s = with_state(Ok(Some(entry)));
+        s.projects = Ok(["alpha", "web"]
+            .map(|k| ProjectChoice {
+                key: k.into(),
+                name: k.into(),
+            })
+            .to_vec());
+        let (model, cmds) = initial_model(s);
+        assert_eq!(list_queries(&cmds), ["type:task project:alpha"]);
+        let (model, cmds) = crate::pages::tickets_list::pick_scope(model, Some("web".into()));
+        assert_eq!(list_queries(&cmds), ["type:task project:web"]);
+        let requested = model.ticket_list.requested.as_ref().unwrap();
+        assert_eq!(requested.view.as_ref().unwrap().id, "v2");
+        assert_eq!(requested.fallback.as_deref(), Some("is:ready"));
+        let (model, cmds) = answer(model, "type:task project:web", Ok(1));
+        let want = DirState {
+            project: Some("web".into()),
+            view: Some("v2".into()),
+            query: "type:task".into(),
+        };
+        assert_eq!(saves(&cmds), [&want]);
+        assert_eq!(model.ticket_list.active_view.as_ref().unwrap().id, "v2");
+    }
+
+    #[test]
     fn a_corrupt_file_shows_its_error_and_starts_on_the_default() {
         let err = "state file /x/urukui-state.json: expected value".to_string();
         let (model, cmds) = initial_model(with_state(Err(err.clone())));

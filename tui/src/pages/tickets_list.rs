@@ -220,11 +220,17 @@ pub fn restore(model: &mut Model, restored: crate::state::Restored) -> Cmd {
     request_query(model, query, view, scope, fallback)
 }
 
-/// A project picked with `p`: rerun the active query from the first page
-/// scoped to it (`None`: all projects).
+/// A project picked with `p`: rerun from the first page scoped to it
+/// (`None`: all projects). A pending request (a `/` query, a view switch, the
+/// restored state) is rerun with its query, view and fallback; otherwise the
+/// active query.
 pub fn pick_scope(mut model: Model, scope: Option<String>) -> (Model, Vec<Cmd>) {
-    let query = model.ticket_list.query.clone();
-    let cmd = request_query(&mut model, query, None, scope, None);
+    let list = &model.ticket_list;
+    let (query, view, fallback) = match &list.requested {
+        Some(r) => (r.query.clone(), r.view.clone(), r.fallback.clone()),
+        None => (list.query.clone(), None, None),
+    };
+    let cmd = request_query(&mut model, query, view, scope, fallback);
     (model, vec![cmd])
 }
 
@@ -1217,6 +1223,28 @@ mod tests {
         let model = page(model, "owner:me project:web", 0, 3, 3);
         assert_eq!(model.ticket_list.scope.as_deref(), Some("web"));
         assert_eq!(model.ticket_list.table.tickets.len(), 3);
+    }
+
+    #[test]
+    fn a_pick_while_a_query_is_pending_reruns_that_query() {
+        let mut model = scoped_model(2, 2);
+        let _ = run_query(&mut model, "is:ready".into());
+        let (model, cmds) = pick(model, Some("web"));
+        assert_eq!(query_of(&cmds[0]), Some(("is:ready project:web", 0)));
+        let model = page(model, "is:ready project:web", 0, 1, 1);
+        assert_eq!(model.ticket_list.query, "is:ready");
+        assert_eq!(model.ticket_list.scope.as_deref(), Some("web"));
+    }
+
+    #[test]
+    fn a_pick_while_a_view_switch_is_pending_keeps_the_view() {
+        let mut model = scoped_model(2, 2);
+        let _ = select_view(&mut model, view("v2", "Ready", "is:ready", "b"));
+        let (model, cmds) = pick(model, None);
+        assert_eq!(query_of(&cmds[0]), Some(("is:ready", 0)));
+        let model = page(model, "is:ready", 0, 1, 1);
+        assert_eq!(model.ticket_list.active_view.as_ref().unwrap().id, "v2");
+        assert!(!model.ticket_list.is_modified());
     }
 
     #[test]
