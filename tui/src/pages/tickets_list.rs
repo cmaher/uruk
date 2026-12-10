@@ -202,21 +202,17 @@ pub fn set_views(model: &mut Model, mut views: Vec<View>) {
 }
 
 /// Apply fetched views. The first load starts on the first view by rank;
-/// later loads refresh the active view's definition.
+/// later loads follow the active view (see [`follow_active_view`]).
 pub fn apply_views(mut model: Model, result: Result<Vec<View>, String>) -> (Model, Vec<Cmd>) {
     match result {
         Ok(views) => {
             let first_load = !model.ticket_list.views.is_loaded();
             set_views(&mut model, views);
-            let list = &mut model.ticket_list;
-            if let Some(active) = &list.active_view {
-                let views = list.views.data().map_or(&[][..], Vec::as_slice);
-                list.active_view = views.iter().find(|v| v.id == active.id).cloned();
-            }
-            if !first_load {
-                return (model, vec![]);
-            }
-            let cmd = start_ticket_list_fetch(&mut model);
+            let cmd = if first_load {
+                start_ticket_list_fetch(&mut model)
+            } else {
+                follow_active_view(&mut model)
+            };
             (model, vec![cmd])
         }
         Err(e) => {
@@ -225,6 +221,33 @@ pub fn apply_views(mut model: Model, result: Result<Vec<View>, String>) -> (Mode
             }
             show_error(model, e)
         }
+    }
+}
+
+/// After the views change elsewhere: an active view whose query changed
+/// re-runs when the working query is still its old one (unmodified); a
+/// modified working query keeps its rows. An active view that is gone
+/// switches to the first view by rank.
+fn follow_active_view(model: &mut Model) -> Cmd {
+    let list = &mut model.ticket_list;
+    let Some(old) = list.active_view.take() else {
+        return Cmd::None;
+    };
+    let views = list.views.data().map_or(&[][..], Vec::as_slice);
+    match views.iter().find(|v| v.id == old.id).cloned() {
+        // Active until its new query answers (a failure keeps the old rows).
+        Some(view) if view.query != old.query && list.query == old.query => {
+            list.active_view = Some(old);
+            select_view(model, view)
+        }
+        Some(view) => {
+            list.active_view = Some(view);
+            Cmd::None
+        }
+        None => match views.first().cloned() {
+            Some(first) => select_view(model, first),
+            None => Cmd::None,
+        },
     }
 }
 
@@ -562,6 +585,7 @@ pub fn build_ticket_goto_targets(ticket: &urukui::api::Ticket) -> Vec<GotoTarget
 mod tests {
     use super::*;
     use crate::cmd::FetchCmd;
+    use crate::msg::DataMsg;
     use crate::test_support::{row, view};
     use crossterm::event::{KeyEventKind, KeyEventState};
 
@@ -774,6 +798,66 @@ mod tests {
             .table
             .apply_page(0, crate::test_support::rows(n), total);
         model
+    }
+
+    /// Views fetched again after an edit elsewhere.
+    fn views_changed(model: Model, views: Vec<View>) -> (Model, Vec<Cmd>) {
+        apply_views(model, Ok(views))
+    }
+
+    fn list_queries(cmds: &[Cmd]) -> Vec<&str> {
+        cmds.iter().filter_map(query_of).map(|(q, _)| q).collect()
+    }
+
+    #[test]
+    fn active_view_edited_elsewhere_reruns_an_unmodified_list() {
+        let model = loaded_model(3, 3);
+        let edited = view("v1", "Mine", "owner:me status:all", "a");
+        let (model, cmds) = views_changed(model, vec![edited.clone()]);
+        assert_eq!(list_queries(&cmds), vec!["owner:me status:all"]);
+        let page = DataMsg::TicketsQueried {
+            target: QueryTarget::List,
+            q: "owner:me status:all".into(),
+            offset: 0,
+            result: Ok((crate::test_support::rows(5), 5)),
+        };
+        let (model, _) = crate::update::update(model, Msg::Data(Box::new(page)));
+        assert_eq!(model.ticket_list.query, "owner:me status:all");
+        assert_eq!(model.ticket_list.active_view, Some(edited));
+        assert!(!model.ticket_list.is_modified());
+    }
+
+    #[test]
+    fn active_view_edited_elsewhere_leaves_a_modified_query_alone() {
+        let mut model = loaded_model(3, 3);
+        model.ticket_list.query = "owner:me type:design".into();
+        let edited = view("v1", "Mine", "owner:me status:all", "a");
+        let (model, cmds) = views_changed(model, vec![edited.clone()]);
+        assert!(list_queries(&cmds).is_empty());
+        assert_eq!(model.ticket_list.query, "owner:me type:design");
+        assert_eq!(model.ticket_list.active_view, Some(edited));
+        assert!(model.ticket_list.is_modified());
+        assert_eq!(model.ticket_list.table.tickets.len(), 3);
+    }
+
+    #[test]
+    fn active_view_deleted_elsewhere_switches_to_the_first_view() {
+        let model = loaded_model(3, 3);
+        let views = vec![
+            view("v3", "Later", "p:3", "c"),
+            view("v2", "First", "p:2", "b"),
+        ];
+        let (model, cmds) = views_changed(model, views);
+        assert_eq!(list_queries(&cmds), vec!["p:2"]);
+        let page = DataMsg::TicketsQueried {
+            target: QueryTarget::List,
+            q: "p:2".into(),
+            offset: 0,
+            result: Ok((crate::test_support::rows(1), 1)),
+        };
+        let (model, _) = crate::update::update(model, Msg::Data(Box::new(page)));
+        assert_eq!(model.ticket_list.active_view.unwrap().id, "v2");
+        assert_eq!(model.ticket_list.query, "p:2");
     }
 
     #[test]
