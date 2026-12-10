@@ -110,6 +110,15 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
 
         // === Help Overlay ===
         OverlayMsg::OpenHelp | OverlayMsg::HelpClosed => handle_help_overlay(model, msg),
+
+        // === Status Picker (features, roadmaps) ===
+        OverlayMsg::OpenStatusPicker { .. }
+        | OverlayMsg::StatusPickerNavigate { .. }
+        | OverlayMsg::StatusPickerConfirm
+        | OverlayMsg::StatusPickerQuickSelect { .. }
+        | OverlayMsg::StatusPickerCancelled => {
+            super::components::status_picker::handle_overlay(model, msg)
+        }
     }
 }
 
@@ -321,14 +330,12 @@ fn handle_goto_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
 /// Handle a selected goto target by navigating to the appropriate page/tab.
 fn handle_goto_selected(mut model: Model, target: GotoTarget) -> (Model, Vec<Cmd>) {
     match target.screen.as_str() {
-        // Features have no page yet: name the feature.
-        "feature" => super::update::update(
-            model,
-            super::msg::Msg::BannerShow {
-                message: format!("Feature {}", target.id),
-                variant: super::components::banner::BannerVariant::Success,
-            },
-        ),
+        "feature" => {
+            let page = PageId::FeatureDetail {
+                feature_id: target.id,
+            };
+            super::pages::features_list::push(model, page)
+        }
         "ticket" => {
             let page = PageId::TicketDetail {
                 ticket_id: target.id,

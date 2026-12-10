@@ -12,6 +12,7 @@ pub mod project_picker;
 pub mod scrollable_markdown;
 pub mod settings_overlay;
 pub mod status;
+pub mod status_picker;
 pub mod table;
 pub mod text_input;
 pub mod ticket_table;

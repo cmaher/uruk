@@ -7,19 +7,21 @@ use super::model::Model;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TabId {
     Tickets,
+    Features,
     Help,
 }
 
 impl TabId {
     /// Returns all tab variants in display order.
     pub fn all() -> &'static [TabId] {
-        &[TabId::Tickets, TabId::Help]
+        &[TabId::Tickets, TabId::Features, TabId::Help]
     }
 
     /// Returns the next tab in display order, wrapping around.
     pub fn next(self) -> TabId {
         match self {
-            TabId::Tickets => TabId::Help,
+            TabId::Tickets => TabId::Features,
+            TabId::Features => TabId::Help,
             TabId::Help => TabId::Tickets,
         }
     }
@@ -28,6 +30,7 @@ impl TabId {
     pub fn label(self) -> &'static str {
         match self {
             TabId::Tickets => "Tickets",
+            TabId::Features => "Features",
             TabId::Help => "Help",
         }
     }
@@ -54,6 +57,10 @@ pub enum PageId {
         title: String,
         body: String,
     },
+    /// The Features tab's root list.
+    FeatureList,
+    /// Detail page for a feature.
+    FeatureDetail { feature_id: String },
     /// The root help page (static markdown content).
     HelpPage,
 }
@@ -76,6 +83,7 @@ impl NavigationModel {
     pub fn initial() -> Self {
         let mut tab_stacks = HashMap::new();
         tab_stacks.insert(TabId::Tickets, vec![PageId::TicketList]);
+        tab_stacks.insert(TabId::Features, vec![PageId::FeatureList]);
         tab_stacks.insert(TabId::Help, vec![PageId::HelpPage]);
         Self {
             active_tab: TabId::Tickets,
@@ -236,6 +244,13 @@ fn init_page(page: &PageId, model: &mut Model) -> Vec<Cmd> {
             init_body_model(model, ticket_id.clone(), title.clone(), body.clone());
             vec![]
         }
+        PageId::FeatureList => vec![super::pages::features_list::start_fetch(model)],
+        PageId::FeatureDetail { feature_id } => {
+            vec![super::pages::feature_detail::start_fetch(
+                model,
+                feature_id.clone(),
+            )]
+        }
         PageId::HelpPage => {
             super::pages::help_page::init_help_page(model);
             vec![]
@@ -369,7 +384,8 @@ mod tests {
 
     #[test]
     fn tab_next_cycles() {
-        assert_eq!(TabId::Tickets.next(), TabId::Help);
+        assert_eq!(TabId::Tickets.next(), TabId::Features);
+        assert_eq!(TabId::Features.next(), TabId::Help);
         assert_eq!(TabId::Help.next(), TabId::Tickets);
     }
 

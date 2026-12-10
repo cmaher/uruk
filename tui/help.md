@@ -20,7 +20,12 @@ A keyboard-driven terminal UI for uruk tickets.
 * `A` adds an activity; `E` edits this ticket
 * `g` goes to a child, the parent, the feature or a linked ticket
 
+## Features
+
+* `Enter` opens a feature (its tickets; `Enter` on one opens it); `d` shows the full description
+* `S` sets the status; `J`/`K` move the selected feature down/up among its roadmap's features
+
 ## Everywhere
 
-* `t` switches to Tickets, `~` to this help, `Tab` to the next tab
+* `t` switches to Tickets, `f` to Features, `~` to this help, `Tab` to the next tab
 * `,` opens settings (theme), `?` lists commands, `Q` quits

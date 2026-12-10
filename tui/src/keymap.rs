@@ -6,6 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TabId {
     Tickets,
+    Features,
 }
 
 /// Semantic actions resolved from raw key events.
@@ -161,6 +162,15 @@ fn insert_tab_and_ui_bindings(bindings: &mut HashMap<KeyBinding, Action>) {
             modifiers: KeyModifiers::NONE,
         },
         Action::SwitchTab(TabId::Tickets),
+    );
+
+    // tab_features = [f]
+    bindings.insert(
+        KeyBinding {
+            code: KeyCode::Char('f'),
+            modifiers: KeyModifiers::NONE,
+        },
+        Action::SwitchTab(TabId::Features),
     );
 
     // refresh = [r]
@@ -476,6 +486,10 @@ mod tests {
         assert_eq!(
             keymap.resolve(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
             Some(Action::SwitchTab(TabId::Tickets)),
+        );
+        assert_eq!(
+            keymap.resolve(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE)),
+            Some(Action::SwitchTab(TabId::Features)),
         );
     }
 

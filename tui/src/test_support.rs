@@ -61,3 +61,16 @@ pub fn detail(id: &str, project: &str) -> urukui::api::TicketDetail {
         activities: vec![],
     }
 }
+
+/// A backlog feature with no tickets.
+pub fn feature(id: &str, roadmap: Option<&str>) -> urukui::api::Feature {
+    urukui::api::Feature {
+        id: id.to_string(),
+        title: format!("Feature {id}"),
+        body: String::new(),
+        status: urukui::api::PlanStatus::Backlog,
+        rank: String::new(),
+        roadmap: roadmap.map(str::to_string),
+        ticket_counts: Default::default(),
+    }
+}

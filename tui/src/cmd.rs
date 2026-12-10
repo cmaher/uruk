@@ -1,6 +1,6 @@
 use urukui::api::Ticket;
 
-use super::msg::{QueryTarget, Rollback, TicketOpMsg};
+use super::msg::{PlanOpMsg, PlanRollback, QueryTarget, Rollback, TicketOpMsg};
 
 /// Commands returned by the update function to be executed by the command runner.
 ///
@@ -23,6 +23,12 @@ pub enum Cmd {
     TicketOp {
         op: TicketOpMsg,
         rollback: Option<Rollback>,
+    },
+    /// Execute a feature or roadmap operation; on error the result carries
+    /// `rollback`.
+    PlanOp {
+        op: PlanOpMsg,
+        rollback: Option<PlanRollback>,
     },
     /// Break out of the TEA loop and spawn $EDITOR for ticket creation.
     /// After the editor exits, the TEA loop re-enters with the parsed result.
@@ -72,6 +78,10 @@ pub enum FetchCmd {
     ResolveCwd { cwd: String },
     /// Fetch the project keys.
     Projects,
+    /// Fetch every feature, in rank order.
+    Features,
+    /// Fetch one feature.
+    Feature { id: String },
 }
 
 impl Cmd {

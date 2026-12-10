@@ -185,7 +185,7 @@ impl InputHandler for MarkdownScrollHandler {
 /// Handles application-wide shortcuts:
 /// - Ctrl+C / Shift+Q → Quit
 /// - Tab → switch to next tab
-/// - t → switch to the Tickets tab
+/// - t / f → switch to the Tickets / Features tab
 /// - q / Esc → back (pop navigation)
 pub struct GlobalHandler;
 
@@ -210,6 +210,9 @@ impl InputHandler for GlobalHandler {
                 }
                 KeyCode::Char('t') => {
                     return InputResult::Capture(Msg::Nav(NavMsg::TabSwitch(TabId::Tickets)));
+                }
+                KeyCode::Char('f') => {
+                    return InputResult::Capture(Msg::Nav(NavMsg::TabSwitch(TabId::Features)));
                 }
                 KeyCode::Char('~') => {
                     return InputResult::Capture(Msg::Nav(NavMsg::TabSwitch(TabId::Help)));

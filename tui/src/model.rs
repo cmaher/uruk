@@ -1,11 +1,12 @@
 use std::cell::Cell;
 use std::time::Instant;
 
-use urukui::api::{Activity, Ticket, TicketDetail, TicketListItem, View};
+use urukui::api::{Activity, Feature, Ticket, TicketDetail, TicketListItem, View};
 
 use super::components::banner::BannerVariant;
 use super::input::{GlobalHandler, InputStack};
 use super::navigation::NavigationModel;
+use super::plan::{PlanKind, PlanListModel};
 
 /// Duration after which success banners auto-dismiss.
 const BANNER_AUTO_DISMISS_SECS: u64 = 5;
@@ -391,6 +392,15 @@ pub struct TicketDetailModel {
     pub show_closed: bool,
 }
 
+/// State for a feature's detail page: the feature and its tickets.
+#[derive(Debug, Clone)]
+pub struct FeatureDetailModel {
+    pub feature_id: String,
+    pub data: LoadState<Feature>,
+    /// Tickets from query `feature:<id> status:all`.
+    pub tickets: TicketTableModel,
+}
+
 /// Sub-model for the help page (static markdown content viewer).
 #[derive(Debug, Clone)]
 pub struct HelpPageModel {
@@ -448,6 +458,12 @@ pub enum ActiveOverlay {
     },
     /// Help overlay (keybinding quick-reference card).
     Help,
+    /// Status picker for a feature or roadmap.
+    StatusPicker {
+        kind: PlanKind,
+        id: String,
+        cursor: usize,
+    },
 }
 
 /// Which level the settings overlay is showing.
@@ -476,6 +492,10 @@ pub struct Model {
     pub ticket_list: TicketListModel,
     /// Sub-model for the ticket detail page (set when viewing a ticket).
     pub ticket_detail: Option<TicketDetailModel>,
+    /// The Features tab's list.
+    pub feature_list: PlanListModel<Feature>,
+    /// Sub-model for the feature detail page (set when viewing a feature).
+    pub feature_detail: Option<FeatureDetailModel>,
     /// Active banner notification, if any.
     pub banner: Option<BannerModel>,
     /// Active status message, if any.
@@ -514,6 +534,8 @@ impl Model {
                 table: TicketTableModel::empty(),
             },
             ticket_detail: None,
+            feature_list: PlanListModel::empty(),
+            feature_detail: None,
             banner: None,
             status: None,
             active_overlay: None,

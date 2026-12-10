@@ -14,6 +14,8 @@ mod msg;
 pub(crate) mod navigation;
 mod overlay_update;
 pub mod pages;
+mod plan;
+mod plan_ops;
 mod terminal;
 #[cfg(test)]
 mod test_support;

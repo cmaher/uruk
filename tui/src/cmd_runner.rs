@@ -1,10 +1,16 @@
 use tokio::sync::mpsc;
-use urukui::api::{AddActivity, CreateTicket, TicketListItem, TicketStatus, UpdateTicket};
+use urukui::api::{
+    AddActivity, CreateTicket, TicketListItem, TicketStatus, UpdateFeature, UpdateTicket,
+};
 use urukui::client::{ClientError, UrukClient};
 
 use super::cmd::{Cmd, FetchCmd};
 use super::model::QUERY_PAGE_LIMIT;
-use super::msg::{DataMsg, Msg, PendingTicket, QueryPage, Rollback, TicketOpMsg, TicketOpResult};
+use super::msg::{
+    DataMsg, Msg, PendingTicket, PlanOpMsg, PlanOpResult, PlanRollback, QueryPage, Rollback,
+    TicketOpMsg, TicketOpResult,
+};
+use super::plan::{PlanKind, status_name};
 
 /// Author recorded on activities added from the TUI.
 pub const ACTIVITY_AUTHOR: &str = "tui";
@@ -42,6 +48,7 @@ impl CmdRunner {
             }
             Cmd::Fetch(fetch) => self.execute_fetch(fetch),
             Cmd::TicketOp { op, rollback } => self.execute_ticket_op(op, rollback),
+            Cmd::PlanOp { op, rollback } => self.execute_plan_op(op, rollback),
             Cmd::SpawnEditor { .. } | Cmd::EditTicket { .. } => {
                 // Handled by the TEA loop directly, not by CmdRunner.
             }
@@ -67,6 +74,21 @@ impl CmdRunner {
                 rollback,
             };
             let _ = tx.send(Msg::TicketOpResult(Box::new(msg)));
+        });
+    }
+
+    /// Run a feature or roadmap operation in a task and send its result.
+    fn execute_plan_op(&self, op: PlanOpMsg, rollback: Option<PlanRollback>) {
+        let tx = self.msg_tx.clone();
+        let client = self.client.clone();
+        tokio::spawn(async move {
+            let result = run_plan_op(&client, &op).await;
+            let msg = PlanOpResult {
+                op,
+                result,
+                rollback,
+            };
+            let _ = tx.send(Msg::PlanOpResult(Box::new(msg)));
         });
     }
 
@@ -130,6 +152,35 @@ async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
                     .collect()
             });
             DataMsg::ProjectsLoaded(result.map_err(text))
+        }
+        FetchCmd::Features => {
+            DataMsg::FeaturesLoaded(client.list_features(None).await.map_err(text))
+        }
+        FetchCmd::Feature { id } => {
+            let result = client.get_feature(&id).await.map_err(text);
+            DataMsg::FeatureLoaded { id, result }
+        }
+    }
+}
+
+/// Make one plan operation's call; `Ok` carries the success message.
+async fn run_plan_op(client: &UrukClient, op: &PlanOpMsg) -> Result<String, ClientError> {
+    match op {
+        PlanOpMsg::SetStatus { kind, id, status } => {
+            let req = UpdateFeature {
+                status: Some(*status),
+                ..UpdateFeature::default()
+            };
+            match kind {
+                PlanKind::Feature => client.update_feature(id, &req).await.map(drop)?,
+            }
+            Ok(format!("{id} → {}", status_name(*status)))
+        }
+        PlanOpMsg::Rank { kind, id, rank } => {
+            match kind {
+                PlanKind::Feature => client.rank_feature(id, rank).await.map(drop)?,
+            }
+            Ok(format!("Moved {id}"))
         }
     }
 }

@@ -138,6 +138,7 @@ fn overlay_footer_commands(overlay: &ActiveOverlay) -> Vec<FooterCommand> {
         ActiveOverlay::TitleInput { .. } => title_input::footer_commands(),
         ActiveOverlay::Settings { .. } => settings_overlay::footer_commands(),
         ActiveOverlay::Help => help_overlay::footer_commands(),
+        ActiveOverlay::StatusPicker { .. } => super::components::status_picker::footer_commands(),
     }
 }
 
@@ -153,6 +154,8 @@ fn root_page_footer_commands(model: &Model) -> Vec<FooterCommand> {
     match model.navigation_model.current_page() {
         PageId::TicketList => TicketListHandler.footer_commands(),
         PageId::TicketDetail { .. } => TicketDetailHandler.footer_commands(),
+        PageId::FeatureList => super::pages::features_list::HANDLER.footer_commands(),
+        PageId::FeatureDetail { .. } => super::pages::feature_detail::HANDLER.footer_commands(),
         PageId::HelpPage => vec![],
         _ => vec![],
     }
@@ -173,6 +176,8 @@ fn render_page_content(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &M
         PageId::TicketDetail { .. } => {
             render_ticket_detail(area, buf, ctx, model);
         }
+        PageId::FeatureList => super::pages::features_list::render(area, buf, ctx, model),
+        PageId::FeatureDetail { .. } => super::pages::feature_detail::render(area, buf, ctx, model),
         PageId::HelpPage => {
             render_help_page(area, buf, ctx, model);
         }
@@ -221,6 +226,9 @@ fn render_active_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: 
         }
         Some(ActiveOverlay::Help) => {
             render_help_overlay(area, buf, ctx, model);
+        }
+        Some(ActiveOverlay::StatusPicker { .. }) => {
+            super::components::status_picker::render_status_picker(area, buf, ctx, model);
         }
     }
 }

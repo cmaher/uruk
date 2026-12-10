@@ -1,12 +1,14 @@
 use crate::draft::Draft;
 use crossterm::event::KeyEvent;
 use urukui::api::{
-    Activity, Rank, Ticket, TicketDetail, TicketListItem, TicketType, UpdateTicket, View,
+    Activity, Feature, PlanStatus, Rank, Ticket, TicketDetail, TicketListItem, TicketType,
+    UpdateTicket, View,
 };
 use urukui::client::ClientError;
 
 use super::components::banner::BannerVariant;
 use super::navigation::{PageId, TabId};
+use super::plan::{PlanKind, PlanNav};
 
 /// Result type for a ticket detail fetch.
 pub type DetailLoadResult = Result<Box<TicketDetail>, String>;
@@ -44,6 +46,10 @@ pub enum Msg {
     TicketOp(TicketOpMsg),
     /// A ticket operation result (call completed → banner, rollback on error).
     TicketOpResult(Box<TicketOpResult>),
+    /// A feature or roadmap operation request (applied at once, then sent).
+    PlanOp(PlanOpMsg),
+    /// A feature or roadmap operation result (rollback on error).
+    PlanOpResult(Box<PlanOpResult>),
 }
 
 /// Messages produced by overlay components.
@@ -217,6 +223,21 @@ pub enum OverlayMsg {
     ThemeSelected(String),
     /// The settings overlay was closed.
     SettingsClosed,
+
+    /// Open the status picker for a feature or roadmap at its current status.
+    OpenStatusPicker {
+        kind: PlanKind,
+        id: String,
+        current: PlanStatus,
+    },
+    /// Move the status picker cursor.
+    StatusPickerNavigate { delta: i32 },
+    /// Pick the highlighted status.
+    StatusPickerConfirm,
+    /// Pick a status by digit key (1-indexed).
+    StatusPickerQuickSelect { digit: usize },
+    /// The user cancelled the status picker.
+    StatusPickerCancelled,
 }
 
 /// A target that the user can navigate to via the goto menu.
@@ -366,6 +387,9 @@ pub enum NavMsg {
     BodyPageDown,
     /// Page up in the body page.
     BodyPageUp,
+
+    /// A key on a feature or roadmap page, handled by the current page.
+    Plan(PlanNav),
 }
 
 /// Which table a ticket query fills.
@@ -375,6 +399,8 @@ pub enum QueryTarget {
     List,
     /// The children table on a ticket's detail page.
     Children { ticket_id: String },
+    /// The ticket table on a feature's detail page.
+    Feature { feature_id: String },
 }
 
 /// One page of query results: the rows and how many match in all.
@@ -409,6 +435,13 @@ pub enum DataMsg {
     CwdResolved(Result<Option<String>, String>),
     /// Project keys for the project picker.
     ProjectsLoaded(Result<Vec<String>, String>),
+    /// All features, in rank order.
+    FeaturesLoaded(Result<Vec<Feature>, String>),
+    /// One feature, for its detail page.
+    FeatureLoaded {
+        id: String,
+        result: Result<Feature, String>,
+    },
 }
 
 /// Ticket operation request messages. Each variant carries the parameters needed
@@ -471,6 +504,49 @@ pub enum Rollback {
     Ticket(Box<Ticket>),
     /// Swap these two rows of the children table back.
     Swap { a: String, b: String },
+}
+
+/// A feature or roadmap operation. Update applies it to the model at once
+/// and returns a `Cmd::PlanOp` carrying how to undo it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanOpMsg {
+    SetStatus {
+        kind: PlanKind,
+        id: String,
+        status: PlanStatus,
+    },
+    /// Move an item directly before or after a sibling.
+    Rank {
+        kind: PlanKind,
+        id: String,
+        rank: Rank,
+    },
+}
+
+/// How to undo an optimistic plan change when its call fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanRollback {
+    /// Put this status back on every copy of the item.
+    Status {
+        kind: PlanKind,
+        id: String,
+        status: PlanStatus,
+    },
+    /// Put the reordered list back in this order, selecting `id`.
+    Order {
+        kind: PlanKind,
+        id: String,
+        order: Vec<String>,
+    },
+}
+
+/// The outcome of a plan operation.
+#[derive(Debug, Clone)]
+pub struct PlanOpResult {
+    pub op: PlanOpMsg,
+    /// The success message, or the client's error.
+    pub result: Result<String, ClientError>,
+    pub rollback: Option<PlanRollback>,
 }
 
 /// The outcome of a ticket operation.

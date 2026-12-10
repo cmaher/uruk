@@ -32,6 +32,8 @@ pub fn update(model: Model, msg: Msg) -> (Model, Vec<Cmd>) {
         Msg::Overlay(overlay_msg) => super::overlay_update::handle_overlay(model, overlay_msg),
         Msg::TicketOp(op_msg) => super::ticket_ops::request(model, op_msg),
         Msg::TicketOpResult(result) => super::ticket_ops::result(model, *result),
+        Msg::PlanOp(op) => super::plan_ops::request(model, op),
+        Msg::PlanOpResult(result) => super::plan_ops::result(model, *result),
     }
 }
 
@@ -97,6 +99,7 @@ fn dispatch_overlay_key(overlay: &ActiveOverlay, key: crossterm::event::KeyEvent
         ActiveOverlay::TitleInput { .. } => title_input::handle_key(key),
         ActiveOverlay::Settings { .. } => settings_overlay::handle_key(key),
         ActiveOverlay::Help => help_overlay::handle_key(key),
+        ActiveOverlay::StatusPicker { .. } => super::components::status_picker::handle_key(key),
     }
 }
 
@@ -113,6 +116,10 @@ fn dispatch_root_page_key(model: Model, key: crossterm::event::KeyEvent) -> (Mod
         match model.navigation_model.current_page() {
             super::navigation::PageId::TicketList => Some(&TicketListHandler),
             super::navigation::PageId::TicketDetail { .. } => Some(&TicketDetailHandler),
+            super::navigation::PageId::FeatureList => Some(&super::pages::features_list::HANDLER),
+            super::navigation::PageId::FeatureDetail { .. } => {
+                Some(&super::pages::feature_detail::HANDLER)
+            }
             _ => None,
         };
 
@@ -140,6 +147,10 @@ fn handle_nav(model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
 ///
 /// Always returns `Some` — the outer `handle_nav` simply unwraps the result.
 fn dispatch_page_nav(model: Model, nav_msg: NavMsg) -> Option<(Model, Vec<Cmd>)> {
+    if let NavMsg::Plan(nav) = nav_msg {
+        return Some(handle_plan_nav(model, nav));
+    }
+
     if matches!(
         nav_msg,
         NavMsg::ActivitiesNavigate { .. }
@@ -206,6 +217,17 @@ fn dispatch_page_nav(model: Model, nav_msg: NavMsg) -> Option<(Model, Vec<Cmd>)>
     }
 
     Some(handle_global_nav(model, nav_msg))
+}
+
+/// Route a feature or roadmap page key to the page showing.
+fn handle_plan_nav(model: Model, nav: super::plan::PlanNav) -> (Model, Vec<Cmd>) {
+    use super::navigation::PageId;
+    use super::pages::{feature_detail, features_list};
+    match model.navigation_model.current_page() {
+        PageId::FeatureList => features_list::handle_nav(model, nav),
+        PageId::FeatureDetail { .. } => feature_detail::handle_nav(model, nav),
+        _ => (model, vec![]),
+    }
 }
 
 /// Handle global navigation actions: tab switching, pushing, popping, and goto.
@@ -424,6 +446,20 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
             return super::pages::ticket_detail::apply_children_page(
                 model, &ticket_id, &q, offset, result,
             );
+        }
+        DataMsg::TicketsQueried {
+            target: QueryTarget::Feature { feature_id },
+            offset,
+            result,
+            ..
+        } => {
+            return super::pages::feature_detail::apply_tickets(model, &feature_id, offset, result);
+        }
+        DataMsg::FeaturesLoaded(result) => {
+            return super::pages::features_list::apply(model, result);
+        }
+        DataMsg::FeatureLoaded { id, result } => {
+            return super::pages::feature_detail::apply_feature(model, &id, result);
         }
         DataMsg::DetailLoaded(result) => {
             if let Some(ref mut detail_model) = model.ticket_detail {
@@ -793,7 +829,7 @@ mod tests {
         let model = Model::initial();
         assert_eq!(model.navigation_model.active_tab, TabId::Tickets);
         let (new_model, _cmds) = update(model, Msg::Nav(NavMsg::TabNext));
-        assert_eq!(new_model.navigation_model.active_tab, TabId::Help);
+        assert_eq!(new_model.navigation_model.active_tab, TabId::Features);
     }
 
     #[test]
