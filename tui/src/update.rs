@@ -143,23 +143,11 @@ fn dispatch_root_page_key(model: Model, key: crossterm::event::KeyEvent) -> (Mod
     }
 }
 
-/// Handle a navigation message by delegating to the NavigationModel.
-///
-/// Takes ownership of the NavigationModel to avoid double-borrow of `model`,
-/// since navigation methods need `&mut Model` for input stack manipulation.
-fn handle_nav(model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
-    // dispatch_page_nav routes to the appropriate page handler or falls through
-    // to global navigation. It always returns Some.
-    dispatch_page_nav(model, nav_msg).expect("dispatch_page_nav always returns Some")
-}
-
-/// Dispatch a NavMsg to the appropriate page-specific handler, or handle
+/// Route a navigation message to the page handler it belongs to, or handle
 /// it as a global navigation action (tab switch, push, pop, goto).
-///
-/// Always returns `Some` — the outer `handle_nav` simply unwraps the result.
-fn dispatch_page_nav(model: Model, nav_msg: NavMsg) -> Option<(Model, Vec<Cmd>)> {
+fn handle_nav(model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
     if let NavMsg::Plan(nav) = nav_msg {
-        return Some(handle_plan_nav(model, nav));
+        return handle_plan_nav(model, nav);
     }
 
     if matches!(
@@ -170,14 +158,14 @@ fn dispatch_page_nav(model: Model, nav_msg: NavMsg) -> Option<(Model, Vec<Cmd>)>
             | NavMsg::ActivitiesCycleFilter
             | NavMsg::ActivitiesRefresh
     ) {
-        return Some(handle_activities_nav(model, nav_msg));
+        return handle_activities_nav(model, nav_msg);
     }
 
     if matches!(
         nav_msg,
         NavMsg::BodyScrollDown | NavMsg::BodyScrollUp | NavMsg::BodyPageDown | NavMsg::BodyPageUp
     ) {
-        return Some(handle_body_nav(model, nav_msg));
+        return handle_body_nav(model, nav_msg);
     }
 
     if matches!(
@@ -197,9 +185,7 @@ fn dispatch_page_nav(model: Model, nav_msg: NavMsg) -> Option<(Model, Vec<Cmd>)>
             | NavMsg::TicketListPickView
             | NavMsg::TicketListEditQuery
     ) {
-        return Some(super::pages::tickets_list::handle_ticket_table_nav(
-            model, nav_msg,
-        ));
+        return super::pages::tickets_list::handle_ticket_table_nav(model, nav_msg);
     }
 
     if matches!(
@@ -222,12 +208,10 @@ fn dispatch_page_nav(model: Model, nav_msg: NavMsg) -> Option<(Model, Vec<Cmd>)>
             | NavMsg::TicketDetailAddActivity
             | NavMsg::TicketDetailRank { .. }
     ) {
-        return Some(super::pages::ticket_detail::handle_ticket_detail_nav(
-            model, nav_msg,
-        ));
+        return super::pages::ticket_detail::handle_ticket_detail_nav(model, nav_msg);
     }
 
-    Some(handle_global_nav(model, nav_msg))
+    handle_global_nav(model, nav_msg)
 }
 
 /// Route a feature or roadmap page key to the page showing.
@@ -235,9 +219,13 @@ fn handle_plan_nav(model: Model, nav: super::plan::PlanNav) -> (Model, Vec<Cmd>)
     use super::navigation::PageId;
     use super::pages::{feature_detail, features_list};
     match model.navigation_model.current_page() {
-        PageId::FeatureList => features_list::handle_nav(model, nav),
+        PageId::FeatureList => {
+            super::pages::plan_list::handle_nav(model, &features_list::PAGE, nav)
+        }
         PageId::FeatureDetail { .. } => feature_detail::handle_nav(model, nav),
-        PageId::RoadmapList => super::pages::roadmaps_list::handle_nav(model, nav),
+        PageId::RoadmapList => {
+            super::pages::plan_list::handle_nav(model, &super::pages::roadmaps_list::PAGE, nav)
+        }
         PageId::RoadmapDetail { .. } => super::pages::roadmap_detail::handle_nav(model, nav),
         _ => (model, vec![]),
     }
@@ -538,7 +526,7 @@ fn handle_plan_data(model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
         DataMsg::FeaturesLoaded {
             roadmap: None,
             result,
-        } => features_list::apply(model, result),
+        } => super::pages::plan_list::apply(model, &features_list::PAGE, result),
         DataMsg::FeaturesLoaded {
             roadmap: Some(id),
             result,

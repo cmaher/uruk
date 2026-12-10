@@ -9,9 +9,7 @@ use crate::cmd::{Cmd, FetchCmd};
 use crate::context::TuiContext;
 use crate::model::Model;
 use crate::navigation::PageId;
-use crate::plan::{
-    COMMON_FOOTER, PlanHandler, PlanKind, PlanNav, group_features, reselect, status_name,
-};
+use crate::plan::{COMMON_FOOTER, PlanHandler, PlanKind, group_features, reselect, status_name};
 
 pub const HANDLER: PlanHandler = PlanHandler {
     name: "features_list",
@@ -53,18 +51,6 @@ pub fn regroup(model: &mut Model) {
     }
 }
 
-pub fn start_fetch(model: &mut Model) -> Cmd {
-    super::plan_list::start_fetch(model, &PAGE)
-}
-
-pub fn apply(model: Model, result: Result<Vec<Feature>, String>) -> (Model, Vec<Cmd>) {
-    super::plan_list::apply(model, &PAGE, result)
-}
-
-pub fn handle_nav(model: Model, nav: PlanNav) -> (Model, Vec<Cmd>) {
-    super::plan_list::handle_nav(model, &PAGE, nav)
-}
-
 /// Columns shared with the features table on a roadmap's page.
 pub fn feature_cells(f: &Feature) -> Vec<String> {
     vec![
@@ -95,6 +81,8 @@ mod tests {
     use super::*;
     use crate::model::{ActiveOverlay, LoadState};
     use crate::msg::{Msg, OverlayMsg, PlanOpMsg};
+    use crate::pages::plan_list;
+    use crate::plan::PlanNav;
     use crate::test_support::feature;
     use urukui::api::Rank;
 
@@ -113,14 +101,14 @@ mod tests {
 
     #[test]
     fn rank_targets_the_next_sibling_and_status_opens_the_picker() {
-        let (model, cmds) = handle_nav(loaded(), PlanNav::Rank { delta: 1 });
+        let (model, cmds) = plan_list::handle_nav(loaded(), &PAGE, PlanNav::Rank { delta: 1 });
         assert!(cmds.iter().any(|c| matches!(
             c,
             Cmd::PlanOp { op: PlanOpMsg::Rank { id, rank: Rank::After(other), .. }, .. }
                 if id == "F-1" && other == "F-2"
         )));
         assert_eq!(model.feature_list.selected, 2);
-        let (model, _) = handle_nav(model, PlanNav::Status);
+        let (model, _) = plan_list::handle_nav(model, &PAGE, PlanNav::Status);
         assert!(matches!(
             model.active_overlay,
             Some(ActiveOverlay::StatusPicker { ref id, .. }) if id == "F-1"
@@ -138,7 +126,7 @@ mod tests {
             feature("F-3", Some("R-2")),
             feature("F-4", Some("R-1")),
         ];
-        let (m, _) = apply(Model::initial(), Ok(server.clone()));
+        let (m, _) = plan_list::apply(Model::initial(), &PAGE, Ok(server.clone()));
         model.feature_list = m.feature_list;
         assert_eq!(
             crate::plan::ids(&model.feature_list.items),
@@ -154,7 +142,7 @@ mod tests {
 
     #[test]
     fn select_opens_the_detail_and_errors_before_load_show() {
-        let (model, cmds) = handle_nav(loaded(), PlanNav::Select);
+        let (model, cmds) = plan_list::handle_nav(loaded(), &PAGE, PlanNav::Select);
         assert_eq!(
             model.navigation_model.current_page(),
             &PageId::FeatureDetail {
@@ -162,7 +150,7 @@ mod tests {
             }
         );
         assert!(!cmds.is_empty());
-        let (model, _) = apply(Model::initial(), Err("internal: boom".into()));
+        let (model, _) = plan_list::apply(Model::initial(), &PAGE, Err("internal: boom".into()));
         assert!(matches!(model.feature_list.data, LoadState::Error(_)));
         assert!(model.banner.is_some());
     }

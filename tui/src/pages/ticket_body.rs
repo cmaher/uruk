@@ -91,12 +91,7 @@ pub fn replace_body(model: &mut Model, ticket: &urukui::api::Ticket) {
     body_model.body = ticket.body.clone();
     let width = body_model.scroll.last_width.get();
     if width > 0 {
-        let colors = crate::markdown::MarkdownColors {
-            text: ratatui::style::Color::Reset,
-            heading: ratatui::style::Color::Reset,
-            code: ratatui::style::Color::Reset,
-            dim: ratatui::style::Color::Reset,
-        };
+        let colors = crate::markdown::MarkdownColors::default();
         let total = crate::markdown::render_markdown(&body_model.body, width, &colors).len();
         body_model.scroll.clamp_to(total);
     }

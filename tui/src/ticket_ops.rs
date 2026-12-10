@@ -109,17 +109,9 @@ pub fn result(model: Model, r: TicketOpResult) -> (Model, Vec<Cmd>) {
     match r.result {
         Ok(message) => {
             let refresh = refresh_cmd(&model, &r.op);
-            let silent = matches!(
-                r.op,
-                TicketOpMsg::ForceClose { .. }
-                    | TicketOpMsg::SetPriority { .. }
-                    | TicketOpMsg::SetType { .. }
-                    | TicketOpMsg::Rank { .. }
-            );
-            let (model, mut cmds) = if silent {
-                (model, vec![])
-            } else {
-                banner(model, message, BannerVariant::Success)
+            let (model, mut cmds) = match message {
+                Some(message) => banner(model, message, BannerVariant::Success),
+                None => (model, vec![]),
             };
             cmds.push(refresh);
             (model, cmds)
@@ -317,7 +309,7 @@ mod tests {
     fn finish(
         model: Model,
         cmds: Vec<Cmd>,
-        result: Result<String, ClientError>,
+        result: Result<Option<String>, ClientError>,
     ) -> (Model, Vec<Cmd>) {
         let (op, rollback) = take_op(cmds);
         let r = TicketOpResult {
@@ -354,7 +346,7 @@ mod tests {
             priority: 4,
         };
         let (model, cmds) = request(list_model(), op);
-        let (model, _) = finish(model, cmds, Ok("ok".into()));
+        let (model, _) = finish(model, cmds, Ok(None));
         assert_eq!(row_of(&model, 1).priority, 4);
         assert!(model.banner.is_none());
     }
@@ -406,7 +398,7 @@ mod tests {
         let (model, cmds) = request(model, op);
         let child = &model.ticket_detail.as_ref().unwrap().children_table.tickets[2];
         assert_eq!(child.ticket.status, TicketStatus::Closed);
-        let (model, cmds) = finish(model, cmds, Ok("t-2 → closed".into()));
+        let (model, cmds) = finish(model, cmds, Ok(Some("t-2 → closed".into())));
         assert_eq!(model.banner.unwrap().message, "t-2 → closed");
         let Cmd::Batch(fetches) = &cmds[0] else {
             panic!("expected refresh batch, got {cmds:?}");
@@ -525,7 +517,7 @@ mod tests {
             message: "hi".into(),
         };
         let (model, cmds) = request(list_model(), op);
-        let (_, cmds2) = finish(model, cmds, Ok("Added activity to t-0".into()));
+        let (_, cmds2) = finish(model, cmds, Ok(Some("Added activity to t-0".into())));
         assert!(
             cmds2.iter().all(|c| !matches!(c, Cmd::Fetch(_))),
             "activities do not touch the list"
@@ -536,7 +528,7 @@ mod tests {
                 update: Box::default(),
                 draft: Box::new(edit_draft()),
             },
-            result: Ok("Updated t-0".into()),
+            result: Ok(Some("Updated t-0".into())),
             rollback: None,
         };
         let (_, cmds) = result(list_model(), r);
@@ -586,7 +578,7 @@ mod tests {
             ticket_type: TicketType::Design,
         };
         let (model, second_cmds) = request(model, second);
-        let (model, _) = finish(model, second_cmds, Ok("ok".into()));
+        let (model, _) = finish(model, second_cmds, Ok(None));
         // The first op's rollback restores a snapshot from before the second.
         let (model, cmds) = finish(model, first_cmds, Err(api_err("internal")));
         assert_eq!(row_of(&model, 1).priority, 2);

@@ -257,14 +257,20 @@ fn init_page(page: &PageId, model: &mut Model) -> Vec<Cmd> {
             init_body_model(model, ticket_id.clone(), title.clone(), body.clone());
             vec![]
         }
-        PageId::FeatureList => vec![super::pages::features_list::start_fetch(model)],
+        PageId::FeatureList => vec![super::pages::plan_list::start_fetch(
+            model,
+            &super::pages::features_list::PAGE,
+        )],
         PageId::FeatureDetail { feature_id } => {
             vec![super::pages::feature_detail::start_fetch(
                 model,
                 feature_id.clone(),
             )]
         }
-        PageId::RoadmapList => vec![super::pages::roadmaps_list::start_fetch(model)],
+        PageId::RoadmapList => vec![super::pages::plan_list::start_fetch(
+            model,
+            &super::pages::roadmaps_list::PAGE,
+        )],
         PageId::RoadmapDetail { roadmap_id } => {
             vec![super::pages::roadmap_detail::start_fetch(
                 model,

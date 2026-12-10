@@ -219,15 +219,15 @@ mod tests {
     }
 
     fn finish(model: Model, cmds: Vec<Cmd>, ok: bool) -> (Model, Vec<Cmd>) {
-        let (op, rollback) = cmds
+        let rollback = cmds
             .into_iter()
             .find_map(|c| match c {
-                Cmd::PlanOp { op, rollback } => Some((op, rollback)),
+                Cmd::PlanOp { rollback, .. } => Some(rollback),
                 _ => None,
             })
             .expect("a PlanOp command");
         let result = if ok {
-            Ok("done".into())
+            Ok(())
         } else {
             Err(ClientError::Api(ApiError {
                 code: "invalid_argument".into(),
@@ -237,11 +237,7 @@ mod tests {
         };
         update(
             model,
-            Msg::PlanOpResult(Box::new(PlanOpResult {
-                op,
-                result,
-                rollback,
-            })),
+            Msg::PlanOpResult(Box::new(PlanOpResult { result, rollback })),
         )
     }
 

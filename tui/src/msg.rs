@@ -555,9 +555,8 @@ pub enum PlanRollback {
 /// The outcome of a plan operation.
 #[derive(Debug, Clone)]
 pub struct PlanOpResult {
-    pub op: PlanOpMsg,
-    /// The success message, or the client's error.
-    pub result: Result<String, ClientError>,
+    /// Success, or the client's error.
+    pub result: Result<(), ClientError>,
     pub rollback: Option<PlanRollback>,
 }
 
@@ -565,8 +564,8 @@ pub struct PlanOpResult {
 #[derive(Debug, Clone)]
 pub struct TicketOpResult {
     pub op: TicketOpMsg,
-    /// The success message, or the client's error.
-    pub result: Result<String, ClientError>,
+    /// The success message to show (`None`: silent), or the client's error.
+    pub result: Result<Option<String>, ClientError>,
     /// Undoes the optimistic change on error.
     pub rollback: Option<Rollback>,
 }

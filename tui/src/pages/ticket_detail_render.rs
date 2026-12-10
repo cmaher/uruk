@@ -1,7 +1,8 @@
 //! Rendering of the ticket detail page: the ticket's fields, meta, edges,
 //! latest activity, a body preview and the children table.
 
-use crate::markdown::{MarkdownColors, render_markdown};
+use crate::components::scrollable_markdown::markdown_colors;
+use crate::markdown::render_markdown;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -181,7 +182,7 @@ fn truncate_title(title: &str, budget: usize) -> String {
 fn render_body_preview(body: &str, area: Rect, buf: &mut Buffer, ctx: &TuiContext) {
     const MAX_LINES: usize = 4;
 
-    let colors = markdown_colors(ctx);
+    let colors = markdown_colors(ctx, ctx.theme.warning, ctx.theme.secondary);
     let all_lines = render_markdown(body, area.width as usize, &colors);
     let truncated = all_lines.len() > MAX_LINES;
     let preview_lines: Vec<Line<'static>> = all_lines.into_iter().take(MAX_LINES).collect();
@@ -205,16 +206,6 @@ fn render_body_preview(body: &str, area: Rect, buf: &mut Buffer, ctx: &TuiContex
             },
             buf,
         );
-    }
-}
-
-/// Build `MarkdownColors` from the TUI theme.
-fn markdown_colors(ctx: &TuiContext) -> MarkdownColors {
-    MarkdownColors {
-        text: ctx.theme.base_content,
-        heading: ctx.theme.accent,
-        code: ctx.theme.warning,
-        dim: ctx.theme.secondary,
     }
 }
 

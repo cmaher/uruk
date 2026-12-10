@@ -123,15 +123,8 @@ fn config_path(user_home: &Path, home: &Path, value: &str) -> PathBuf {
     if let Some(rest) = value.strip_prefix("~/") {
         return user_home.join(rest);
     }
-    absolute(home, Path::new(value))
-}
-
-fn absolute(base: &Path, path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        base.join(path)
-    }
+    // `join` keeps an absolute `value` as it is.
+    home.join(value)
 }
 
 /// The URL must be a bare http(s) origin.

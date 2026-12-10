@@ -1,6 +1,6 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Color, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget};
 
@@ -9,13 +9,14 @@ use crate::markdown::{MarkdownColors, render_markdown};
 use crate::context::TuiContext;
 use crate::model::ScrollableMarkdownModel;
 
-/// Build `MarkdownColors` from the TUI theme.
-pub fn markdown_colors(ctx: &TuiContext) -> MarkdownColors {
+/// `MarkdownColors` from the TUI theme: text and headings from the theme,
+/// `code` and `dim` as the caller's page styles them.
+pub fn markdown_colors(ctx: &TuiContext, code: Color, dim: Color) -> MarkdownColors {
     MarkdownColors {
         text: ctx.theme.base_content,
         heading: ctx.theme.accent,
-        code: ctx.theme.secondary,
-        dim: ctx.theme.neutral_content,
+        code,
+        dim,
     }
 }
 
@@ -32,7 +33,7 @@ pub fn render_scrollable_markdown(
     ctx: &TuiContext,
     scroll: &ScrollableMarkdownModel,
 ) {
-    let colors = markdown_colors(ctx);
+    let colors = markdown_colors(ctx, ctx.theme.secondary, ctx.theme.neutral_content);
     let all_lines = render_markdown(content, area.width as usize, &colors);
     let visible_height = area.height as usize;
     let total = all_lines.len();
@@ -118,7 +119,7 @@ mod tests {
     #[test]
     fn markdown_colors_maps_theme() {
         let ctx = test_ctx();
-        let colors = markdown_colors(&ctx);
+        let colors = markdown_colors(&ctx, ctx.theme.secondary, ctx.theme.neutral_content);
         assert_eq!(colors.text, ctx.theme.base_content);
         assert_eq!(colors.heading, ctx.theme.accent);
         assert_eq!(colors.code, ctx.theme.secondary);

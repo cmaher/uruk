@@ -10,7 +10,7 @@ use crate::cmd::{Cmd, FetchCmd};
 use crate::context::TuiContext;
 use crate::model::Model;
 use crate::navigation::PageId;
-use crate::plan::{PlanKind, PlanNav, roadmap_depth, roadmap_tree, status_name};
+use crate::plan::{PlanKind, roadmap_depth, roadmap_tree, status_name};
 
 /// Same keys as the Features tab.
 pub const HANDLER: crate::plan::PlanHandler = crate::plan::PlanHandler {
@@ -32,19 +32,11 @@ pub fn fetch_cmd() -> Cmd {
     Cmd::Fetch(FetchCmd::Roadmaps { parent: None })
 }
 
-pub fn start_fetch(model: &mut Model) -> Cmd {
-    super::plan_list::start_fetch(model, &PAGE)
-}
-
 /// Apply the roadmaps, then regroup the features (ordered by this tree).
 pub fn apply(model: Model, result: Result<Vec<Roadmap>, String>) -> (Model, Vec<Cmd>) {
     let (mut model, cmds) = super::plan_list::apply(model, &PAGE, result);
     super::features_list::regroup(&mut model);
     (model, cmds)
-}
-
-pub fn handle_nav(model: Model, nav: PlanNav) -> (Model, Vec<Cmd>) {
-    super::plan_list::handle_nav(model, &PAGE, nav)
 }
 
 /// `completed/total` features.
@@ -86,6 +78,8 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
 mod tests {
     use super::*;
     use crate::msg::PlanOpMsg;
+    use crate::pages::plan_list;
+    use crate::plan::PlanNav;
     use crate::test_support::roadmap;
     use urukui::api::Rank;
 
@@ -102,7 +96,7 @@ mod tests {
 
     #[test]
     fn rank_moves_among_top_level_roadmaps_and_enter_opens_one() {
-        let (model, cmds) = handle_nav(loaded(), PlanNav::Rank { delta: 1 });
+        let (model, cmds) = plan_list::handle_nav(loaded(), &PAGE, PlanNav::Rank { delta: 1 });
         assert!(cmds.iter().any(|c| matches!(
             c,
             Cmd::PlanOp { op: PlanOpMsg::Rank { kind: PlanKind::Roadmap, id, rank: Rank::After(other) }, .. }
@@ -111,7 +105,7 @@ mod tests {
         let ids = crate::plan::ids(&model.roadmap_list.items);
         assert_eq!(ids, ["R-3", "R-1", "R-2"], "R-1 moves with its child");
         assert_eq!(model.roadmap_list.selected, 1);
-        let (model, _) = handle_nav(model, PlanNav::Select);
+        let (model, _) = plan_list::handle_nav(model, &PAGE, PlanNav::Select);
         assert_eq!(
             model.navigation_model.current_page(),
             &PageId::RoadmapDetail {

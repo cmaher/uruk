@@ -15,7 +15,7 @@ use super::msg::{
     DataMsg, Msg, PendingTicket, PlanOpMsg, PlanOpResult, PlanRollback, QueryPage, Rollback,
     TicketOpMsg, TicketOpResult,
 };
-use super::plan::{PlanKind, status_name};
+use super::plan::PlanKind;
 
 /// Author recorded on activities added from the TUI.
 pub const ACTIVITY_AUTHOR: &str = "tui";
@@ -108,11 +108,7 @@ impl CmdRunner {
         let client = self.client.clone();
         tokio::spawn(async move {
             let result = run_plan_op(&client, &op).await;
-            let msg = PlanOpResult {
-                op,
-                result,
-                rollback,
-            };
+            let msg = PlanOpResult { result, rollback };
             let _ = tx.send(Msg::PlanOpResult(Box::new(msg)));
         });
     }
@@ -272,8 +268,8 @@ async fn run_event_stream(client: UrukClient, tx: mpsc::UnboundedSender<Msg>, id
     }
 }
 
-/// Make one plan operation's call; `Ok` carries the success message.
-async fn run_plan_op(client: &UrukClient, op: &PlanOpMsg) -> Result<String, ClientError> {
+/// Make one plan operation's call (its success is silent).
+async fn run_plan_op(client: &UrukClient, op: &PlanOpMsg) -> Result<(), ClientError> {
     match op {
         PlanOpMsg::SetStatus { kind, id, status } => {
             let req = UpdateFeature {
@@ -281,18 +277,14 @@ async fn run_plan_op(client: &UrukClient, op: &PlanOpMsg) -> Result<String, Clie
                 ..UpdateFeature::default()
             };
             match kind {
-                PlanKind::Feature => client.update_feature(id, &req).await.map(drop)?,
-                PlanKind::Roadmap => client.update_roadmap(id, &req).await.map(drop)?,
+                PlanKind::Feature => client.update_feature(id, &req).await.map(drop),
+                PlanKind::Roadmap => client.update_roadmap(id, &req).await.map(drop),
             }
-            Ok(format!("{id} → {}", status_name(*status)))
         }
-        PlanOpMsg::Rank { kind, id, rank } => {
-            match kind {
-                PlanKind::Feature => client.rank_feature(id, rank).await.map(drop)?,
-                PlanKind::Roadmap => client.rank_roadmap(id, rank).await.map(drop)?,
-            }
-            Ok(format!("Moved {id}"))
-        }
+        PlanOpMsg::Rank { kind, id, rank } => match kind {
+            PlanKind::Feature => client.rank_feature(id, rank).await.map(drop),
+            PlanKind::Roadmap => client.rank_roadmap(id, rank).await.map(drop),
+        },
     }
 }
 
@@ -319,23 +311,27 @@ async fn query_page(
     Ok((rows, page.total))
 }
 
-/// Make one ticket operation's call; `Ok` carries the success message.
-async fn run_ticket_op(client: &UrukClient, op: &TicketOpMsg) -> Result<String, ClientError> {
+/// Make one ticket operation's call; `Ok` carries the success message to
+/// show, `None` for operations whose success is silent.
+async fn run_ticket_op(
+    client: &UrukClient,
+    op: &TicketOpMsg,
+) -> Result<Option<String>, ClientError> {
     match op {
         TicketOpMsg::Close { ticket_id } => {
             let req = status_update(TicketStatus::Closed, None);
             client.update_ticket(ticket_id, &req).await?;
-            Ok(format!("{ticket_id} → closed"))
+            Ok(Some(format!("{ticket_id} → closed")))
         }
         TicketOpMsg::ForceClose { ticket_id } => {
             let req = status_update(TicketStatus::Closed, Some(true));
             client.update_ticket(ticket_id, &req).await?;
-            Ok(format!("{ticket_id} → closed (force)"))
+            Ok(None)
         }
         TicketOpMsg::Open { ticket_id } => {
             let req = status_update(TicketStatus::Open, None);
             client.update_ticket(ticket_id, &req).await?;
-            Ok(format!("{ticket_id} → open"))
+            Ok(Some(format!("{ticket_id} → open")))
         }
         TicketOpMsg::SetPriority {
             ticket_id,
@@ -346,7 +342,7 @@ async fn run_ticket_op(client: &UrukClient, op: &TicketOpMsg) -> Result<String, 
                 ..UpdateTicket::default()
             };
             client.update_ticket(ticket_id, &req).await?;
-            Ok(format!("Priority set to P{priority} for {ticket_id}"))
+            Ok(None)
         }
         TicketOpMsg::SetType {
             ticket_id,
@@ -357,8 +353,7 @@ async fn run_ticket_op(client: &UrukClient, op: &TicketOpMsg) -> Result<String, 
                 ..UpdateTicket::default()
             };
             client.update_ticket(ticket_id, &req).await?;
-            let name = crate::components::type_menu::type_name(*ticket_type);
-            Ok(format!("Type set to {name} for {ticket_id}"))
+            Ok(None)
         }
         TicketOpMsg::SetBranch { ticket_id, branch } => {
             let value = (!branch.is_empty()).then(|| branch.clone());
@@ -368,20 +363,20 @@ async fn run_ticket_op(client: &UrukClient, op: &TicketOpMsg) -> Result<String, 
             };
             client.update_ticket(ticket_id, &req).await?;
             if branch.is_empty() {
-                Ok(format!("Branch cleared for {ticket_id}"))
+                Ok(Some(format!("Branch cleared for {ticket_id}")))
             } else {
-                Ok(format!("Branch set to {branch} for {ticket_id}"))
+                Ok(Some(format!("Branch set to {branch} for {ticket_id}")))
             }
         }
         TicketOpMsg::Create { pending } => {
             let created = client.create_ticket(&create_request(pending)).await?;
-            Ok(format!("Created {}", created.ticket.id))
+            Ok(Some(format!("Created {}", created.ticket.id)))
         }
         TicketOpMsg::UpdateFields {
             ticket_id, update, ..
         } => {
             let updated = client.update_ticket(ticket_id, update).await?;
-            Ok(format!("Updated {}", updated.ticket.id))
+            Ok(Some(format!("Updated {}", updated.ticket.id)))
         }
         TicketOpMsg::AddActivity { ticket_id, message } => {
             let req = AddActivity {
@@ -389,11 +384,11 @@ async fn run_ticket_op(client: &UrukClient, op: &TicketOpMsg) -> Result<String, 
                 message: message.clone(),
             };
             client.add_activity(ticket_id, &req).await?;
-            Ok(format!("Added activity to {ticket_id}"))
+            Ok(Some(format!("Added activity to {ticket_id}")))
         }
         TicketOpMsg::Rank { ticket_id, rank } => {
             client.rank_ticket(ticket_id, rank).await?;
-            Ok(format!("Moved {ticket_id}"))
+            Ok(None)
         }
     }
 }
