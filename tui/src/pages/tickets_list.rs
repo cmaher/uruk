@@ -141,7 +141,9 @@ pub fn handle_ticket_table_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec
         NavMsg::TicketListPickView => {
             crate::update::update(model, Msg::Overlay(OverlayMsg::OpenViewPicker))
         }
-        NavMsg::TicketListToggleScope => toggle_scope(model),
+        NavMsg::TicketListPickProject => {
+            crate::update::update(model, Msg::Overlay(OverlayMsg::OpenScopePicker))
+        }
         NavMsg::TicketListEditQuery => {
             let msg = OverlayMsg::OpenTextInput {
                 purpose: InputPurpose::Query,
@@ -199,18 +201,10 @@ pub fn select_view(model: &mut Model, view: View) -> Cmd {
     request_query(model, query, Some(view), scope)
 }
 
-/// `p`: rerun the active query scoped to the cwd project, or to all
-/// projects when it (or the pending request) is scoped.
-fn toggle_scope(mut model: Model) -> (Model, Vec<Cmd>) {
-    let Some(project) = model.default_project.clone() else {
-        return show_error(model, "not in a uruk project".to_string());
-    };
-    let list = &model.ticket_list;
-    let scope = match list.pending_scope() {
-        Some(_) => None,
-        None => Some(project),
-    };
-    let query = list.query.clone();
+/// A project picked with `p`: rerun the active query from the first page
+/// scoped to it (`None`: all projects).
+pub fn pick_scope(mut model: Model, scope: Option<String>) -> (Model, Vec<Cmd>) {
+    let query = model.ticket_list.query.clone();
     let cmd = request_query(&mut model, query, None, scope);
     (model, vec![cmd])
 }
@@ -628,7 +622,7 @@ fn handle_action_key(code: KeyCode) -> Option<Msg> {
         KeyCode::Char('g') => Some(Msg::Nav(NavMsg::TicketListGoto)),
         KeyCode::Char('v') => Some(Msg::Nav(NavMsg::TicketListPickView)),
         KeyCode::Char('/') => Some(Msg::Nav(NavMsg::TicketListEditQuery)),
-        KeyCode::Char('p') => Some(Msg::Nav(NavMsg::TicketListToggleScope)),
+        KeyCode::Char('p') => Some(Msg::Nav(NavMsg::TicketListPickProject)),
         _ => None,
     }
 }
@@ -1109,68 +1103,72 @@ mod tests {
         assert_eq!(query_of(&cmds[0]), Some(("owner:me project:uruk", 10)));
     }
 
+    fn pick(model: Model, scope: Option<&str>) -> (Model, Vec<Cmd>) {
+        pick_scope(model, scope.map(str::to_string))
+    }
+
     #[test]
-    fn p_toggles_between_the_project_and_all_from_the_first_page() {
+    fn picking_a_scope_reruns_from_the_first_page() {
         let mut model = scoped_model(5, 5);
         model.ticket_list.table.selected_row = 3;
-        let (model, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        let (model, cmds) = pick(model, None);
         assert_eq!(query_of(&cmds[0]), Some(("owner:me", 0)));
         let model = page(model, "owner:me", 0, 9, 9);
         assert_eq!(model.ticket_list.scope, None);
         assert_eq!(model.ticket_list.table.selected_row, 0, "selection reset");
         assert_eq!(model.ticket_list.table.tickets.len(), 9);
         assert!(!model.ticket_list.is_modified());
-        let (_, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
-        assert_eq!(query_of(&cmds[0]), Some(("owner:me project:uruk", 0)));
+        let (_, cmds) = pick(model, Some("web"));
+        assert_eq!(query_of(&cmds[0]), Some(("owner:me project:web", 0)));
     }
 
     #[test]
-    fn p_outside_a_project_says_so_and_changes_nothing() {
-        let model = loaded_model(2, 2);
-        let (model, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+    fn p_opens_the_scope_picker() {
+        let (model, cmds) =
+            handle_ticket_table_nav(loaded_model(2, 2), NavMsg::TicketListPickProject);
         assert!(list_queries(&cmds).is_empty());
-        assert_eq!(model.banner.unwrap().message, "not in a uruk project");
-        assert!(model.ticket_list.requested.is_none());
-        assert_eq!(model.ticket_list.scope, None);
+        assert!(matches!(
+            model.active_overlay,
+            Some(crate::model::ActiveOverlay::ProjectPicker {
+                purpose: crate::model::PickerPurpose::Scope,
+                ..
+            })
+        ));
     }
 
     #[test]
-    fn answers_from_before_a_toggle_are_stale() {
+    fn answers_from_before_a_scope_change_are_stale() {
         let model = scoped_model(2, 2);
-        let (model, _) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        let (model, _) = pick(model, None);
         let model = page(model, "owner:me", 0, 7, 7);
         // A refetch sent while still scoped answers late.
         let model = page(model, "owner:me project:uruk", 0, 1, 1);
         assert_eq!(model.ticket_list.table.tickets.len(), 7);
         assert_eq!(model.ticket_list.scope, None);
         // And back: a late unscoped answer has the same user query.
-        let (model, _) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        let (model, _) = pick(model, Some("uruk"));
         let model = page(model, "owner:me project:uruk", 0, 3, 3);
         let model = page(model, "owner:me", 0, 7, 7);
         assert_eq!(model.ticket_list.table.tickets.len(), 3);
     }
 
     #[test]
-    fn a_second_toggle_in_flight_flips_back_and_wins() {
+    fn a_second_pick_in_flight_wins() {
         let model = scoped_model(2, 2);
-        let (model, _) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
-        let (model, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
-        assert_eq!(query_of(&cmds[0]), Some(("owner:me project:uruk", 0)));
+        let (model, _) = pick(model, None);
+        let (model, cmds) = pick(model, Some("web"));
+        assert_eq!(query_of(&cmds[0]), Some(("owner:me project:web", 0)));
         let model = page(model, "owner:me", 0, 7, 7);
-        assert_eq!(
-            model.ticket_list.table.tickets.len(),
-            2,
-            "first toggle stale"
-        );
-        let model = page(model, "owner:me project:uruk", 0, 3, 3);
-        assert_eq!(model.ticket_list.scope.as_deref(), Some("uruk"));
+        assert_eq!(model.ticket_list.table.tickets.len(), 2, "first pick stale");
+        let model = page(model, "owner:me project:web", 0, 3, 3);
+        assert_eq!(model.ticket_list.scope.as_deref(), Some("web"));
         assert_eq!(model.ticket_list.table.tickets.len(), 3);
     }
 
     #[test]
-    fn a_query_run_after_a_pending_toggle_uses_its_scope() {
+    fn a_query_run_after_a_pending_pick_uses_its_scope() {
         let model = scoped_model(2, 2);
-        let (mut model, _) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        let (mut model, _) = pick(model, None);
         let cmd = run_query(&mut model, "is:ready".into());
         assert_eq!(query_of(&cmd), Some(("is:ready", 0)));
     }
@@ -1199,10 +1197,10 @@ mod tests {
     }
 
     #[test]
-    fn handler_p_toggles_scope() {
+    fn handler_p_picks_a_project() {
         assert!(matches!(
             TicketListHandler.handle_key(key(KeyCode::Char('p'))),
-            InputResult::Capture(Msg::Nav(NavMsg::TicketListToggleScope))
+            InputResult::Capture(Msg::Nav(NavMsg::TicketListPickProject))
         ));
     }
 

@@ -550,10 +550,11 @@ pub enum ActiveOverlay {
         draft: crate::draft::Draft,
         cursor: usize,
     },
-    /// Project picker for a pending ticket; `projects` loads when it opens.
+    /// Type-to-filter project picker over `Model::projects`; `cursor` indexes
+    /// the rows that match `filter`.
     ProjectPicker {
-        pending: super::msg::PendingTicket,
-        projects: LoadState<Vec<String>>,
+        purpose: PickerPurpose,
+        filter: String,
         cursor: usize,
     },
     /// Settings overlay: the theme picker.
@@ -573,6 +574,22 @@ pub enum ActiveOverlay {
         id: String,
         cursor: usize,
     },
+}
+
+/// What picking a project does.
+#[derive(Debug, Clone)]
+pub enum PickerPurpose {
+    /// File a pending ticket (its frontmatter named no project) there.
+    Create(super::msg::PendingTicket),
+    /// Scope the ticket list to it (or to all projects).
+    Scope,
+}
+
+/// A non-archived project, as the picker lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectChoice {
+    pub key: String,
+    pub name: String,
 }
 
 /// What a text input's text is for.
@@ -656,6 +673,9 @@ pub struct Model {
     /// The project containing the working directory: the default project
     /// for new top-level tickets.
     pub default_project: Option<String>,
+    /// Non-archived projects by key, for the project picker; refetched on
+    /// `project` change events.
+    pub projects: LoadState<Vec<ProjectChoice>>,
 }
 
 impl Model {
@@ -696,6 +716,7 @@ impl Model {
             live: LiveStatus::Connecting,
             changes: None,
             default_project: None,
+            projects: LoadState::NotLoaded,
         }
     }
 

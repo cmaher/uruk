@@ -4,12 +4,12 @@
 //! close/cancel/select message clears the overlay. Internal navigation messages
 //! mutate the overlay state in-place.
 
-use super::cmd::{Cmd, FetchCmd};
+use super::cmd::Cmd;
 use super::components::create_action_menu::{action_at, action_count};
 use super::components::goto_menu::resolve_goto_target;
 use super::components::priority_picker::{cursor_to_priority, priority_count, priority_to_cursor};
 use super::components::type_menu::{cursor_to_type, type_count, type_to_cursor};
-use super::model::{ActiveOverlay, LoadState, Model};
+use super::model::{ActiveOverlay, Model};
 use super::msg::{GotoTarget, OverlayMsg};
 use super::navigation::PageId;
 
@@ -74,9 +74,14 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
 
         // === Project Picker ===
         OverlayMsg::OpenProjectPicker { .. }
+        | OverlayMsg::OpenScopePicker
         | OverlayMsg::ProjectPickerNavigate { .. }
+        | OverlayMsg::ProjectPickerFilter(_)
+        | OverlayMsg::ProjectPickerBackspace
         | OverlayMsg::ProjectPickerConfirm
-        | OverlayMsg::ProjectPickerCancelled => handle_project_picker_overlay(model, msg),
+        | OverlayMsg::ProjectPickerCancelled => {
+            super::components::project_picker::handle_overlay(model, msg)
+        }
 
         // === Settings Overlay ===
         OverlayMsg::OpenSettings
@@ -460,74 +465,6 @@ fn handle_create_action_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Ve
     }
 }
 
-/// Handle project picker overlay messages: opening it loads the projects;
-/// picking one files the pending ticket there and offers the create menu.
-fn handle_project_picker_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
-    match msg {
-        OverlayMsg::OpenProjectPicker { pending } => {
-            model.open_overlay(ActiveOverlay::ProjectPicker {
-                pending,
-                projects: LoadState::Loading,
-                cursor: 0,
-            });
-            (model, vec![Cmd::Fetch(FetchCmd::Projects)])
-        }
-        OverlayMsg::ProjectPickerNavigate { delta } => {
-            if let Some(ActiveOverlay::ProjectPicker {
-                ref projects,
-                ref mut cursor,
-                ..
-            }) = model.active_overlay
-            {
-                let count = projects.data().map_or(0, Vec::len);
-                if delta > 0 && *cursor + 1 < count {
-                    *cursor += 1;
-                } else if delta < 0 && *cursor > 0 {
-                    *cursor -= 1;
-                }
-            }
-            (model, vec![])
-        }
-        OverlayMsg::ProjectPickerConfirm => {
-            let Some(ActiveOverlay::ProjectPicker {
-                ref pending,
-                ref projects,
-                cursor,
-            }) = model.active_overlay
-            else {
-                return (model, vec![]);
-            };
-            let Some(project) = projects.data().and_then(|p| p.get(cursor)).cloned() else {
-                return (model, vec![]);
-            };
-            let mut pending = pending.clone();
-            pending.project = project;
-            model.close_overlay();
-            let draft = crate::draft::Draft::create(&pending);
-            handle_overlay(model, OverlayMsg::OpenCreateActionMenu { draft })
-        }
-        OverlayMsg::ProjectPickerCancelled => {
-            model.close_overlay();
-            (model, vec![])
-        }
-        _ => (model, vec![]),
-    }
-}
-
-/// Apply loaded project keys to an open project picker.
-pub fn apply_projects(mut model: Model, result: Result<Vec<String>, String>) -> Model {
-    if let Some(ActiveOverlay::ProjectPicker {
-        ref mut projects, ..
-    }) = model.active_overlay
-    {
-        *projects = match result {
-            Ok(keys) => LoadState::Loaded(keys),
-            Err(e) => LoadState::Error(e),
-        };
-    }
-    model
-}
-
 /// Handle help overlay messages.
 fn handle_help_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
@@ -856,34 +793,6 @@ mod tests {
         let (new_model, _) =
             handle_overlay(model, OverlayMsg::CreateActionQuickSelect { index: 0 });
         assert!(new_model.active_overlay.is_none());
-    }
-
-    // === Project Input ===
-
-    #[test]
-    fn project_picker_loads_projects_then_files_the_pending_ticket() {
-        let pending = PendingTicket {
-            project: String::new(),
-            title: "T".into(),
-            ticket_type: TicketType::Task,
-            priority: 2,
-            body: String::new(),
-            parent: None,
-            feature: None,
-            branch: None,
-        };
-        let (model, cmds) =
-            handle_overlay(Model::initial(), OverlayMsg::OpenProjectPicker { pending });
-        assert!(matches!(cmds[0], Cmd::Fetch(FetchCmd::Projects)));
-        let model = apply_projects(model, Ok(vec!["a".into(), "b".into()]));
-        let (model, _) = handle_overlay(model, OverlayMsg::ProjectPickerNavigate { delta: 1 });
-        let (model, _) = handle_overlay(model, OverlayMsg::ProjectPickerConfirm);
-        match &model.active_overlay {
-            Some(ActiveOverlay::CreateActionMenu { draft, .. }) => {
-                assert!(draft.content.contains("project: b\n"))
-            }
-            other => panic!("expected create menu, got {other:?}"),
-        }
     }
 
     #[test]

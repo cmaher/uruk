@@ -5,11 +5,12 @@ A keyboard-driven terminal UI for uruk tickets.
 ## Tickets
 
 * `Enter`/`Space` opens a ticket; `q`/`Esc` goes back
-* `C` creates a ticket in `$EDITOR` (in the working directory's project, or one you pick); `E` edits the selected ticket
+* `C` creates a ticket in `$EDITOR` (in the working directory's project, or one you pick in the same filtering picker); `E` edits the selected ticket
 * `P` sets priority, `T` sets type, `X` closes, `O` reopens
 * `g` opens the goto menu; `r` refreshes
 * `v` picks a saved view; `/` edits the query (Enter runs it)
-* Started in a uruk project, the list shows only that project's tickets (the header says `<project> ▸ <view>`) unless the query names a project; `p` switches between the project and all projects
+* Started in a uruk project, the list shows only that project's tickets (the header says `<project> ▸ <view>`) unless the query names a project
+* `p` picks the project: type to filter (key or name), `↑`/`↓` or `Ctrl+N`/`Ctrl+P` move, `Enter` picks (`All projects` drops the scope), `Esc` cancels
 * `h`/`l` page through results; further pages load as you reach them
 
 ## Ticket detail

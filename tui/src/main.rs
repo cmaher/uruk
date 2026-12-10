@@ -15,6 +15,7 @@ mod overlay_update;
 pub mod pages;
 mod plan;
 mod plan_ops;
+mod startup;
 mod terminal;
 #[cfg(test)]
 mod test_support;
@@ -33,14 +34,12 @@ use crossterm::event::{self, Event};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
-use urukui::api::{UiSettings, View};
 use urukui::client::UrukClient;
 
 use context::TuiContext;
 use terminal::{restore_terminal, setup_terminal};
 
 use cmd_runner::CmdRunner;
-use model::Model;
 use msg::Msg;
 use update::update;
 use view::view;
@@ -66,7 +65,7 @@ async fn main() -> anyhow::Result<()> {
 
     // Reach the server before taking over the terminal, so an unreachable
     // server is a plain error message and exit status 1.
-    let (client, views, settings, cwd_project) = match connect().await {
+    let (client, startup) = match startup::connect().await {
         Ok(connected) => connected,
         Err(message) => {
             eprintln!("{message}");
@@ -74,7 +73,7 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
-    theme::check_truecolor_support(theme::setting_name(settings.theme.as_deref()));
+    theme::check_truecolor_support(theme::setting_name(startup.settings.theme.as_deref()));
 
     let mut terminal = setup_terminal()?;
 
@@ -85,43 +84,11 @@ async fn main() -> anyhow::Result<()> {
         default_hook(info);
     }));
 
-    let result = tea_loop(&mut terminal, client, views, settings, cwd_project).await;
+    let result = tea_loop(&mut terminal, client, startup).await;
 
     restore_terminal();
 
     result
-}
-
-/// What the startup check loads: the client, the saved views, the settings
-/// shared with the web UI, and the working directory's project.
-type Connected = (UrukClient, Vec<View>, UiSettings, CwdProject);
-
-/// The project containing the working directory (`None`: no project), or why
-/// it could not be resolved.
-type CwdProject = Result<Option<String>, String>;
-
-/// Resolve the server (as the CLI does), build the client, and load the
-/// saved views, the settings and the cwd's project, so the first ticket
-/// query is already scoped; any failure but the cwd's is the message to print.
-async fn connect() -> Result<Connected, String> {
-    let target = urukui::remote::resolve_from_env().map_err(|e| e.to_string())?;
-    let client = UrukClient::new(&target).map_err(|e| e.to_string())?;
-    let (views, settings, cwd_project) = tokio::join!(
-        client.list_views(),
-        client.get_settings(),
-        resolve_cwd(&client)
-    );
-    let views = views.map_err(|e| e.to_string())?;
-    let settings = settings.map_err(|e| e.to_string())?;
-    Ok((client, views, settings, cwd_project))
-}
-
-async fn resolve_cwd(client: &UrukClient) -> CwdProject {
-    let cwd = std::env::current_dir().map_err(|e| format!("working directory: {e}"))?;
-    let resolved = client.resolve_cwd(&cwd.to_string_lossy()).await;
-    resolved
-        .map(|r| r.map(|r| r.project.key))
-        .map_err(|e| e.to_string())
 }
 
 /// Poll for one crossterm event and send it through the channel.
@@ -150,11 +117,9 @@ fn read_and_send_event(tx: &mpsc::UnboundedSender<Msg>, paused: &AtomicBool) -> 
 async fn tea_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     client: UrukClient,
-    views: Vec<View>,
-    settings: UiSettings,
-    cwd_project: CwdProject,
+    startup: startup::Startup,
 ) -> anyhow::Result<()> {
-    let mut ctx = TuiContext::new(theme::setting_name(settings.theme.as_deref()));
+    let mut ctx = TuiContext::new(theme::setting_name(startup.settings.theme.as_deref()));
 
     let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<Msg>();
     let cmd_runner = CmdRunner::new(msg_tx.clone(), client);
@@ -189,30 +154,9 @@ async fn tea_loop(
         }
     });
 
-    let mut model = Model::initial();
-    // The startup check already loaded the views; the list starts on the first.
-    pages::tickets_list::set_views(&mut model, views);
-    model.theme = settings.theme;
     cmd_runner.execute(cmd::Cmd::SubscribeEvents);
-
-    // The working directory's project is the default for new tickets and
-    // the list's scope; it is set before the first ticket query.
-    let resolved = msg::DataMsg::CwdResolved(cwd_project);
-    let (resolved_model, cmds) = update(model, Msg::Data(Box::new(resolved)));
-    model = resolved_model;
+    let (mut model, cmds) = startup::initial_model(startup);
     cmd_runner.execute_all(cmds);
-
-    // Trigger the initial data fetch for the starting tab so it doesn't
-    // stay stuck on "Loading..." until the user manually refreshes.
-    {
-        let nav = std::mem::replace(
-            &mut model.navigation_model,
-            navigation::NavigationModel::initial(),
-        );
-        let init_cmds = nav.init_current_page(&mut model);
-        model.navigation_model = nav;
-        cmd_runner.execute_all(init_cmds);
-    }
 
     // Initial render
     draw(terminal, &model, &ctx, &resize_tx)?;

@@ -186,7 +186,10 @@ async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
                 projects
                     .into_iter()
                     .filter(|p| p.archived_at.is_none())
-                    .map(|p| p.key)
+                    .map(|p| crate::model::ProjectChoice {
+                        key: p.key,
+                        name: p.name,
+                    })
                     .collect()
             });
             DataMsg::ProjectsLoaded(result.map_err(text))

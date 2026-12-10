@@ -184,7 +184,7 @@ fn handle_nav(model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
             | NavMsg::TicketListType
             | NavMsg::TicketListPickView
             | NavMsg::TicketListEditQuery
-            | NavMsg::TicketListToggleScope
+            | NavMsg::TicketListPickProject
     ) {
         return super::pages::tickets_list::handle_ticket_table_nav(model, nav_msg);
     }
@@ -503,7 +503,7 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
         }
         DataMsg::SettingsLoaded(result) => return super::live::settings_loaded(model, result),
         DataMsg::ProjectsLoaded(result) => {
-            return (super::overlay_update::apply_projects(model, result), vec![]);
+            return super::components::project_picker::apply_projects(model, result);
         }
         DataMsg::ActivitiesLoaded { ticket_id, result } => {
             if let Some(ref mut detail_model) = model.ticket_detail

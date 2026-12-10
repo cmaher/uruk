@@ -57,6 +57,9 @@ pub fn due(mut model: Model) -> (Model, Vec<Cmd>) {
     if has(ChangeKind::Settings) {
         cmds.push(Cmd::Fetch(FetchCmd::Settings));
     }
+    if has(ChangeKind::Project) {
+        cmds.push(Cmd::Fetch(FetchCmd::Projects));
+    }
     cmds.retain(|c| !matches!(c, Cmd::None));
     (model, cmds)
 }
@@ -383,11 +386,12 @@ mod tests {
         let (model, cmds) = update(model, Msg::ChangesDue);
         assert!(model.changes.is_none());
         let fetched = fetches(&cmds);
-        assert_eq!(fetched.len(), 1);
+        assert_eq!(fetched.len(), 2, "the list once, and the projects");
         assert!(matches!(
             &fetched[0],
             FetchCmd::QueryTickets { offset: 0, .. }
         ));
+        assert!(matches!(&fetched[1], FetchCmd::Projects));
 
         // The next change opens a new window.
         let (_, cmds) = update(model, change(ChangeKind::Ticket, &["t-3"]));
@@ -442,6 +446,17 @@ mod tests {
         assert_eq!(fetched.len(), 2);
         assert!(matches!(fetched[0], FetchCmd::Views));
         assert!(matches!(fetched[1], FetchCmd::Settings));
+    }
+
+    #[test]
+    fn project_changes_refetch_the_picker_projects() {
+        let msgs = vec![change(ChangeKind::Project, &["web"]), Msg::ChangesDue];
+        let (_, cmds) = send(Model::initial(), msgs);
+        assert!(
+            fetches(&cmds)
+                .iter()
+                .any(|f| matches!(f, FetchCmd::Projects))
+        );
     }
 
     #[test]

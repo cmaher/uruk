@@ -26,7 +26,8 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 
 ## Module Layout
 
-- `main.rs` — Entry point: startup check (unreachable server → message, exit 1), terminal setup/teardown, TEA loop
+- `main.rs` — Entry point: terminal setup/teardown, TEA loop
+- `startup.rs` — Startup check (unreachable server → message, exit 1) loading views, settings, projects and the cwd's project in parallel, then the initial model (the first ticket query is already scoped)
 - `editor.rs` — `$EDITOR` hand-off for `SpawnEditor` / `EditTicket` (no network calls)
 - `draft.rs` — `Draft`: editor text kept until the server accepts it; a parse error or refusal reopens the action menu on it
 - `live.rs` — Live updates: `Msg::Changed` merged over 150 ms, then one refetch of the visible data per window (`reset`/unknown kinds refetch everything); the `theme` setting shared with the web UI (load, pick → `PATCH /api/settings`, `null` to follow the OS, rollback on error)
@@ -44,7 +45,7 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `theme.rs` — `Theme` struct with ratatui `Color` fields, built-in theme loading from `build.rs`, `setting_name` (the `theme` setting → a built-in name; `null` or unknown → the default)
 - `plan.rs` — What features and roadmaps share: status names, list model, page key map, sibling-aware J/K reordering
 - `plan_ops.rs` — Feature and roadmap operations (status, reorder): optimistic change, rollback, refetch
-- `overlay_update.rs` — Overlay state update logic (priority picker, goto, view picker, etc.); the text input, settings and status picker overlays handle their own messages
+- `overlay_update.rs` — Overlay state update logic (priority picker, goto, view picker, etc.); the text input, settings, status picker and project picker overlays handle their own messages
 - `create_ticket.rs` — Editor front matter (title, project, type, priority, parent, feature, branch) to and from `PendingTicket`, and the field diff for edits
 - `markdown/` — Markdown-to-ratatui renderer (copied from ur's `ur_markdown` crate)
 - `test_support.rs` — Fixtures shared by unit tests (test-only)
@@ -62,7 +63,7 @@ The library target holds the uruk-server I/O layer, so the binary and `tests/` s
 
 Each page implements the `Component` trait and handles a specific view:
 
-- `tickets_list.rs` — Ticket list: saved views, `/` query, paging (`h`/`l`, further pages load on demand), the cwd project scope (resolved in `main.rs` before the first query; sent as an appended ` project:<key>` term unless the query has a `project:`/`-project:` token; the stale-answer guard compares the query as sent)
+- `tickets_list.rs` — Ticket list: saved views, `/` query, paging (`h`/`l`, further pages load on demand), the project scope (the cwd project at startup, `p` picks another or all; sent as an appended ` project:<key>` term unless the query has a `project:`/`-project:` token; the stale-answer guard compares the query as sent)
 - `ticket_detail.rs` — Single ticket view: actions on children, reorder (J/K), goto parent/feature/edges
 - `ticket_detail_render.rs` — Rendering of the detail page: fields, meta, edges, latest activity, body preview, children
 - `ticket_activities.rs` — Full-screen activities viewer with author filtering
@@ -90,7 +91,7 @@ Reusable rendering components (not navigation pages):
 - `force_close_confirm.rs` — Confirmation dialog for force-closing tickets with open children
 - `create_action_menu.rs` — Post-editor action menu (create, edit, abandon)
 - `text_input.rs` — The one text input overlay: an `InputPurpose` (query, add activity, branch) says its title and what Enter does
-- `project_picker.rs` — Project picker for a new ticket whose front matter names no project
+- `project_picker.rs` — Type-to-filter project picker over `Model::projects` (loaded at startup, refetched on `project` changes; filtered in memory): the list's scope (`p`, with `All projects` and the cwd project first) and the project of a new ticket whose front matter names none; it handles its own messages
 - `view_picker.rs` — Saved-view picker for the ticket list
 - `status_picker.rs` — Status picker overlay for features and roadmaps (plan statuses; `S`)
 - `scrollable_markdown.rs` — Shared scrolling markdown render, used by the help page and the ticket body page

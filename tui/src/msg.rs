@@ -181,8 +181,14 @@ pub enum OverlayMsg {
 
     /// Ask which project a pending ticket goes in (its frontmatter named none).
     OpenProjectPicker { pending: PendingTicket },
+    /// Open the project picker to scope the ticket list.
+    OpenScopePicker,
     /// Navigate the project picker cursor.
     ProjectPickerNavigate { delta: i32 },
+    /// A printable key typed into the project picker's filter.
+    ProjectPickerFilter(char),
+    /// Backspace in the project picker's filter.
+    ProjectPickerBackspace,
     /// Pick the highlighted project.
     ProjectPickerConfirm,
     /// The user cancelled the project picker (the pending ticket is dropped).
@@ -307,8 +313,8 @@ pub enum NavMsg {
     TicketListPickView,
     /// Open the query input, prefilled with the working query.
     TicketListEditQuery,
-    /// Toggle the list between the cwd project and all projects.
-    TicketListToggleScope,
+    /// Open the project picker for the list's scope.
+    TicketListPickProject,
 
     // ── Ticket detail page messages ────────────────────────────────
     /// Navigate within the ticket detail children table by delta (+1 down, -1 up).
@@ -416,7 +422,7 @@ pub enum DataMsg {
     /// The project containing the working directory (`None`: no project).
     CwdResolved(Result<Option<String>, String>),
     /// Project keys for the project picker.
-    ProjectsLoaded(Result<Vec<String>, String>),
+    ProjectsLoaded(Result<Vec<crate::model::ProjectChoice>, String>),
     /// Features in rank order: all, or one roadmap's.
     FeaturesLoaded {
         roadmap: Option<String>,
