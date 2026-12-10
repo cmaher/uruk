@@ -60,13 +60,15 @@ pub fn footer_commands() -> Vec<FooterCommand> {
 }
 
 /// The rows matching `filter`: `All projects` (scope only), the cwd project
-/// marked `(here)`, then the other projects by key. A row matches when its
-/// key or name contains the filter, ignoring case (`All projects` by label).
+/// marked `(here)`, then the other projects by key. A project matches when
+/// its key or name contains the filter, ignoring case; `All projects` only
+/// while the filter is a prefix of "all", so letters typed for a project
+/// reach the projects first.
 pub fn rows(model: &Model, purpose: &PickerPurpose, filter: &str) -> Vec<PickerRow> {
     let filter = filter.to_lowercase();
     let matches = |text: &str| text.to_lowercase().contains(&filter);
     let mut rows = vec![];
-    if matches!(purpose, PickerPurpose::Scope) && matches("All projects") {
+    if matches!(purpose, PickerPurpose::Scope) && "all".starts_with(&filter) {
         rows.push(PickerRow {
             label: "All projects".to_string(),
             project: None,
@@ -134,16 +136,30 @@ pub fn handle_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
 }
 
 fn open(mut model: Model, purpose: PickerPurpose) -> (Model, Vec<Cmd>) {
+    let cursor = scope_row(&model, &purpose);
     model.open_overlay(ActiveOverlay::ProjectPicker {
         purpose,
         filter: String::new(),
-        cursor: 0,
+        cursor,
     });
     if matches!(model.projects, LoadState::Loaded(_) | LoadState::Loading) {
         return (model, vec![]);
     }
     model.projects = LoadState::Loading;
     (model, vec![Cmd::Fetch(FetchCmd::Projects)])
+}
+
+/// The unfiltered row of the list's current scope (the pending request's,
+/// else the active one): `All projects` when unscoped. 0 for create.
+fn scope_row(model: &Model, purpose: &PickerPurpose) -> usize {
+    if !matches!(purpose, PickerPurpose::Scope) {
+        return 0;
+    }
+    let scope = model.ticket_list.pending_scope();
+    rows(model, purpose, "")
+        .iter()
+        .position(|r| r.project == scope)
+        .unwrap_or(0)
 }
 
 fn edit_filter(model: &mut Model, change: impl FnOnce(&mut String)) {
@@ -195,8 +211,14 @@ pub fn apply_projects(
         Err(e) => LoadState::Error(e),
     };
     let count = picker_rows(&model).len();
+    let home = match &model.active_overlay {
+        Some(ActiveOverlay::ProjectPicker {
+            purpose, filter, ..
+        }) if filter.is_empty() => Some(scope_row(&model, purpose)),
+        _ => None,
+    };
     if let Some(ActiveOverlay::ProjectPicker { cursor, .. }) = &mut model.active_overlay {
-        *cursor = (*cursor).min(count.saturating_sub(1));
+        *cursor = home.unwrap_or(*cursor).min(count.saturating_sub(1));
     }
     (model, vec![])
 }
@@ -385,6 +407,7 @@ mod tests {
             m,
             &[
                 OverlayMsg::OpenScopePicker,
+                OverlayMsg::ProjectPickerNavigate { delta: -1 },
                 OverlayMsg::ProjectPickerConfirm,
             ],
         );
@@ -412,6 +435,56 @@ mod tests {
         ));
         let (m, _) = send(m, &[OverlayMsg::ProjectPickerBackspace]);
         assert_eq!(picker_rows(&m).len(), 2, "a: All projects, api");
+    }
+
+    #[test]
+    fn letters_reach_projects_before_all_projects() {
+        let mut m = Model::initial();
+        m.projects = LoadState::Loaded(vec![
+            choice("pgx", "pgx"),
+            choice("beta", "beta"),
+            choice("web", "web"),
+        ]);
+        assert_eq!(labels(&m, &PickerPurpose::Scope, "p"), ["pgx"]);
+        assert_eq!(
+            labels(&m, &PickerPurpose::Scope, "A"),
+            ["All projects", "beta"]
+        );
+        assert_eq!(labels(&m, &PickerPurpose::Scope, "all"), ["All projects"]);
+        assert!(labels(&m, &PickerPurpose::Scope, "proj").is_empty());
+    }
+
+    fn opened_cursor(m: Model) -> usize {
+        match send(m, &[OverlayMsg::OpenScopePicker]).0.active_overlay {
+            Some(ActiveOverlay::ProjectPicker { cursor, .. }) => cursor,
+            other => panic!("expected the picker, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_cursor_opens_on_the_current_scope() {
+        // Rows: All projects, uruk (here), api, web.
+        assert_eq!(opened_cursor(model()), 0, "unscoped: All projects");
+        let mut m = model();
+        m.ticket_list.scope = Some("web".into());
+        assert_eq!(opened_cursor(m), 3);
+        let mut m = model();
+        m.ticket_list.scope = Some("uruk".into());
+        let (m, _) = crate::pages::tickets_list::pick_scope(m, Some("api".into()));
+        assert_eq!(opened_cursor(m), 2, "the pending pick's scope");
+    }
+
+    #[test]
+    fn projects_loading_after_open_move_the_cursor_to_the_scope() {
+        let mut m = Model::initial();
+        m.default_project = Some("uruk".into());
+        m.ticket_list.scope = Some("web".into());
+        let (m, _) = send(m, &[OverlayMsg::OpenScopePicker]);
+        let (m, _) = apply_projects(m, Ok(vec![choice("uruk", "uruk"), choice("web", "web")]));
+        assert!(matches!(
+            m.active_overlay,
+            Some(ActiveOverlay::ProjectPicker { cursor: 2, .. })
+        ));
     }
 
     #[test]

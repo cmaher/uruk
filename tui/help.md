@@ -10,7 +10,7 @@ A keyboard-driven terminal UI for uruk tickets.
 * `g` opens the goto menu; `r` refreshes
 * `v` picks a saved view; `/` edits the query (Enter runs it)
 * Started in a uruk project, the list shows only that project's tickets (the header says `<project> ▸ <view>`) unless the query names a project
-* `p` picks the project: type to filter (key or name), `↑`/`↓` or `Ctrl+N`/`Ctrl+P` move, `Enter` picks (`All projects` drops the scope), `Esc` cancels
+* `p` picks the project (opened on the current one): type to filter (key or name; `All projects` while you type a start of "all"), `↑`/`↓` or `Ctrl+N`/`Ctrl+P` move, `Enter` picks (`All projects` drops the scope), `Esc` cancels
 * The project, view and query are remembered per launch directory (`$URUK_HOME/urukui-state.json`) and restored the next time urukui starts there
 * `h`/`l` page through results; further pages load as you reach them
 
