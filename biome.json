@@ -7,7 +7,7 @@
 	},
 	"files": {
 		"ignoreUnknown": true,
-		"includes": ["**", "!skills"]
+		"includes": ["**", "!skills", "!tui"]
 	},
 	"formatter": {
 		"enabled": true,
