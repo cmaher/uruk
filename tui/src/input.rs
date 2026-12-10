@@ -183,7 +183,7 @@ impl InputHandler for MarkdownScrollHandler {
 /// Global input handler that is always at the bottom of the stack.
 ///
 /// Handles application-wide shortcuts:
-/// - Ctrl+C / Shift+Q → Quit
+/// - Shift+Q → Quit
 /// - Tab → switch to next tab
 /// - t / f / m → switch to the Tickets / Features / Roadmaps tab
 /// - q / Esc → back (pop navigation)
@@ -191,9 +191,6 @@ pub struct GlobalHandler;
 
 impl InputHandler for GlobalHandler {
     fn handle_key(&self, key: KeyEvent) -> InputResult {
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return InputResult::Capture(Msg::Quit);
-        }
         if key.modifiers.contains(KeyModifiers::SHIFT) && key.code == KeyCode::Char('Q') {
             return InputResult::Capture(Msg::Quit);
         }
@@ -408,16 +405,6 @@ mod tests {
     }
 
     #[test]
-    fn global_handler_captures_ctrl_c() {
-        let handler = GlobalHandler;
-        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        match handler.handle_key(key) {
-            InputResult::Capture(msg) => assert!(matches!(msg, Msg::Quit)),
-            InputResult::Bubble => panic!("expected Capture for Ctrl+C"),
-        }
-    }
-
-    #[test]
     fn global_handler_bubbles_regular_keys() {
         let handler = GlobalHandler;
         let key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
@@ -485,17 +472,6 @@ mod tests {
             InputResult::Capture(msg) => assert!(matches!(msg, Msg::Quit)),
             InputResult::Bubble => panic!("expected Capture for Shift+Q"),
         }
-    }
-
-    #[test]
-    fn global_handler_in_stack_captures_ctrl_c() {
-        let mut stack = InputStack::default();
-        stack.push(Box::new(GlobalHandler));
-
-        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        let result = stack.dispatch(key);
-        assert!(result.is_some());
-        assert!(matches!(result.unwrap(), Msg::Quit));
     }
 
     #[test]

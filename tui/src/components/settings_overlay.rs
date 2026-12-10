@@ -300,7 +300,7 @@ pub fn build_settings_state(setting: Option<&str>) -> ActiveOverlay {
 }
 
 /// Snap a column cursor to the valid range for the given column's items.
-pub fn snap_cursor(cursor: usize, item_count: usize) -> usize {
+fn snap_cursor(cursor: usize, item_count: usize) -> usize {
     if item_count == 0 {
         0
     } else {

@@ -74,12 +74,6 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_banner_key_returns_none_for_ctrl_c() {
-        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert!(dispatch_banner_key(key).is_none());
-    }
-
-    #[test]
     fn dispatch_banner_key_returns_none_for_tab() {
         let key = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
         assert!(dispatch_banner_key(key).is_none());

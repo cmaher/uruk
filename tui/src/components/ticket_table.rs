@@ -8,7 +8,7 @@ use urukui::api::{Ticket, TicketListItem, TicketStatus, TicketType};
 use crate::cmd::Cmd;
 use crate::components::ThemedTable;
 use crate::context::TuiContext;
-use crate::model::{Model, QUERY_PAGE_LIMIT, TicketTableModel};
+use crate::model::{Model, TicketTableModel};
 use crate::msg::{Msg, QueryTarget};
 
 /// Column headers for the ticket table.
@@ -136,31 +136,36 @@ pub fn measure(table: &TicketTableModel, area: Rect, target: QueryTarget) -> Opt
     (rows != table.page_size).then_some(Msg::TableRows { target, rows })
 }
 
-/// Size `target`'s table to `rows` per page; load the next server page when
-/// the page now reaches past the loaded rows. Stale targets are ignored.
+/// Size `target`'s table to `rows` per page; when the page now reaches past
+/// the loaded rows, load enough to fill it. Stale targets are ignored.
 pub fn set_rows(mut model: Model, target: QueryTarget, rows: usize) -> (Model, Vec<Cmd>) {
     use crate::pages::{feature_detail, ticket_detail, tickets_list};
     let cmd = match &target {
         QueryTarget::List => {
             let table = &mut model.ticket_list.table;
             table.set_page_size(rows);
-            table.next_fetch_offset().map(|offset| {
-                tickets_list::list_query_cmd(&model.ticket_list.query, offset, QUERY_PAGE_LIMIT)
-            })
+            let limit = table.fill_limit();
+            table
+                .next_fetch_offset()
+                .map(|offset| tickets_list::list_query_cmd(&model.ticket_list.query, offset, limit))
         }
         QueryTarget::Children { ticket_id } => match model.ticket_detail.as_mut() {
             Some(detail) if detail.ticket_id == *ticket_id => {
                 detail.children_table.set_page_size(rows);
-                let offset = detail.children_table.next_fetch_offset();
-                offset.map(|o| ticket_detail::children_query_cmd(detail, o, QUERY_PAGE_LIMIT))
+                let table = &detail.children_table;
+                let (offset, limit) = (table.next_fetch_offset(), table.fill_limit());
+                offset.map(|o| ticket_detail::children_query_cmd(detail, o, limit))
             }
             _ => None,
         },
         QueryTarget::Feature { feature_id } => match model.feature_detail.as_mut() {
             Some(detail) if detail.feature_id == *feature_id => {
                 detail.tickets.set_page_size(rows);
-                let offset = detail.tickets.next_fetch_offset();
-                offset.map(|o| feature_detail::tickets_cmd(feature_id, o, QUERY_PAGE_LIMIT))
+                let (offset, limit) = (
+                    detail.tickets.next_fetch_offset(),
+                    detail.tickets.fill_limit(),
+                );
+                offset.map(|o| feature_detail::tickets_cmd(feature_id, o, limit))
             }
             _ => None,
         },
@@ -496,5 +501,26 @@ mod tests {
         let (model, cmds) = set_rows(model, target, 5);
         assert!(cmds.is_empty());
         assert!(model.ticket_detail.is_none());
+    }
+
+    /// An 80x260 terminal: a 253-row page over 100 loaded rows asks for the
+    /// 153 missing ones, and ends fully loaded.
+    #[test]
+    fn set_rows_loads_enough_to_fill_a_tall_page() {
+        let mut model = Model::initial();
+        let table = &mut model.ticket_list.table;
+        table.apply_page(0, crate::test_support::rows(100), 400);
+        let (model, cmds) = set_rows(model, QueryTarget::List, 253);
+        let [Cmd::Fetch(crate::cmd::FetchCmd::QueryTickets { offset, limit, .. })] =
+            cmds.as_slice()
+        else {
+            panic!("expected one query, got {cmds:?}");
+        };
+        assert_eq!((*offset, *limit), (100, 153));
+        let mut table = model.ticket_list.table;
+        let more = crate::test_support::rows(253).split_off(100);
+        table.apply_page(100, more, 400);
+        assert_eq!(table.page_rows().len(), 253);
+        assert_eq!(table.next_fetch_offset(), None);
     }
 }

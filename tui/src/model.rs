@@ -318,6 +318,14 @@ impl TicketTableModel {
         (wanted > loaded && (loaded as u32) < self.total_count).then_some(loaded as u32)
     }
 
+    /// How many rows to load from [`Self::next_fetch_offset`] to fill the
+    /// current page (at least a server page, at most [`MAX_QUERY_LIMIT`]).
+    pub fn fill_limit(&self) -> u32 {
+        let wanted = (self.current_page + 1) * self.page_size;
+        let missing = u32::try_from(wanted.saturating_sub(self.tickets.len())).unwrap_or(u32::MAX);
+        missing.clamp(QUERY_PAGE_LIMIT, MAX_QUERY_LIMIT)
+    }
+
     /// How many rows a refresh asks for: every row loaded so far, in one
     /// call (at least a page, at most [`MAX_QUERY_LIMIT`]).
     pub fn refresh_limit(&self) -> u32 {
