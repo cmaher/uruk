@@ -601,9 +601,12 @@ pub struct Model {
     pub pending_theme_swap: Option<String>,
     /// The `theme` setting shared with the web UI (`None`: never chosen).
     pub theme: Option<String>,
-    /// Theme saves sent but not yet answered; settings fetched meanwhile
+    /// A theme save is in flight (at most one); settings fetched meanwhile
     /// are stale and ignored.
-    pub theme_saves: u32,
+    pub theme_saving: bool,
+    /// The latest pick made while a save was in flight, sent when it
+    /// finishes.
+    pub theme_queued: Option<String>,
     /// The live-update stream's state.
     pub live: LiveStatus,
     /// Changes waiting for the coalescing window to close (`None`: no
@@ -646,7 +649,8 @@ impl Model {
             },
             pending_theme_swap: None,
             theme: None,
-            theme_saves: 0,
+            theme_saving: false,
+            theme_queued: None,
             live: LiveStatus::Connecting,
             changes: None,
             default_project: None,

@@ -116,36 +116,55 @@ pub fn set_theme(model: &mut Model, setting: Option<String>) {
 /// a failed fetch keeps the current theme.
 pub fn settings_loaded(mut model: Model, result: Result<UiSettings, String>) -> (Model, Vec<Cmd>) {
     match result {
-        Ok(settings) if model.theme_saves == 0 => set_theme(&mut model, settings.theme),
+        Ok(settings) if !model.theme_saving => set_theme(&mut model, settings.theme),
         Ok(_) => {}
         Err(message) => return banner_error(model, message),
     }
     (model, vec![])
 }
 
-/// The user picked a theme: show it at once and save it.
+/// The user picked a theme: show it at once and save it. Saves go one at a
+/// time, so they land in order; a pick made while one is in flight waits
+/// (only the latest) until it finishes.
 pub fn pick_theme(mut model: Model, theme: String) -> (Model, Vec<Cmd>) {
     let previous = model.theme.clone();
     set_theme(&mut model, Some(theme.clone()));
-    model.theme_saves += 1;
+    if model.theme_saving {
+        model.theme_queued = Some(theme);
+        return (model, vec![]);
+    }
+    model.theme_saving = true;
     (model, vec![Cmd::SaveTheme { theme, previous }])
 }
 
-/// A save finished. On success the last answer is the server's value; on
-/// error the pick is undone (unless a later pick replaced it), the error
-/// shows, and the settings are refetched so the screen converges.
+/// A save finished. A waiting pick is sent next (to be undone to the
+/// server's value if it fails). Otherwise, on success the server's value
+/// shows; on error the pick is undone (unless a later pick replaced it) and
+/// the settings are refetched so the screen converges. Errors always show.
 pub fn theme_saved(
     mut model: Model,
     theme: String,
     previous: Option<String>,
     result: Result<UiSettings, String>,
 ) -> (Model, Vec<Cmd>) {
-    model.theme_saves = model.theme_saves.saturating_sub(1);
+    if let Some(next) = model.theme_queued.take() {
+        let (model, mut cmds, previous) = match result {
+            Ok(settings) => (model, vec![], settings.theme),
+            Err(message) => {
+                let (model, cmds) = banner_error(model, message);
+                (model, cmds, previous)
+            }
+        };
+        cmds.push(Cmd::SaveTheme {
+            theme: next,
+            previous,
+        });
+        return (model, cmds);
+    }
+    model.theme_saving = false;
     match result {
         Ok(settings) => {
-            if model.theme_saves == 0 {
-                set_theme(&mut model, settings.theme);
-            }
+            set_theme(&mut model, settings.theme);
             (model, vec![])
         }
         Err(message) => {
@@ -505,7 +524,7 @@ mod tests {
         };
         let (model, cmds) = update(model, saved);
         assert_eq!(model.theme.as_deref(), Some("dracula"));
-        assert_eq!(model.theme_saves, 0);
+        assert!(!model.theme_saving);
         assert!(cmds.is_empty());
         assert!(model.banner.is_none());
     }
@@ -527,8 +546,21 @@ mod tests {
         assert!(matches!(fetches(&cmds).as_slice(), [FetchCmd::Settings]));
     }
 
+    /// The one save in `cmds`, as (theme, previous).
+    fn save_of(cmds: &[Cmd]) -> Option<(String, Option<String>)> {
+        let saves: Vec<_> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                Cmd::SaveTheme { theme, previous } => Some((theme.clone(), previous.clone())),
+                _ => None,
+            })
+            .collect();
+        assert!(saves.len() <= 1, "{saves:?}");
+        saves.into_iter().next()
+    }
+
     #[test]
-    fn a_failed_save_keeps_a_later_pick() {
+    fn a_failed_save_keeps_a_later_pick_and_sends_it() {
         let mut model = loaded(Model::initial(), Some("dark"));
         (model, _) = pick_theme(model, "dracula".into());
         (model, _) = pick_theme(model, "nord".into());
@@ -537,8 +569,43 @@ mod tests {
             previous: Some("dark".into()),
             result: Err("boom".into()),
         };
-        let (model, _) = update(model, failed);
+        let (model, cmds) = update(model, failed);
         assert_eq!(model.theme.as_deref(), Some("nord"));
-        assert_eq!(model.theme_saves, 1);
+        assert!(model.banner.is_some());
+        assert_eq!(
+            save_of(&cmds),
+            Some(("nord".to_string(), Some("dark".to_string())))
+        );
+    }
+
+    #[test]
+    fn rapid_picks_save_one_at_a_time_ending_with_the_last() {
+        let names: Vec<String> = crate::theme::BUILTIN_THEME_NAMES[..8]
+            .iter()
+            .map(|n| n.to_string())
+            .collect();
+        let mut model = loaded(Model::initial(), Some("dark"));
+        let mut in_flight = Vec::new();
+        for name in &names {
+            let (m, cmds) = pick_theme(model, name.clone());
+            model = m;
+            in_flight.extend(save_of(&cmds));
+        }
+        assert_eq!(in_flight.len(), 1, "one save at a time: {in_flight:?}");
+        let mut sent = vec![];
+        while let Some((theme, previous)) = in_flight.pop() {
+            sent.push(theme.clone());
+            let saved = Msg::ThemeSaved {
+                result: settings(Some(&theme)),
+                theme,
+                previous,
+            };
+            let (m, cmds) = update(model, saved);
+            model = m;
+            in_flight.extend(save_of(&cmds));
+        }
+        assert_eq!(sent, vec![names[0].clone(), names[7].clone()]);
+        assert_eq!(model.theme.as_deref(), Some(names[7].as_str()));
+        assert!(!model.theme_saving);
     }
 }
