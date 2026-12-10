@@ -22,6 +22,8 @@ pub struct ListPage<T: 'static> {
     pub list: fn(&mut Model) -> &mut PlanListModel<T>,
     pub open: fn(&T) -> PageId,
     pub fetch: fn() -> Cmd,
+    /// Puts fetched rows in the tab's order (siblings adjacent).
+    pub order: fn(&Model, Vec<T>) -> Vec<T>,
 }
 
 /// Page init: refetch, keeping the rows on screen once loaded.
@@ -39,6 +41,7 @@ pub fn apply<T: PlanItem>(
     page: &ListPage<T>,
     result: Result<Vec<T>, String>,
 ) -> (Model, Vec<Cmd>) {
+    let result = result.map(|items| (page.order)(&model, items));
     let list = (page.list)(&mut model);
     match result {
         Ok(items) => {

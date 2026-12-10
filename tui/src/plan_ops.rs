@@ -8,7 +8,9 @@ use crate::components::banner::BannerVariant;
 use crate::model::{LoadState, Model};
 use crate::msg::{Msg, PlanOpMsg, PlanOpResult, PlanRollback};
 use crate::navigation::PageId;
-use crate::plan::{PlanItem, PlanKind, ids, move_item, position, restore_order, status_name};
+use crate::plan::{
+    PlanItem, PlanKind, ids, move_item, move_roadmap, position, restore_order, status_name,
+};
 use crate::update::update;
 
 /// Apply the operation to the model, show a status message, and return the
@@ -72,8 +74,8 @@ fn apply_optimistic(model: &mut Model, op: &PlanOpMsg) -> Option<PlanRollback> {
         }
         PlanOpMsg::Rank { kind, id, rank } => {
             let order = match kind {
-                PlanKind::Feature => reorder(feature_order(model)?, id, rank),
-                PlanKind::Roadmap => reorder(roadmap_order(model)?, id, rank),
+                PlanKind::Feature => reorder(feature_order(model)?, id, rank, move_item),
+                PlanKind::Roadmap => reorder(roadmap_order(model)?, id, rank, move_roadmap),
             }?;
             Some(PlanRollback::Order {
                 kind: *kind,
@@ -117,14 +119,18 @@ fn set_status<T: PlanItem>(
 /// and the offset of the rows within the selection.
 type Ordered<'a, T> = (&'a mut Vec<T>, &'a mut usize, usize);
 
+/// A list's move: places the item next to its anchor, returns its new index.
+type Mover<T> = fn(&mut Vec<T>, &str, &Rank) -> Option<usize>;
+
 /// Move `id` next to its anchor, the selection following; returns the old order.
 fn reorder<T: PlanItem>(
     (items, selected, offset): Ordered<'_, T>,
     id: &str,
     rank: &Rank,
+    mover: Mover<T>,
 ) -> Option<Vec<String>> {
     let order = ids(items);
-    *selected = offset + move_item(items, id, rank)?;
+    *selected = offset + mover(items, id, rank)?;
     Some(order)
 }
 
@@ -244,8 +250,10 @@ mod tests {
     }
 
     fn refetches(cmds: &[Cmd]) -> bool {
-        cmds.iter()
-            .any(|c| matches!(c, Cmd::Fetch(FetchCmd::Features { roadmap: None })))
+        cmds.iter().any(|c| match c {
+            Cmd::Batch(cmds) => refetches(cmds),
+            c => matches!(c, Cmd::Fetch(FetchCmd::Features { roadmap: None })),
+        })
     }
 
     #[test]
@@ -322,5 +330,95 @@ mod tests {
         let (model, _) = finish(model, cmds, false);
         assert_eq!(child(&model), PlanStatus::Backlog);
         assert_eq!(model.roadmap_list.items[1].status, PlanStatus::Backlog);
+    }
+
+    fn roadmaps_page() -> Model {
+        use crate::test_support::roadmap;
+        let mut model = Model::initial();
+        model.navigation_model.active_tab = TabId::Roadmaps;
+        let server = vec![
+            roadmap("R-1", None),
+            roadmap("R-2", Some("R-1")),
+            roadmap("R-3", None),
+        ];
+        crate::pages::roadmaps_list::apply(model, Ok(server)).0
+    }
+
+    fn roadmap_rank(id: &str, rank: Rank) -> Msg {
+        let id = id.into();
+        Msg::PlanOp(PlanOpMsg::Rank {
+            kind: PlanKind::Roadmap,
+            id,
+            rank,
+        })
+    }
+
+    #[test]
+    fn failed_roadmap_rank_rolls_back_the_list() {
+        let (model, cmds) = update(
+            roadmaps_page(),
+            roadmap_rank("R-1", Rank::After("R-3".into())),
+        );
+        assert_eq!(ids(&model.roadmap_list.items), ["R-3", "R-1", "R-2"]);
+        assert_eq!(model.roadmap_list.selected, 1);
+        let (model, _) = finish(model, cmds, false);
+        assert_eq!(ids(&model.roadmap_list.items), ["R-1", "R-2", "R-3"]);
+        assert_eq!(model.roadmap_list.selected, 0);
+        assert!(model.banner.is_some());
+    }
+
+    #[test]
+    fn failed_ranks_on_a_roadmap_page_roll_back_with_the_offset() {
+        use crate::navigation::PageId;
+        use crate::test_support::roadmap;
+        let detail_page = || {
+            let mut model = Model::initial();
+            model.navigation_model.tab_stacks.insert(
+                TabId::Tickets,
+                vec![
+                    PageId::TicketList,
+                    PageId::RoadmapDetail {
+                        roadmap_id: "R-1".into(),
+                    },
+                ],
+            );
+            model.roadmap_detail = Some(crate::model::RoadmapDetailModel {
+                roadmap_id: "R-1".into(),
+                data: LoadState::Loaded(roadmap("R-1", None)),
+                children: vec![roadmap("R-2", Some("R-1")), roadmap("R-3", Some("R-1"))],
+                features: vec![feature("F-1", Some("R-1")), feature("F-2", Some("R-1"))],
+                selected: 0,
+            });
+            model
+        };
+        let detail = |m: &Model| m.roadmap_detail.clone().unwrap();
+
+        let (model, cmds) = update(
+            detail_page(),
+            roadmap_rank("R-2", Rank::After("R-3".into())),
+        );
+        assert_eq!(ids(&detail(&model).children), ["R-3", "R-2"]);
+        assert_eq!(detail(&model).selected, 1);
+        let (model, _) = finish(model, cmds, false);
+        assert_eq!(ids(&detail(&model).children), ["R-2", "R-3"]);
+        assert_eq!(detail(&model).selected, 0);
+
+        let op = Msg::PlanOp(PlanOpMsg::Rank {
+            kind: PlanKind::Feature,
+            id: "F-1".into(),
+            rank: Rank::After("F-2".into()),
+        });
+        let (model, cmds) = update(detail_page(), op);
+        assert_eq!(ids(&detail(&model).features), ["F-2", "F-1"]);
+        assert_eq!(detail(&model).selected, 3, "two child roadmaps first");
+        let (model, cmds2) = finish(model, cmds, false);
+        assert_eq!(ids(&detail(&model).features), ["F-1", "F-2"]);
+        assert_eq!(detail(&model).selected, 2);
+        assert!(
+            cmds2
+                .iter()
+                .any(|c| matches!(c, Cmd::Batch(b) if b.len() == 3)),
+            "refetch"
+        );
     }
 }

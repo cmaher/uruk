@@ -10,7 +10,7 @@ use crate::cmd::{Cmd, FetchCmd};
 use crate::context::TuiContext;
 use crate::model::Model;
 use crate::navigation::PageId;
-use crate::plan::{PlanKind, PlanNav, status_name};
+use crate::plan::{PlanKind, PlanNav, roadmap_depth, roadmap_tree, status_name};
 
 /// Same keys as the Features tab.
 pub const HANDLER: crate::plan::PlanHandler = crate::plan::PlanHandler {
@@ -25,6 +25,7 @@ pub const PAGE: ListPage<Roadmap> = ListPage {
         roadmap_id: r.id.clone(),
     },
     fetch: fetch_cmd,
+    order: |_, roadmaps| roadmap_tree(roadmaps),
 };
 
 pub fn fetch_cmd() -> Cmd {
@@ -35,8 +36,11 @@ pub fn start_fetch(model: &mut Model) -> Cmd {
     super::plan_list::start_fetch(model, &PAGE)
 }
 
+/// Apply the roadmaps, then regroup the features (ordered by this tree).
 pub fn apply(model: Model, result: Result<Vec<Roadmap>, String>) -> (Model, Vec<Cmd>) {
-    super::plan_list::apply(model, &PAGE, result)
+    let (mut model, cmds) = super::plan_list::apply(model, &PAGE, result);
+    super::features_list::regroup(&mut model);
+    (model, cmds)
 }
 
 pub fn handle_nav(model: Model, nav: PlanNav) -> (Model, Vec<Cmd>) {
@@ -49,12 +53,12 @@ pub fn features_cell(c: &FeatureCounts) -> String {
     format!("{}/{total}", c.completed)
 }
 
-/// Columns shared with the child roadmaps on a roadmap's page.
-pub fn roadmap_cells(r: &Roadmap) -> Vec<String> {
+/// One row; the title is indented two spaces per tree level.
+fn roadmap_cells(r: &Roadmap, depth: usize) -> Vec<String> {
     vec![
         r.id.clone(),
         status_name(r.status).to_string(),
-        r.title.clone(),
+        format!("{}{}", "  ".repeat(depth), r.title),
         r.parent.clone().unwrap_or_default(),
         features_cell(&r.feature_counts),
         counts_cell(&r.ticket_counts),
@@ -72,7 +76,9 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
             ("Features", Constraint::Length(9)),
             ("Tickets o/i/c", Constraint::Length(14)),
         ];
-        table(&columns, list.items.iter().map(roadmap_cells).collect())
+        let rows = list.items.iter().enumerate();
+        let rows = rows.map(|(i, r)| roadmap_cells(r, roadmap_depth(&list.items, i)));
+        table(&columns, rows.collect())
     });
 }
 
@@ -89,10 +95,9 @@ mod tests {
         let mut child = roadmap("R-2", Some("R-1"));
         child.feature_counts.completed = 1;
         child.feature_counts.planned = 2;
-        model
-            .roadmap_list
-            .apply(vec![roadmap("R-1", None), child, roadmap("R-3", None)]);
-        model
+        // Server order (rank, id) puts the child between the top levels.
+        let server = vec![roadmap("R-3", None), child, roadmap("R-1", None)];
+        apply(model, Ok(server)).0
     }
 
     #[test]
@@ -104,7 +109,8 @@ mod tests {
                 if id == "R-1" && other == "R-3"
         )));
         let ids = crate::plan::ids(&model.roadmap_list.items);
-        assert_eq!(ids, ["R-2", "R-3", "R-1"]);
+        assert_eq!(ids, ["R-3", "R-1", "R-2"], "R-1 moves with its child");
+        assert_eq!(model.roadmap_list.selected, 1);
         let (model, _) = handle_nav(model, PlanNav::Select);
         assert_eq!(
             model.navigation_model.current_page(),
@@ -120,7 +126,7 @@ mod tests {
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &TuiContext::default(), &loaded());
         let text = super::super::plan_list::buffer_text(&buf);
-        for needle in ["R-2", "R-1", "1/3", "0/0/0", "3 roadmaps"] {
+        for needle in ["  Roadmap R-2", "R-1", "1/3", "0/0/0", "3 roadmaps"] {
             assert!(text.contains(needle), "{needle} missing in {text}");
         }
     }

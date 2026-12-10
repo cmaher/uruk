@@ -9,7 +9,9 @@ use crate::cmd::{Cmd, FetchCmd};
 use crate::context::TuiContext;
 use crate::model::Model;
 use crate::navigation::PageId;
-use crate::plan::{COMMON_FOOTER, PlanHandler, PlanKind, PlanNav, status_name};
+use crate::plan::{
+    COMMON_FOOTER, PlanHandler, PlanKind, PlanNav, group_features, reselect, status_name,
+};
 
 pub const HANDLER: PlanHandler = PlanHandler {
     name: "features_list",
@@ -29,10 +31,26 @@ pub const PAGE: ListPage<Feature> = ListPage {
         feature_id: f.id.clone(),
     },
     fetch: fetch_cmd,
+    order: |m, features| group_features(features, &m.roadmap_list.items),
 };
 
+/// The features, and the roadmaps whose tree orders their groups.
 pub fn fetch_cmd() -> Cmd {
-    Cmd::Fetch(FetchCmd::Features { roadmap: None })
+    Cmd::batch(vec![
+        Cmd::Fetch(FetchCmd::Features { roadmap: None }),
+        super::roadmaps_list::fetch_cmd(),
+    ])
+}
+
+/// Regroup loaded features after the roadmaps (their group order) change.
+pub fn regroup(model: &mut Model) {
+    let list = &mut model.feature_list;
+    if list.data.is_loaded() {
+        let keep = list.selected_item().map(|f| f.id.clone());
+        let features = std::mem::take(&mut list.items);
+        list.items = group_features(features, &model.roadmap_list.items);
+        list.selected = reselect(&list.items, keep.as_deref(), list.selected);
+    }
 }
 
 pub fn start_fetch(model: &mut Model) -> Cmd {
@@ -107,6 +125,31 @@ mod tests {
             model.active_overlay,
             Some(ActiveOverlay::StatusPicker { ref id, .. }) if id == "F-1"
         ));
+    }
+
+    #[test]
+    fn fetched_features_group_under_the_roadmap_tree() {
+        use crate::test_support::roadmap;
+        let mut model = Model::initial();
+        let roadmaps = vec![roadmap("R-2", None), roadmap("R-1", Some("R-2"))];
+        let server = vec![
+            feature("F-1", Some("R-1")),
+            feature("F-2", None),
+            feature("F-3", Some("R-2")),
+            feature("F-4", Some("R-1")),
+        ];
+        let (m, _) = apply(Model::initial(), Ok(server.clone()));
+        model.feature_list = m.feature_list;
+        assert_eq!(
+            crate::plan::ids(&model.feature_list.items),
+            ["F-1", "F-4", "F-3", "F-2"]
+        );
+        model.feature_list.selected = 2;
+        let (model, _) = super::super::roadmaps_list::apply(model, Ok(roadmaps));
+        let ids = crate::plan::ids(&model.feature_list.items);
+        assert_eq!(ids, ["F-3", "F-1", "F-4", "F-2"], "R-2 then its child R-1");
+        assert_eq!(model.feature_list.selected, 0, "F-3 stays selected");
+        assert!(matches!(&fetch_cmd(), Cmd::Batch(c) if c.len() == 2));
     }
 
     #[test]

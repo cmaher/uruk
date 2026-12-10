@@ -141,6 +141,81 @@ pub fn ids<T: PlanItem>(items: &[T]) -> Vec<String> {
     items.iter().map(|i| i.id().to_string()).collect()
 }
 
+/// The Roadmaps tab's order: depth-first, each level by `(rank, id)` with
+/// children right after their parent, so siblings are adjacent as their
+/// ranks are scoped. A roadmap whose parent is not listed counts as top level.
+pub fn roadmap_tree(mut items: Vec<Roadmap>) -> Vec<Roadmap> {
+    items.sort_by(|a, b| (&a.rank, &a.id).cmp(&(&b.rank, &b.id)));
+    tree_in_order(items)
+}
+
+/// The depth-first tree with each level in the rows' current order.
+fn tree_in_order(items: Vec<Roadmap>) -> Vec<Roadmap> {
+    let listed = |id: &str| items.iter().any(|r| r.id == id);
+    let top: Vec<usize> = (0..items.len())
+        .filter(|&i| items[i].parent.as_deref().is_none_or(|p| !listed(p)))
+        .collect();
+    let mut order = Vec::with_capacity(items.len());
+    let mut stack: Vec<usize> = top.into_iter().rev().collect();
+    while let Some(i) = stack.pop() {
+        if order.contains(&i) {
+            continue;
+        }
+        order.push(i);
+        let id = items[i].id.as_str();
+        let children = (0..items.len()).filter(|&j| items[j].parent.as_deref() == Some(id));
+        stack.extend(children.collect::<Vec<_>>().into_iter().rev());
+    }
+    // A parent cycle reaches no top level: keep those rows, last.
+    order.extend(
+        (0..items.len())
+            .filter(|i| !order.contains(i))
+            .collect::<Vec<_>>(),
+    );
+    let mut slots: Vec<Option<Roadmap>> = items.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|i| slots[i].take()).collect()
+}
+
+/// Move roadmap `id` next to its anchor, its subtree with it; returns its
+/// new index.
+pub fn move_roadmap(items: &mut Vec<Roadmap>, id: &str, rank: &Rank) -> Option<usize> {
+    move_item(items, id, rank)?;
+    *items = tree_in_order(std::mem::take(items));
+    position(items, id)
+}
+
+/// How many listed ancestors roadmap `i` has (its indent in the tree).
+pub fn roadmap_depth(items: &[Roadmap], i: usize) -> usize {
+    let mut depth = 0;
+    let mut parent = items[i].parent.as_deref();
+    while let Some(p) = parent.filter(|_| depth < items.len()) {
+        let Some(r) = items.iter().find(|r| r.id == p) else {
+            break;
+        };
+        depth += 1;
+        parent = r.parent.as_deref();
+    }
+    depth
+}
+
+/// The Features tab's order: grouped by roadmap, groups in `roadmaps`'
+/// order (the tree), then roadmaps not listed, then features with no
+/// roadmap; each group by `(rank, id)`, so siblings are adjacent.
+pub fn group_features(mut features: Vec<Feature>, roadmaps: &[Roadmap]) -> Vec<Feature> {
+    let group = |f: &Feature| match &f.roadmap {
+        Some(r) => match roadmaps.iter().position(|x| &x.id == r) {
+            Some(i) => (0, i),
+            None => (1, 0),
+        },
+        None => (2, 0),
+    };
+    features.sort_by(|a, b| {
+        let key = |f: &Feature| (group(f), f.roadmap.clone(), f.rank.clone(), f.id.clone());
+        key(a).cmp(&key(b))
+    });
+    features
+}
+
 /// The request moving item `i` one place up (`delta < 0`) or down: before
 /// or after the nearest sibling in that direction. `None` at either end.
 pub fn rank_request<T: PlanItem>(items: &[T], i: usize, delta: i32) -> Option<(String, Rank)> {
@@ -263,25 +338,125 @@ pub const COMMON_FOOTER: [(&str, &str, bool); 2] =
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::feature;
+    use crate::test_support::{feature, roadmap};
 
     fn features(spec: &[(&str, Option<&str>)]) -> Vec<Feature> {
         spec.iter().map(|(id, r)| feature(id, *r)).collect()
     }
 
+    fn ranked<T: PlanItem>(items: Vec<T>, ranks: &[&str], set: fn(&mut T, &str)) -> Vec<T> {
+        let mut items = items;
+        for (item, rank) in items.iter_mut().zip(ranks) {
+            set(item, rank);
+        }
+        items
+    }
+
+    /// The server's global list: every row by `(rank, id)`, scopes interleaved.
+    fn server_features() -> Vec<Feature> {
+        let items = features(&[
+            ("F-1", Some("R-1")),
+            ("F-2", Some("R-2")),
+            ("F-3", Some("R-1")),
+            ("F-4", Some("R-2")),
+            ("F-5", Some("R-1")),
+        ]);
+        ranked(items, &["a0", "a0", "a1", "a1", "a2"], |f, r| {
+            f.rank = r.into();
+        })
+    }
+
+    fn top_roadmaps() -> Vec<Roadmap> {
+        let items = vec![roadmap("R-1", None), roadmap("R-2", None)];
+        ranked(items, &["a0", "a1"], |r, k| r.rank = k.into())
+    }
+
+    /// What the server returns after ranking `id` with `rank` (`new` falls
+    /// between the anchor and its next sibling), in the tab's order.
+    fn server_after(mut items: Vec<Feature>, id: &str, new: &str) -> Vec<String> {
+        items
+            .iter_mut()
+            .filter(|f| f.id == id)
+            .for_each(|f| f.rank = new.into());
+        items.sort_by(|a, b| (&a.rank, &a.id).cmp(&(&b.rank, &b.id)));
+        ids(&group_features(items, &top_roadmaps()))
+    }
+
     #[test]
-    fn rank_skips_items_of_other_roadmaps() {
-        let items = features(&[("F-1", Some("R-1")), ("F-2", None), ("F-3", Some("R-1"))]);
+    fn features_group_by_roadmap_so_siblings_are_adjacent() {
+        let mut items = server_features();
+        items.push(feature("F-6", None));
+        items.push(feature("F-7", Some("R-9")));
+        let grouped = group_features(items, &top_roadmaps());
         assert_eq!(
-            rank_request(&items, 0, 1),
-            Some(("F-1".into(), Rank::After("F-3".into())))
+            ids(&grouped),
+            ["F-1", "F-3", "F-5", "F-2", "F-4", "F-7", "F-6"]
         );
-        assert_eq!(
-            rank_request(&items, 2, -1),
-            Some(("F-3".into(), Rank::Before("F-1".into())))
-        );
-        assert_eq!(rank_request(&items, 1, 1), None, "no sibling below");
-        assert_eq!(rank_request(&items, 0, -1), None, "top");
+    }
+
+    #[test]
+    fn j_and_k_on_grouped_features_match_the_server() {
+        let mut items = group_features(server_features(), &top_roadmaps());
+        let (id, rank) = rank_request(&items, 0, 1).unwrap();
+        assert_eq!(rank, Rank::After("F-3".into()));
+        move_item(&mut items, &id, &rank);
+        // F-1 after F-3: between F-3 (a1) and F-5 (a2).
+        assert_eq!(ids(&items), server_after(server_features(), "F-1", "a1V"));
+        assert_eq!(ids(&items), ["F-3", "F-1", "F-5", "F-2", "F-4"]);
+
+        let mut items = group_features(server_features(), &top_roadmaps());
+        let (id, rank) = rank_request(&items, 4, -1).unwrap();
+        assert_eq!(rank, Rank::Before("F-2".into()));
+        move_item(&mut items, &id, &rank);
+        // F-4 before F-2: below F-2's a0.
+        assert_eq!(ids(&items), server_after(server_features(), "F-4", "Zz"));
+        assert_eq!(rank_request(&items, 2, 1), None, "last of R-1's group");
+    }
+
+    #[test]
+    fn roadmaps_form_a_tree_and_k_matches_the_server() {
+        let server = |moved: Option<(&str, &str)>| {
+            let mut items = vec![
+                roadmap("R-1", None),
+                roadmap("R-2", None),
+                roadmap("R-3", Some("R-1")),
+                roadmap("R-4", Some("R-1")),
+                roadmap("R-5", Some("R-3")),
+                roadmap("R-6", Some("R-8")),
+            ];
+            let ranks = ["a0", "a1", "a0", "a1", "a0", "a2"];
+            for (r, k) in items.iter_mut().zip(ranks) {
+                r.rank = k.into();
+            }
+            if let Some((id, rank)) = moved {
+                items
+                    .iter_mut()
+                    .filter(|r| r.id == id)
+                    .for_each(|r| r.rank = rank.into());
+            }
+            items.sort_by(|a, b| (&a.rank, &a.id).cmp(&(&b.rank, &b.id)));
+            items
+        };
+        let mut tree = roadmap_tree(server(None));
+        assert_eq!(ids(&tree), ["R-1", "R-3", "R-5", "R-4", "R-2", "R-6"]);
+        let depths: Vec<_> = (0..tree.len()).map(|i| roadmap_depth(&tree, i)).collect();
+        assert_eq!(depths, [0, 1, 2, 1, 0, 0]);
+        let (id, rank) = rank_request(&tree, 3, -1).unwrap();
+        assert_eq!(rank, Rank::Before("R-3".into()));
+        assert_eq!(move_roadmap(&mut tree, &id, &rank), Some(1));
+        // R-4 before R-3: below R-3's a0 among R-1's children.
+        let expected = ids(&roadmap_tree(server(Some(("R-4", "Zz")))));
+        assert_eq!(ids(&tree), expected);
+        assert_eq!(expected, ["R-1", "R-4", "R-3", "R-5", "R-2", "R-6"]);
+
+        // Moving a roadmap with children moves its subtree.
+        let mut tree = roadmap_tree(server(None));
+        let (id, rank) = rank_request(&tree, 0, 1).unwrap();
+        assert_eq!(rank, Rank::After("R-2".into()));
+        assert_eq!(move_roadmap(&mut tree, &id, &rank), Some(1));
+        let expected = ids(&roadmap_tree(server(Some(("R-1", "a1V")))));
+        assert_eq!(ids(&tree), expected);
+        assert_eq!(expected, ["R-2", "R-1", "R-3", "R-5", "R-4", "R-6"]);
     }
 
     #[test]
