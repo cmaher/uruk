@@ -133,10 +133,10 @@ Brains are git repos of markdown (one, `main`, holds every project): top `CLAUDE
 
 | Command | Purpose |
 |---|---|
-| `make -C ~/projects/uruk install` | Build and put `uruk` on PATH (`~/.local/bin/uruk`) |
-| `make -C ~/projects/uruk service` | Install and load the launchd agent |
+| `make -C ~/projects/uruk install` | Build and install a standalone copy (`~/.local/share/uruk`, with its own node) and put `uruk` on PATH (`~/.local/bin/uruk`); rerun to update |
+| `make -C ~/projects/uruk service` | Install, then load the launchd agent running the installed copy |
 | `make -C ~/projects/uruk service-status` | State, pid, last exit |
-| `make -C ~/projects/uruk service-restart` | Restart (after a rebuild, so it runs the new code) |
+| `make -C ~/projects/uruk service-restart` | Restart (after `make install`, so it runs the new code) |
 | `make -C ~/projects/uruk service-uninstall` | Unload and remove the agent |
 | `uruk server` | Run the server in the foreground instead (Ctrl-C stops it) |
 | `uruk web [--open]` | Web UI URL (needs `http_port` in `~/.uruk/config.toml`); `make -C ~/projects/uruk tailnet` also serves it on the tailnet |

@@ -1,13 +1,17 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Hono } from "hono";
 import { type AppEnv, isApiPath } from "./guard.js";
 
-/** `packages/web/dist`, from both `src/` (tests) and `dist/` (built). */
-export const DEFAULT_WEB_DIST = fileURLToPath(
-	new URL("../../web/dist", import.meta.url),
+/**
+ * The `@uruk/web` package's `dist`, resolved as a dependency so it is found
+ * both in the workspace and in an installed (`pnpm deploy`ed) copy.
+ */
+export const DEFAULT_WEB_DIST = join(
+	dirname(createRequire(import.meta.url).resolve("@uruk/web/package.json")),
+	"dist",
 );
 
 const IMMUTABLE = "public, max-age=31536000, immutable";

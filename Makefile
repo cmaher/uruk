@@ -1,6 +1,11 @@
 PREFIX ?= $(HOME)/.local
 BIN := $(PREFIX)/bin/uruk
-CLI := $(CURDIR)/packages/cli/dist/main.js
+# The installed copy: a standalone deploy of the CLI (real node_modules, the
+# web build) plus the node it was built with, so it depends on neither this
+# working tree nor the node on PATH.
+DEST := $(PREFIX)/share/uruk
+NODE := $(DEST)/bin/node
+CLI := $(DEST)/dist/main.js
 
 # launchd: per-user agent (each persona is its own OS user with its own ~/.uruk).
 LABEL := dev.uruk.server
@@ -8,9 +13,6 @@ PLIST := $(HOME)/Library/LaunchAgents/$(LABEL).plist
 URUK_HOME ?= $(HOME)/.uruk
 LOG := $(URUK_HOME)/server.log
 DOMAIN := gui/$(shell id -u)
-# Absolute node path, resolved at install time (launchd has no shell PATH).
-# Re-run `make service` after upgrading node.
-NODE := $(shell node -p process.execPath)
 
 .PHONY: build check install uninstall service service-uninstall service-restart service-status tailnet tailnet-off
 
@@ -22,15 +24,27 @@ build:
 check:
 	pnpm check
 
-# Installs a launcher script (not a copy), so rebuilding updates the installed uruk.
+# Copies everything uruk runs into $(DEST) (staged, then swapped in), so a
+# rebuild, branch switch or node upgrade never changes the installed uruk;
+# rerun `make install` (or `make service`) to update it.
 install: build
+	rm -rf $(DEST).deploy $(DEST).new
+	pnpm --filter @uruk/cli deploy --prod --legacy --offline $(DEST).deploy
+	# deploy hardlinks files from this tree and the pnpm store; copy to break the links.
+	cp -R $(DEST).deploy $(DEST).new
+	rm -rf $(DEST).deploy
+	mkdir -p $(DEST).new/bin
+	cp "$$(node -p process.execPath)" $(DEST).new/bin/node
+	$(DEST).new/bin/node $(DEST).new/dist/main.js --help > /dev/null
+	rm -rf $(DEST)
+	mv $(DEST).new $(DEST)
 	mkdir -p $(dir $(BIN))
-	printf '#!/bin/sh\nexec node "%s" "$$@"\n' "$(CLI)" > $(BIN)
+	printf '#!/bin/sh\nexec "%s" "%s" "$$@"\n' "$(NODE)" "$(CLI)" > $(BIN)
 	chmod 755 $(BIN)
-	@echo "installed $(BIN)"
+	@echo "installed $(BIN) -> $(DEST)"
 
 uninstall:
-	rm -f $(BIN)
+	rm -rf $(BIN) $(DEST)
 
 # Install (or reinstall) the LaunchAgent and start it now; it also starts at login.
 service: install
@@ -41,6 +55,9 @@ service: install
 		launchd/$(LABEL).plist.in > $(PLIST)
 	plutil -lint $(PLIST)
 	-launchctl bootout $(DOMAIN)/$(LABEL) 2>/dev/null
+	# bootout returns before the agent is gone; bootstrapping then fails with error 5.
+	i=0; while launchctl print $(DOMAIN)/$(LABEL) >/dev/null 2>&1; do \
+		i=$$((i+1)); [ $$i -le 100 ] || { echo "$(LABEL) did not unload" >&2; exit 1; }; sleep 0.1; done
 	launchctl bootstrap $(DOMAIN) $(PLIST)
 	@echo "started $(LABEL); log: $(LOG)"
 
@@ -48,7 +65,7 @@ service-uninstall:
 	-launchctl bootout $(DOMAIN)/$(LABEL) 2>/dev/null
 	rm -f $(PLIST)
 
-# Restart after a rebuild so the server runs the new code.
+# Restart after `make install` so the server runs the new code.
 service-restart:
 	launchctl kickstart -k $(DOMAIN)/$(LABEL)
 
