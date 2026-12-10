@@ -95,7 +95,7 @@ Reusable rendering components (not navigation pages):
 - `status_picker.rs` — Status picker overlay for features and roadmaps (plan statuses; `S`)
 - `scrollable_markdown.rs` — Shared scrolling markdown render, used by the help page and the ticket body page
 - `help_overlay.rs` — `?` command list
-- `settings_overlay.rs` — Settings overlay: the theme picker ("Follow the OS", then built-in themes in light and dark columns), opened on the current theme
+- `settings_overlay.rs` — Settings overlay: the theme picker ("Follow the OS", then built-in themes in light and dark columns), opened on the current theme; each column scrolls to keep its cursor in view
 
 ## Key Conventions
 

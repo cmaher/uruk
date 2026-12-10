@@ -197,8 +197,8 @@ pub fn render_settings_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, m
         };
         let column = Rect::new(x, columns_top, w, columns_height);
         let active = col_index == *active_column && !*follow_os;
-        let cursor = active.then_some(column_cursors[col_index]);
-        render_theme_column(column, buf, ctx, col_index, cursor, items);
+        let cursor = column_cursors[col_index];
+        render_theme_column(column, buf, ctx, col_index, (cursor, active), items);
     }
 }
 
@@ -211,15 +211,17 @@ fn item_style(ctx: &TuiContext, selected: bool) -> Style {
     }
 }
 
-/// One column of theme names; `cursor` is set on the active column.
+/// One column of theme names, scrolled to keep its cursor row in view; the
+/// cursor is highlighted when `cursor.1` (the active column).
 fn render_theme_column(
     area: Rect,
     buf: &mut Buffer,
     ctx: &TuiContext,
     col_index: usize,
-    cursor: Option<usize>,
+    (position, active): (usize, bool),
     items: &[String],
 ) {
+    let cursor = active.then_some(position);
     let header = if col_index == 0 { "Light" } else { "Dark" };
     let cur_theme = &ctx.theme;
 
@@ -241,12 +243,17 @@ fn render_theme_column(
         line.render(header_area, buf);
     }
 
-    // Render items
-    for (i, name) in items.iter().enumerate() {
-        let row_y = area.y + 1 + i as u16;
-        if row_y >= area.y + area.height {
-            break;
-        }
+    // Render the items that fit below the header, from the scroll offset.
+    let visible = usize::from(area.height.saturating_sub(1));
+    let offset = (position + 1).saturating_sub(visible);
+    for (row, (i, name)) in items
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(visible)
+        .enumerate()
+    {
+        let row_y = area.y + 1 + row as u16;
         let row_area = Rect::new(area.x, row_y, area.width, 1);
         let style = item_style(ctx, cursor == Some(i));
 
@@ -487,5 +494,46 @@ mod tests {
         assert_eq!(cmds.len(), 1);
         let (model, _) = handle_overlay(model, OverlayMsg::SettingsClosed);
         assert!(model.active_overlay.is_none());
+    }
+
+    /// The overlay drawn in a 50x12 area, as text.
+    fn screen(model: &Model) -> String {
+        let area = Rect::new(0, 0, 50, 12);
+        let mut buf = Buffer::empty(area);
+        render_settings_overlay(area, &mut buf, &TuiContext::default(), model);
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn short_areas_scroll_each_column_to_its_cursor() {
+        let last_light = theme::BUILTIN_THEME_NAMES
+            .iter()
+            .rfind(|n| is_light_theme(n))
+            .unwrap();
+        let last_dark = theme::BUILTIN_THEME_NAMES
+            .iter()
+            .rfind(|n| !is_light_theme(n))
+            .unwrap();
+        let model = open_on(Some(last_light));
+        let text = screen(&model);
+        assert!(text.contains("Follow the OS"), "{text}");
+        assert!(text.contains(last_light), "{text}");
+        assert!(!text.contains(" acid "), "scrolled past the top: {text}");
+
+        let model = open_on(Some(last_dark));
+        let text = screen(&model);
+        assert!(text.contains("Follow the OS"), "{text}");
+        assert!(text.contains(last_dark), "{text}");
+        assert!(
+            text.contains(" acid "),
+            "the light column stays at its cursor: {text}"
+        );
     }
 }
