@@ -5,9 +5,11 @@ use super::components::banner::dispatch_banner_key;
 use super::model::ActiveOverlay;
 use super::model::{
     BannerModel, LoadState, Model, StatusModel, TicketActivitiesData, TicketDetailData,
-    TicketDetailModel, TicketListData, TicketTableModel,
+    TicketDetailModel, TicketTableModel,
 };
-use super::msg::{DataMsg, Msg, NavMsg, OverlayMsg, TicketOpMsg, TicketOpResultMsg, UiEventItem};
+use super::msg::{
+    DataMsg, Msg, NavMsg, OverlayMsg, QueryTarget, TicketOpMsg, TicketOpResultMsg, UiEventItem,
+};
 use super::navigation::TabId;
 
 /// Pure update function: given the current model and a message, produces a new
@@ -80,6 +82,8 @@ fn dispatch_overlay_key(overlay: &ActiveOverlay, key: crossterm::event::KeyEvent
         ActiveOverlay::PriorityPicker { .. } => priority_picker::handle_key(key),
         ActiveOverlay::TypeMenu { .. } => type_menu::handle_key(key),
         ActiveOverlay::GotoMenu { .. } => goto_menu::handle_key(key),
+        ActiveOverlay::ViewPicker { .. } => super::components::view_picker::handle_key(key),
+        ActiveOverlay::QueryInput { .. } => text_input::handle_query_key(key),
         ActiveOverlay::ForceCloseConfirm { .. } => force_close_confirm::handle_key(key),
         ActiveOverlay::CreateActionMenu { .. } => create_action_menu::handle_key(key),
         ActiveOverlay::ProjectInput { .. } => text_input::handle_key(key),
@@ -171,6 +175,8 @@ fn dispatch_page_nav(model: Model, nav_msg: NavMsg) -> Option<(Model, Vec<Cmd>)>
             | NavMsg::TicketListCreate
             | NavMsg::TicketListEdit
             | NavMsg::TicketListType
+            | NavMsg::TicketListPickView
+            | NavMsg::TicketListEditQuery
     ) {
         return Some(super::pages::tickets_list::handle_ticket_table_nav(
             model, nav_msg,
@@ -435,23 +441,14 @@ fn flush_throttle(model: &mut Model) -> Vec<Cmd> {
 fn fetch_cmd_for_tab(tab: TabId, model: &Model) -> Cmd {
     match tab {
         TabId::Tickets => {
-            let mut cmds = vec![super::pages::tickets_list::build_ticket_list_fetch_cmd(
-                model,
-            )];
+            let list = Cmd::Fetch(FetchCmd::QueryTickets {
+                target: QueryTarget::List,
+                q: model.ticket_list.query.clone(),
+                offset: 0,
+            });
             // If a ticket detail is open, also re-fetch it.
-            if let Some(ref detail) = model.ticket_detail {
-                cmds.push(Cmd::Fetch(FetchCmd::TicketDetail {
-                    ticket_id: detail.ticket_id.clone(),
-                    child_page_size: None,
-                    child_offset: None,
-                    child_status_filter: None,
-                }));
-                cmds.push(Cmd::Fetch(FetchCmd::Activities {
-                    ticket_id: detail.ticket_id.clone(),
-                    author_filter: None,
-                }));
-            }
-            Cmd::batch(cmds)
+            let detail = super::pages::ticket_detail::build_detail_fetch_cmd(model);
+            Cmd::batch(vec![list, detail])
         }
         TabId::Help => Cmd::None, // static content, no fetch needed
     }
@@ -591,22 +588,31 @@ fn handle_ticket_op_result(model: Model, result_msg: TicketOpResultMsg) -> (Mode
 /// Handle a data message by updating the appropriate sub-model's `LoadState`.
 fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
     match data_msg {
-        DataMsg::TicketsLoaded(result) => {
-            model.ticket_list.data = match result {
-                Ok((tickets, total_count)) => {
-                    let data = TicketListData {
-                        tickets,
-                        total_count,
-                    };
-                    super::pages::tickets_list::apply_tickets_data(&mut model, data.clone());
-                    LoadState::Loaded(data)
-                }
-                Err(e) => LoadState::Error(e),
-            };
+        DataMsg::ViewsLoaded(result) => {
+            return super::pages::tickets_list::apply_views(model, result);
+        }
+        DataMsg::TicketsQueried {
+            target: QueryTarget::List,
+            q,
+            offset,
+            result,
+        } => return super::pages::tickets_list::apply_query_page(model, q, offset, result),
+        DataMsg::TicketsQueried {
+            target: QueryTarget::Children { ticket_id },
+            q,
+            offset,
+            result,
+        } => {
+            return super::pages::ticket_detail::apply_children_page(
+                model, &ticket_id, &q, offset, result,
+            );
         }
         DataMsg::DetailLoaded(result) => {
             if let Some(ref mut detail_model) = model.ticket_detail {
-                detail_model.data = apply_detail_result(detail_model, *result);
+                detail_model.data = match *result {
+                    Ok(detail) => LoadState::Loaded(TicketDetailData { detail }),
+                    Err(e) => LoadState::Error(e),
+                };
             }
         }
         DataMsg::ActivitiesLoaded { ticket_id, result } => {
@@ -627,35 +633,10 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
     (model, vec![])
 }
 
-/// Apply a detail load result to the detail model, populating the children table
-/// and clamping selection as needed.
-fn apply_detail_result(
-    detail_model: &mut TicketDetailModel,
-    result: super::msg::DetailLoadResult,
-) -> LoadState<TicketDetailData> {
-    match result {
-        Ok((detail, children, total_children)) => {
-            detail_model.children_table.tickets = children.clone();
-            detail_model.children_table.total_count = total_children;
-            let count = detail_model.children_table.tickets.len();
-            if count > 0 && detail_model.children_table.selected_row >= count {
-                detail_model.children_table.selected_row = count - 1;
-            }
-            LoadState::Loaded(TicketDetailData {
-                detail,
-                children,
-                total_children,
-            })
-        }
-        Err(e) => LoadState::Error(e),
-    }
-}
-
 /// Set a sub-model to `Loading` and return the corresponding fetch command
 /// for the ticket list page.
 pub fn start_ticket_list_fetch(model: &mut Model) -> Cmd {
-    model.ticket_list.data = LoadState::Loading;
-    super::pages::tickets_list::build_ticket_list_fetch_cmd(model)
+    super::pages::tickets_list::start_ticket_list_fetch(model)
 }
 
 /// Set a sub-model to `Loading` and return the corresponding fetch command
@@ -666,31 +647,15 @@ pub fn start_ticket_detail_fetch(model: &mut Model, ticket_id: String) -> Cmd {
         .ticket_detail
         .as_ref()
         .filter(|d| d.ticket_id == ticket_id)
-        .is_some_and(|d| d.show_closed);
-    let child_status_filter = if show_closed {
-        None
-    } else {
-        Some("open,in_progress".to_string())
-    };
+        .is_none_or(|d| d.show_closed);
     model.ticket_detail = Some(TicketDetailModel {
-        ticket_id: ticket_id.clone(),
+        ticket_id,
         data: LoadState::Loading,
         activities: LoadState::Loading,
         children_table: TicketTableModel::empty(),
         show_closed,
     });
-    Cmd::batch(vec![
-        Cmd::Fetch(FetchCmd::TicketDetail {
-            ticket_id: ticket_id.clone(),
-            child_page_size: None,
-            child_offset: None,
-            child_status_filter,
-        }),
-        Cmd::Fetch(FetchCmd::Activities {
-            ticket_id,
-            author_filter: None,
-        }),
-    ])
+    super::pages::ticket_detail::build_detail_fetch_cmd(model)
 }
 
 #[cfg(test)]
@@ -744,29 +709,35 @@ mod tests {
     }
 
     #[test]
-    fn data_tickets_loaded_success() {
+    fn data_query_page_loads_list() {
         let model = Model::initial();
-        let msg = Msg::Data(Box::new(DataMsg::TicketsLoaded(Ok((vec![], 0)))));
+        let msg = Msg::Data(Box::new(DataMsg::TicketsQueried {
+            target: QueryTarget::List,
+            q: String::new(),
+            offset: 0,
+            result: Ok((crate::test_support::rows(2), 2)),
+        }));
         let (new_model, cmds) = update(model, msg);
         assert!(new_model.ticket_list.data.is_loaded());
         assert!(cmds.is_empty());
-        let data = new_model.ticket_list.data.data().unwrap();
-        assert!(data.tickets.is_empty());
-        assert_eq!(data.total_count, 0);
+        assert_eq!(new_model.ticket_list.table.tickets.len(), 2);
     }
 
     #[test]
-    fn data_tickets_loaded_error() {
+    fn data_query_error_before_first_load_is_page_error_and_banner() {
         let model = Model::initial();
-        let msg = Msg::Data(Box::new(DataMsg::TicketsLoaded(Err(
-            "connection refused".into()
-        ))));
-        let (new_model, cmds) = update(model, msg);
+        let msg = Msg::Data(Box::new(DataMsg::TicketsQueried {
+            target: QueryTarget::List,
+            q: String::new(),
+            offset: 0,
+            result: Err("invalid_argument: bad".into()),
+        }));
+        let (new_model, _) = update(model, msg);
         assert!(matches!(
             new_model.ticket_list.data,
-            LoadState::Error(ref e) if e == "connection refused"
+            LoadState::Error(ref e) if e == "invalid_argument: bad"
         ));
-        assert!(cmds.is_empty());
+        assert!(new_model.banner.is_some());
     }
 
     #[test]
@@ -779,26 +750,21 @@ mod tests {
             children_table: TicketTableModel::empty(),
             show_closed: false,
         });
-        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Box::new(Ok((
+        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Box::new(Ok(
             GetTicketResponse::default(),
-            vec![],
-            3,
-        ))))));
+        )))));
         let (new_model, _) = update(model, msg);
         let detail = new_model.ticket_detail.unwrap();
         assert!(detail.data.is_loaded());
-        assert_eq!(detail.data.data().unwrap().total_children, 3);
     }
 
     #[test]
     fn data_detail_loaded_ignored_when_no_detail_model() {
         let model = Model::initial();
         assert!(model.ticket_detail.is_none());
-        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Box::new(Ok((
+        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Box::new(Ok(
             GetTicketResponse::default(),
-            vec![],
-            0,
-        ))))));
+        )))));
         let (new_model, _) = update(model, msg);
         // No detail model to update, so it remains None
         assert!(new_model.ticket_detail.is_none());
@@ -844,11 +810,59 @@ mod tests {
     }
 
     #[test]
-    fn start_ticket_list_fetch_sets_loading() {
+    fn start_ticket_list_fetch_loads_views_first() {
         let mut model = Model::initial();
         let cmd = start_ticket_list_fetch(&mut model);
-        assert!(model.ticket_list.data.is_loading());
-        assert!(matches!(cmd, Cmd::Fetch(FetchCmd::Tickets { .. })));
+        assert!(model.ticket_list.views.is_loading());
+        assert!(matches!(cmd, Cmd::Fetch(FetchCmd::Views)));
+    }
+
+    #[test]
+    fn view_switch_runs_the_views_query() {
+        use crate::test_support::view;
+        let mut model = Model::initial();
+        crate::pages::tickets_list::set_views(
+            &mut model,
+            vec![
+                view("v1", "One", "p:0", "a"),
+                view("v2", "Two", "type:design", "b"),
+            ],
+        );
+        let cmd = start_ticket_list_fetch(&mut model);
+        assert!(matches!(
+            cmd,
+            Cmd::Fetch(FetchCmd::QueryTickets { ref q, offset: 0, .. }) if q == "p:0"
+        ));
+        let (model, _) = update(model, Msg::Overlay(OverlayMsg::OpenViewPicker));
+        let (model, _) = update(
+            model,
+            Msg::Overlay(OverlayMsg::ViewPickerNavigate { delta: 1 }),
+        );
+        let (model, cmds) = update(model, Msg::Overlay(OverlayMsg::ViewPickerConfirm));
+        assert!(model.active_overlay.is_none());
+        assert_eq!(model.ticket_list.active_view.as_ref().unwrap().id, "v2");
+        assert_eq!(model.ticket_list.query, "type:design");
+        assert!(matches!(
+            cmds[0],
+            Cmd::Fetch(FetchCmd::QueryTickets { ref q, offset: 0, .. }) if q == "type:design"
+        ));
+    }
+
+    #[test]
+    fn query_submit_runs_the_typed_query() {
+        let model = Model::initial();
+        let (model, _) = update(model, Msg::Overlay(OverlayMsg::OpenQueryInput));
+        let mut model = model;
+        for c in "is:ready".chars() {
+            model = update(model, Msg::Overlay(OverlayMsg::QueryInputChar(c))).0;
+        }
+        let (model, cmds) = update(model, Msg::Overlay(OverlayMsg::QueryInputSubmit));
+        assert!(model.active_overlay.is_none());
+        assert_eq!(model.ticket_list.query, "is:ready");
+        assert!(matches!(
+            cmds[0],
+            Cmd::Fetch(FetchCmd::QueryTickets { ref q, offset: 0, .. }) if q == "is:ready"
+        ));
     }
 
     #[test]

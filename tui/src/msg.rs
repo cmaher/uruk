@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
 
 use crossterm::event::KeyEvent;
-use ur_rpc::proto::ticket::{ActivityEntry, GetTicketResponse, Ticket};
+use ur_rpc::proto::ticket::{ActivityEntry, GetTicketResponse};
+use urukui::api::{TicketListItem, View};
 
 use super::components::banner::BannerVariant;
 use super::navigation::{PageId, TabId};
 
-/// Result type for a full ticket detail fetch: (detail_response, children, total_children).
-pub type DetailLoadResult = Result<(GetTicketResponse, Vec<Ticket>, i32), String>;
+/// Result type for a ticket detail fetch.
+pub type DetailLoadResult = Result<GetTicketResponse, String>;
 
 /// Messages that drive the TEA update loop.
 ///
@@ -102,6 +103,28 @@ pub enum OverlayMsg {
     GotoSelected(GotoTarget),
     /// The user cancelled the goto menu.
     GotoCancelled,
+
+    /// Open the saved-view picker.
+    OpenViewPicker,
+    /// Navigate the view picker cursor.
+    ViewPickerNavigate { delta: i32 },
+    /// Pick the highlighted view.
+    ViewPickerConfirm,
+    /// Pick a view by digit key (1-indexed).
+    ViewPickerQuickSelect { digit: usize },
+    /// The user cancelled the view picker.
+    ViewPickerCancelled,
+
+    /// Open the query input prefilled with the working query.
+    OpenQueryInput,
+    /// A character was typed into the query input.
+    QueryInputChar(char),
+    /// Backspace in the query input.
+    QueryInputBackspace,
+    /// Enter in the query input: run the query.
+    QueryInputSubmit,
+    /// The user cancelled the query input.
+    QueryInputCancelled,
 
     /// Open the force-close confirmation overlay.
     OpenForceCloseConfirm {
@@ -279,6 +302,10 @@ pub enum NavMsg {
     TicketListCreate,
     /// Edit the highlighted ticket in $EDITOR.
     TicketListEdit,
+    /// Open the saved-view picker.
+    TicketListPickView,
+    /// Open the query input, prefilled with the working query.
+    TicketListEditQuery,
 
     // ── Ticket detail page messages ────────────────────────────────
     /// Navigate within the ticket detail children table by delta (+1 down, -1 up).
@@ -337,16 +364,35 @@ pub enum NavMsg {
     BodyPageUp,
 }
 
-/// Messages carrying data fetched asynchronously from gRPC calls.
+/// Which table a ticket query fills.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QueryTarget {
+    /// The Tickets tab's list.
+    List,
+    /// The children table on a ticket's detail page.
+    Children { ticket_id: String },
+}
+
+/// One page of query results: the rows and how many match in all.
+pub type QueryPage = (Vec<TicketListItem>, u32);
+
+/// Messages carrying data fetched asynchronously from the server.
 ///
 /// Each variant corresponds to a `FetchCmd` and carries either the
 /// successfully loaded data or an error string.
 #[derive(Debug, Clone)]
 #[allow(clippy::enum_variant_names)]
 pub enum DataMsg {
-    /// Ticket list fetched: (tickets, total_count).
-    TicketsLoaded(Result<(Vec<Ticket>, i32), String>),
-    /// Full ticket detail fetched: (detail_response, children, total_children).
+    /// Saved views fetched, in rank order.
+    ViewsLoaded(Result<Vec<View>, String>),
+    /// One page of a ticket query for `target`, sent as `q` from `offset`.
+    TicketsQueried {
+        target: QueryTarget,
+        q: String,
+        offset: u32,
+        result: Result<QueryPage, String>,
+    },
+    /// Ticket detail fetched.
     DetailLoaded(Box<DetailLoadResult>),
     /// Activities for a specific ticket fetched.
     ActivitiesLoaded {
@@ -439,13 +485,7 @@ mod tests {
 
     #[test]
     fn data_msg_is_debug() {
-        let msg = DataMsg::TicketsLoaded(Ok((vec![], 0)));
-        let _ = format!("{msg:?}");
-    }
-
-    #[test]
-    fn data_msg_tickets_error() {
-        let msg = DataMsg::TicketsLoaded(Err("connection refused".to_string()));
+        let msg = DataMsg::ViewsLoaded(Ok(vec![]));
         let _ = format!("{msg:?}");
     }
 

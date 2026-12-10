@@ -7,11 +7,12 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
 use crate::cmd::{Cmd, FetchCmd};
+use crate::components::banner::BannerVariant;
 use crate::components::ticket_table::render_ticket_table;
 use crate::context::TuiContext;
 use crate::input::{FooterCommand, InputHandler, InputResult};
-use crate::model::{LoadState, Model, TicketDetailData};
-use crate::msg::{GotoTarget, Msg, NavMsg, OverlayMsg, TicketOpMsg};
+use crate::model::{LoadState, Model, TicketDetailData, TicketDetailModel};
+use crate::msg::{GotoTarget, Msg, NavMsg, OverlayMsg, QueryPage, QueryTarget, TicketOpMsg};
 use crate::navigation::PageId;
 use ur_rpc::ticket_meta;
 
@@ -241,18 +242,16 @@ pub fn handle_ticket_detail_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Ve
         NavMsg::TicketDetailPageRight => {
             if let Some(ref mut detail) = model.ticket_detail
                 && detail.children_table.page_right()
+                && let Some(offset) = detail.children_table.next_fetch_offset()
             {
-                let cmd = build_detail_fetch_cmd(&model);
+                let cmd = children_query_cmd(detail, offset);
                 return (model, vec![cmd]);
             }
             (model, vec![])
         }
         NavMsg::TicketDetailPageLeft => {
-            if let Some(ref mut detail) = model.ticket_detail
-                && detail.children_table.page_left()
-            {
-                let cmd = build_detail_fetch_cmd(&model);
-                return (model, vec![cmd]);
+            if let Some(ref mut detail) = model.ticket_detail {
+                detail.children_table.page_left();
             }
             (model, vec![])
         }
@@ -279,30 +278,72 @@ pub fn handle_ticket_detail_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Ve
     }
 }
 
-/// Build a fetch command for the ticket detail using the current children
-/// table pagination and filter state.
+/// Build the fetch commands for the ticket detail: the ticket, its
+/// activities, and the first page of its children.
 pub fn build_detail_fetch_cmd(model: &Model) -> Cmd {
     let Some(ref detail) = model.ticket_detail else {
         return Cmd::None;
     };
-    let table = &detail.children_table;
-    let child_status_filter = if detail.show_closed {
-        None
-    } else {
-        Some("open,in_progress".to_string())
-    };
     Cmd::batch(vec![
         Cmd::Fetch(FetchCmd::TicketDetail {
             ticket_id: detail.ticket_id.clone(),
-            child_page_size: Some(table.page_size as i32),
-            child_offset: Some((table.current_page * table.page_size) as i32),
-            child_status_filter,
         }),
         Cmd::Fetch(FetchCmd::Activities {
             ticket_id: detail.ticket_id.clone(),
             author_filter: None,
         }),
+        children_query_cmd(detail, 0),
     ])
+}
+
+/// The children table's query, in rank order; closed children only when
+/// `show_closed`.
+pub fn children_query(ticket_id: &str, show_closed: bool) -> String {
+    if show_closed {
+        format!("parent:{ticket_id} status:all sort:rank")
+    } else {
+        format!("parent:{ticket_id} sort:rank")
+    }
+}
+
+fn children_query_cmd(detail: &TicketDetailModel, offset: u32) -> Cmd {
+    Cmd::Fetch(FetchCmd::QueryTickets {
+        target: QueryTarget::Children {
+            ticket_id: detail.ticket_id.clone(),
+        },
+        q: children_query(&detail.ticket_id, detail.show_closed),
+        offset,
+    })
+}
+
+/// Apply one page of a detail page's children. Pages for another ticket or
+/// an older filter are stale and ignored; errors go to the banner.
+pub fn apply_children_page(
+    mut model: Model,
+    ticket_id: &str,
+    q: &str,
+    offset: u32,
+    result: Result<QueryPage, String>,
+) -> (Model, Vec<Cmd>) {
+    let Some(ref mut detail) = model.ticket_detail else {
+        return (model, vec![]);
+    };
+    if detail.ticket_id != ticket_id || children_query(ticket_id, detail.show_closed) != q {
+        return (model, vec![]);
+    }
+    match result {
+        Ok((rows, total)) => {
+            detail.children_table.apply_page(offset, rows, total);
+            (model, vec![])
+        }
+        Err(message) => crate::update::update(
+            model,
+            Msg::BannerShow {
+                message,
+                variant: BannerVariant::Error,
+            },
+        ),
+    }
 }
 
 /// Push a nested TicketDetail for the selected child.
@@ -332,7 +373,7 @@ fn handle_detail_priority(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
         let msg = Msg::Overlay(OverlayMsg::OpenPriorityPicker {
             ticket_id: ticket.id.clone(),
-            current_priority: ticket.priority,
+            current_priority: i64::from(ticket.priority),
         });
         crate::update::update(model, msg)
     } else {
@@ -345,7 +386,7 @@ fn handle_detail_type(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
         let msg = Msg::Overlay(OverlayMsg::OpenTypeMenu {
             ticket_id: ticket.id.clone(),
-            current_type: ticket.ticket_type.clone(),
+            current_type: crate::components::type_menu::type_key(ticket.ticket_type).to_string(),
         });
         crate::update::update(model, msg)
     } else {
@@ -356,7 +397,7 @@ fn handle_detail_type(model: Model) -> (Model, Vec<Cmd>) {
 /// Close the selected child, prompting for force close if it has open children.
 fn handle_detail_close(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
-        let open_children = ticket.children_total - ticket.children_completed;
+        let open_children = (ticket.children_total - ticket.children_closed) as i32;
         if open_children > 0 {
             let msg = Msg::Overlay(OverlayMsg::OpenForceCloseConfirm {
                 ticket_id: ticket.id.clone(),
@@ -403,10 +444,10 @@ fn handle_toggle_closed(mut model: Model) -> (Model, Vec<Cmd>) {
         detail.show_closed = !detail.show_closed;
         detail.children_table.current_page = 0;
         detail.children_table.selected_row = 0;
-        detail.data = LoadState::Loading;
+        let cmd = children_query_cmd(detail, 0);
+        return (model, vec![cmd]);
     }
-    let cmd = build_detail_fetch_cmd(&model);
-    (model, vec![cmd])
+    (model, vec![])
 }
 
 /// Open the description (body) of the parent ticket.
@@ -480,7 +521,7 @@ fn handle_detail_branch(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
         let msg = Msg::Overlay(OverlayMsg::OpenBranchInput {
             ticket_id: ticket.id.clone(),
-            current_branch: ticket.branch.clone(),
+            current_branch: ticket.branch.clone().unwrap_or_default(),
         });
         crate::update::update(model, msg)
     } else {
@@ -489,7 +530,7 @@ fn handle_detail_branch(model: Model) -> (Model, Vec<Cmd>) {
 }
 
 /// Get the currently selected child ticket, if any.
-fn selected_child(model: &Model) -> Option<ur_rpc::proto::ticket::Ticket> {
+fn selected_child(model: &Model) -> Option<urukui::api::Ticket> {
     model
         .ticket_detail
         .as_ref()
@@ -713,11 +754,11 @@ mod tests {
         use crate::model::{TicketDetailData, TicketDetailModel, TicketTableModel};
 
         let children = vec![
-            make_ticket("ur-child-1", "Child 1"),
-            make_ticket("ur-child-2", "Child 2"),
+            crate::test_support::row("ur-child-1", "Child 1"),
+            crate::test_support::row("ur-child-2", "Child 2"),
         ];
         let mut table = TicketTableModel::empty();
-        table.tickets = children.clone();
+        table.tickets = children;
         table.total_count = 2;
 
         let mut model = Model::initial();
@@ -728,8 +769,6 @@ mod tests {
                     ticket: Some(make_ticket("ur-parent", "Parent ticket")),
                     ..Default::default()
                 },
-                children: children.clone(),
-                total_children: 2,
             }),
             activities: LoadState::NotLoaded,
             children_table: table,
@@ -929,50 +968,55 @@ mod tests {
         assert_eq!(detail.children_table.selected_row, 0);
     }
 
-    #[test]
-    fn build_detail_fetch_cmd_includes_status_filter() {
-        let model = model_with_detail();
-        let cmd = build_detail_fetch_cmd(&model);
-        match cmd {
-            Cmd::Batch(cmds) => {
-                let has_detail_fetch = cmds.iter().any(|c| {
-                    matches!(
-                        c,
-                        Cmd::Fetch(FetchCmd::TicketDetail {
-                            child_status_filter: Some(_),
-                            ..
-                        })
-                    )
-                });
-                assert!(has_detail_fetch, "should include status filter");
-            }
-            _ => panic!("expected Batch, got {cmd:?}"),
-        }
+    fn children_q(cmd: &Cmd) -> Option<String> {
+        let Cmd::Batch(cmds) = cmd else { return None };
+        cmds.iter().find_map(|c| match c {
+            Cmd::Fetch(FetchCmd::QueryTickets {
+                target: QueryTarget::Children { .. },
+                q,
+                ..
+            }) => Some(q.clone()),
+            _ => None,
+        })
     }
 
     #[test]
-    fn build_detail_fetch_cmd_no_filter_when_show_closed() {
+    fn children_query_hides_closed_by_flag() {
+        let model = model_with_detail();
+        let cmd = build_detail_fetch_cmd(&model);
+        assert_eq!(children_q(&cmd).unwrap(), "parent:ur-parent sort:rank");
+    }
+
+    #[test]
+    fn children_query_is_status_all_when_show_closed() {
         let mut model = model_with_detail();
         model.ticket_detail.as_mut().unwrap().show_closed = true;
         let cmd = build_detail_fetch_cmd(&model);
-        match cmd {
-            Cmd::Batch(cmds) => {
-                let has_no_filter = cmds.iter().any(|c| {
-                    matches!(
-                        c,
-                        Cmd::Fetch(FetchCmd::TicketDetail {
-                            child_status_filter: None,
-                            ..
-                        })
-                    )
-                });
-                assert!(
-                    has_no_filter,
-                    "should have no status filter when show_closed"
-                );
-            }
-            _ => panic!("expected Batch, got {cmd:?}"),
-        }
+        assert_eq!(
+            children_q(&cmd).unwrap(),
+            "parent:ur-parent status:all sort:rank"
+        );
+    }
+
+    #[test]
+    fn children_pages_for_stale_filters_are_ignored() {
+        let model = model_with_detail();
+        let rows = crate::test_support::rows(5);
+        let stale = children_query("ur-parent", true);
+        let (model, _) = apply_children_page(model, "ur-parent", &stale, 0, Ok((rows.clone(), 5)));
+        assert_eq!(
+            model
+                .ticket_detail
+                .as_ref()
+                .unwrap()
+                .children_table
+                .tickets
+                .len(),
+            2
+        );
+        let q = children_query("ur-parent", false);
+        let (model, _) = apply_children_page(model, "ur-parent", &q, 0, Ok((rows, 5)));
+        assert_eq!(model.ticket_detail.unwrap().children_table.tickets.len(), 5);
     }
 
     // ── Truncate title tests ─────────────────────────────────────────

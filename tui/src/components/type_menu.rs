@@ -111,6 +111,16 @@ pub fn cursor_to_type(cursor: usize) -> &'static str {
     TICKET_TYPES.get(cursor).map(|(t, _)| *t).unwrap_or("code")
 }
 
+/// The type menu key for a ticket type.
+pub fn type_key(ticket_type: urukui::api::TicketType) -> &'static str {
+    use urukui::api::TicketType;
+    match ticket_type {
+        TicketType::Design => "design",
+        TicketType::Reminder => "reminder",
+        TicketType::Task | TicketType::Unknown => "code",
+    }
+}
+
 /// Returns the number of type options.
 pub fn type_count() -> usize {
     TICKET_TYPES.len()

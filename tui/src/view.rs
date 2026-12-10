@@ -128,6 +128,8 @@ fn overlay_footer_commands(overlay: &ActiveOverlay) -> Vec<FooterCommand> {
         ActiveOverlay::PriorityPicker { .. } => priority_picker::footer_commands(),
         ActiveOverlay::TypeMenu { .. } => type_menu::footer_commands(),
         ActiveOverlay::GotoMenu { .. } => goto_menu::footer_commands(),
+        ActiveOverlay::ViewPicker { .. } => super::components::view_picker::footer_commands(),
+        ActiveOverlay::QueryInput { .. } => text_input::footer_commands(),
         ActiveOverlay::ForceCloseConfirm { .. } => force_close_confirm::footer_commands(),
         ActiveOverlay::CreateActionMenu { .. } => create_action_menu::footer_commands(),
         ActiveOverlay::ProjectInput { .. } => text_input::footer_commands(),
@@ -188,6 +190,12 @@ fn render_active_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: 
         }
         Some(ActiveOverlay::GotoMenu { .. }) => {
             render_goto_menu(area, buf, ctx, model);
+        }
+        Some(ActiveOverlay::ViewPicker { .. }) => {
+            super::components::view_picker::render_view_picker(area, buf, ctx, model);
+        }
+        Some(ActiveOverlay::QueryInput { .. }) => {
+            render_text_input(area, buf, ctx, model, " Query ");
         }
         Some(ActiveOverlay::ForceCloseConfirm { .. }) => {
             render_force_close_confirm(area, buf, ctx, model);

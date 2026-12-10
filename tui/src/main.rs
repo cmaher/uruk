@@ -13,6 +13,8 @@ pub(crate) mod navigation;
 mod overlay_update;
 pub mod pages;
 mod terminal;
+#[cfg(test)]
+mod test_support;
 mod theme;
 mod update;
 mod view;
@@ -27,6 +29,8 @@ use crossterm::event::{self, Event};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
+use urukui::api::View;
+use urukui::client::UrukClient;
 
 use context::TuiContext;
 use keymap::Keymap;
@@ -58,6 +62,16 @@ struct Cli {
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
+    // Reach the server before taking over the terminal, so an unreachable
+    // server is a plain error message and exit status 1.
+    let (client, views) = match connect().await {
+        Ok(connected) => connected,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+    };
+
     let mut terminal = setup_terminal()?;
 
     // Ensure terminal is restored even if the app panics.
@@ -67,11 +81,20 @@ async fn main() -> anyhow::Result<()> {
         default_hook(info);
     }));
 
-    let result = tea_loop(&mut terminal, cli.project).await;
+    let result = tea_loop(&mut terminal, cli.project, client, views).await;
 
     restore_terminal();
 
     result
+}
+
+/// Resolve the server (as the CLI does), build the client, and load the
+/// saved views; any failure is the message to print.
+async fn connect() -> Result<(UrukClient, Vec<View>), String> {
+    let target = urukui::remote::resolve_from_env().map_err(|e| e.to_string())?;
+    let client = UrukClient::new(&target).map_err(|e| e.to_string())?;
+    let views = client.list_views().await.map_err(|e| e.to_string())?;
+    Ok((client, views))
 }
 
 /// Poll for one crossterm event and send it through the channel.
@@ -130,6 +153,8 @@ fn build_tui_context(config: &ur_config::Config, project_filter: &Option<String>
 async fn tea_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     project: Option<String>,
+    client: UrukClient,
+    views: Vec<View>,
 ) -> anyhow::Result<()> {
     let config = ur_config::Config::load()?;
     let port = config.server_port;
@@ -139,6 +164,7 @@ async fn tea_loop(
     let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<Msg>();
     let cmd_runner = CmdRunner::new(
         msg_tx.clone(),
+        client,
         port,
         project_filter.clone(),
         config.config_dir.clone(),
@@ -175,6 +201,8 @@ async fn tea_loop(
     model.custom_theme_names = ctx.tui_config.custom_themes.keys().cloned().collect();
     model.custom_theme_names.sort();
     model.project_filter = project_filter.clone();
+    // The startup check already loaded the views; the list starts on the first.
+    pages::tickets_list::set_views(&mut model, views);
 
     // Subscribe to the server's UI event stream for live updates.
     cmd_runner.execute(cmd::Cmd::SubscribeUiEvents);

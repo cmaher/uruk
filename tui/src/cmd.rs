@@ -1,3 +1,5 @@
+use super::msg::QueryTarget;
+
 /// Commands returned by the update function to be executed by the command runner.
 ///
 /// Commands represent side effects: async operations, I/O, timers, etc.
@@ -39,26 +41,23 @@ pub enum Cmd {
     EditTicket { ticket_id: String },
 }
 
-/// Data-fetching commands that trigger gRPC calls through the DataManager.
+/// Data-fetching commands.
 ///
-/// Each variant maps to a specific gRPC endpoint. The command runner spawns
+/// Each variant maps to a server route. The command runner spawns
 /// an async task for each, and results arrive as `Msg::Data` variants.
 #[derive(Debug, Clone)]
 pub enum FetchCmd {
-    /// Fetch the ticket list with optional pagination and status filters.
-    Tickets {
-        page_size: Option<i32>,
-        offset: Option<i32>,
-        include_children: Option<bool>,
-        statuses: Vec<String>,
+    /// Fetch the saved views.
+    Views,
+    /// Fetch one page (`QUERY_PAGE_LIMIT` rows from `offset`) of query `q`
+    /// for `target`.
+    QueryTickets {
+        target: QueryTarget,
+        q: String,
+        offset: u32,
     },
-    /// Fetch full ticket detail (ticket + children) by ID.
-    TicketDetail {
-        ticket_id: String,
-        child_page_size: Option<i32>,
-        child_offset: Option<i32>,
-        child_status_filter: Option<String>,
-    },
+    /// Fetch a ticket's detail by ID.
+    TicketDetail { ticket_id: String },
     /// Fetch activities for a specific ticket with optional author filter.
     Activities {
         ticket_id: String,
@@ -107,12 +106,11 @@ mod tests {
     }
 
     #[test]
-    fn fetch_tickets_cmd_is_debug() {
-        let cmd = Cmd::Fetch(FetchCmd::Tickets {
-            page_size: Some(50),
-            offset: None,
-            include_children: None,
-            statuses: vec![],
+    fn fetch_query_cmd_is_debug() {
+        let cmd = Cmd::Fetch(FetchCmd::QueryTickets {
+            target: QueryTarget::List,
+            q: "status:all".into(),
+            offset: 0,
         });
         let _ = format!("{cmd:?}");
     }

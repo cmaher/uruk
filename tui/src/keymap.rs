@@ -30,6 +30,8 @@ pub enum Action {
     OpenActivities,
     OpenDescription,
     Goto,
+    PickView,
+    EditQuery,
 }
 
 /// A resolved key binding: modifier flags + key code.
@@ -305,6 +307,24 @@ fn insert_ticket_action_bindings(bindings: &mut HashMap<KeyBinding, Action>) {
         },
         Action::Goto,
     );
+
+    // pick_view = [v]
+    bindings.insert(
+        KeyBinding {
+            code: KeyCode::Char('v'),
+            modifiers: KeyModifiers::NONE,
+        },
+        Action::PickView,
+    );
+
+    // edit_query = [/]
+    bindings.insert(
+        KeyBinding {
+            code: KeyCode::Char('/'),
+            modifiers: KeyModifiers::NONE,
+        },
+        Action::EditQuery,
+    );
 }
 
 /// Insert ticket action bindings that are NOT overridable via `KeymapOverrides`.
@@ -319,6 +339,8 @@ fn insert_non_overridable_ticket_bindings(bindings: &mut HashMap<KeyBinding, Act
         ('a', KeyModifiers::NONE, Action::OpenActivities),
         ('d', KeyModifiers::NONE, Action::OpenDescription),
         ('g', KeyModifiers::NONE, Action::Goto),
+        ('v', KeyModifiers::NONE, Action::PickView),
+        ('/', KeyModifiers::NONE, Action::EditQuery),
     ] {
         bindings.insert(
             KeyBinding {
@@ -763,6 +785,19 @@ mod tests {
         assert_eq!(
             keymap.resolve(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT)),
             Some(Action::CreateTicket),
+        );
+    }
+
+    #[test]
+    fn default_keymap_view_picker_and_query() {
+        let keymap = Keymap::default();
+        assert_eq!(
+            keymap.resolve(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+            Some(Action::PickView),
+        );
+        assert_eq!(
+            keymap.resolve(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)),
+            Some(Action::EditQuery),
         );
     }
 

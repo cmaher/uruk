@@ -8,6 +8,8 @@ A keyboard-driven terminal UI for uruk tickets.
 * `C` creates a ticket in `$EDITOR`; `E` edits the selected ticket
 * `P` sets priority, `T` sets type, `X` closes, `O` reopens
 * `g` opens the goto menu; `r` refreshes
+* `v` picks a saved view; `/` edits the query (Enter runs it)
+* `h`/`l` page through results; further pages load as you reach them
 
 ## Ticket detail
 

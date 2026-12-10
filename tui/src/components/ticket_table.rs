@@ -4,7 +4,7 @@ use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget};
-use ur_rpc::proto::ticket::Ticket;
+use urukui::api::{Ticket, TicketListItem, TicketStatus, TicketType};
 
 use crate::components::ThemedTable;
 use crate::context::TuiContext;
@@ -18,8 +18,9 @@ const HEADERS: [&str; 6] = ["ID", "P", "Type", "Status", "Progress", "Title"];
 
 /// Unicode symbols for ticket status display.
 const SYM_OPEN: &str = "○";
+const SYM_IN_PROGRESS: &str = "◐";
 const SYM_CLOSED: &str = "●";
-const SYM_BLOCKED: &str = "□"; // U+25A2 White Square — open, has open blockers
+const SYM_BLOCKED: &str = "□"; // U+25A2 White Square — not closed, has open blockers
 
 /// Build the column width constraints for the ticket table.
 /// ID(12), P(3), Type(7), Status(6), Progress(8), Title(fill).
@@ -38,12 +39,14 @@ fn table_widths() -> Vec<Constraint> {
 }
 
 /// Derive the display label for the Status column: `●` closed, `□` blocked,
-/// `○` open.
+/// `◐` in progress, `○` open.
 fn status_label(ticket: &Ticket) -> &'static str {
-    if ticket.status == "closed" {
+    if ticket.status == TicketStatus::Closed {
         SYM_CLOSED
     } else if ticket.blocked {
         SYM_BLOCKED
+    } else if ticket.status == TicketStatus::InProgress {
+        SYM_IN_PROGRESS
     } else {
         SYM_OPEN
     }
@@ -52,14 +55,11 @@ fn status_label(ticket: &Ticket) -> &'static str {
 /// Compute progress values for a ticket.
 ///
 /// Leaf tickets (children_total=0): 0/1 if open, 1/1 if closed.
-/// Parent tickets: children_completed/children_total from proto fields.
+/// Parent tickets: children_closed/children_total.
 pub fn ticket_progress(ticket: &Ticket) -> (u32, u32) {
     if ticket.children_total > 0 {
-        (
-            ticket.children_completed as u32,
-            ticket.children_total as u32,
-        )
-    } else if ticket.status == "closed" {
+        (ticket.children_closed, ticket.children_total)
+    } else if ticket.status == TicketStatus::Closed {
         (1, 1)
     } else {
         (0, 1)
@@ -68,27 +68,25 @@ pub fn ticket_progress(ticket: &Ticket) -> (u32, u32) {
 
 /// Label for the ticket type column.
 fn type_label(ticket: &Ticket) -> &'static str {
-    match ticket.ticket_type.as_str() {
-        "design" => "◇ Dsgn",
-        "reminder" => "○ Rmnd",
-        _ => "◆ Code",
+    match ticket.ticket_type {
+        TicketType::Design => "◇ Dsgn",
+        TicketType::Reminder => "○ Rmnd",
+        TicketType::Task | TicketType::Unknown => "◆ Task",
     }
 }
 
 /// Build table row strings from tickets.
-fn build_rows(tickets: &[Ticket]) -> Vec<Vec<String>> {
-    tickets
-        .iter()
-        .map(|t| {
+fn build_rows(rows: &[TicketListItem]) -> Vec<Vec<String>> {
+    rows.iter()
+        .map(|row| {
+            let t = &row.ticket;
+            let (completed, total) = ticket_progress(t);
             vec![
                 t.id.clone(),
                 t.priority.to_string(),
                 type_label(t).to_string(),
                 status_label(t).to_string(),
-                {
-                    let (completed, total) = ticket_progress(t);
-                    format!("{completed}/{total}")
-                },
+                format!("{completed}/{total}"),
                 t.title.clone(),
             ]
         })
@@ -104,13 +102,18 @@ pub fn render_ticket_table(
     buf: &mut Buffer,
     ctx: &TuiContext,
 ) -> usize {
-    if table_model.tickets.is_empty() {
-        render_empty_message(area, buf, ctx, "No tickets");
+    if table_model.page_rows().is_empty() {
+        let msg = if table_model.tickets.is_empty() {
+            "No tickets"
+        } else {
+            "Loading..."
+        };
+        render_empty_message(area, buf, ctx, msg);
         return 0;
     }
 
     let widths = table_widths();
-    let rows = build_rows(&table_model.tickets);
+    let rows = build_rows(table_model.page_rows());
 
     let themed_table = ThemedTable {
         headers: HEADERS.to_vec(),
@@ -213,36 +216,16 @@ mod tests {
     }
 
     fn make_ticket(id: &str, title: &str) -> Ticket {
-        Ticket {
-            id: id.to_string(),
-            ticket_type: "task".to_string(),
-            status: "open".to_string(),
-            priority: 2,
-            parent_id: String::new(),
-            title: title.to_string(),
-            body: String::new(),
-            created_at: String::new(),
-            updated_at: String::new(),
-            project: "test".to_string(),
-            branch: String::new(),
-            depth: 0,
-            children_total: 0,
-            children_completed: 0,
-            dispatch_status: String::new(),
-            blocked: false,
-        }
+        crate::test_support::ticket(id, title)
     }
 
     fn make_model_with_tickets(n: usize) -> TicketTableModel {
-        let tickets: Vec<Ticket> = (0..n)
-            .map(|i| make_ticket(&format!("ur-{i:04}"), &format!("Ticket {i}")))
-            .collect();
         TicketTableModel {
-            total_count: n as i32,
+            total_count: n as u32,
             selected_row: 0,
             current_page: 0,
             page_size: 20,
-            tickets,
+            tickets: crate::test_support::rows(n),
         }
     }
 
@@ -359,7 +342,7 @@ mod tests {
     fn selected_ticket_returns_correct_ticket() {
         let m = make_model_with_tickets(3);
         let t = m.selected_ticket().unwrap();
-        assert_eq!(t.id, "ur-0000");
+        assert_eq!(t.id, "t-0");
     }
 
     #[test]
@@ -368,7 +351,7 @@ mod tests {
         m.navigate_down();
         m.navigate_down();
         let t = m.selected_ticket().unwrap();
-        assert_eq!(t.id, "ur-0002");
+        assert_eq!(t.id, "t-2");
     }
 
     #[test]
@@ -540,12 +523,14 @@ mod tests {
     // ── status_label tests ────────────────────────────────────────────
 
     #[test]
-    fn status_label_open_closed_blocked() {
+    fn status_label_open_in_progress_closed_blocked() {
         let mut t = make_ticket("ur-001", "test");
         assert_eq!(status_label(&t), "○");
+        t.status = TicketStatus::InProgress;
+        assert_eq!(status_label(&t), "◐");
         t.blocked = true;
         assert_eq!(status_label(&t), "□");
-        t.status = "closed".to_string();
+        t.status = TicketStatus::Closed;
         assert_eq!(status_label(&t), "●");
     }
 
@@ -560,7 +545,7 @@ mod tests {
     #[test]
     fn progress_leaf_closed() {
         let mut t = make_ticket("ur-001", "test");
-        t.status = "closed".to_string();
+        t.status = TicketStatus::Closed;
         assert_eq!(ticket_progress(&t), (1, 1));
     }
 
@@ -568,59 +553,74 @@ mod tests {
     fn progress_parent() {
         let mut t = make_ticket("ur-001", "test");
         t.children_total = 5;
-        t.children_completed = 3;
+        t.children_closed = 3;
         assert_eq!(ticket_progress(&t), (3, 5));
     }
 
     // ── type_label tests ───────────────────────────────────────────────
 
     #[test]
-    fn type_label_code() {
+    fn type_labels() {
         let mut t = make_ticket("ur-001", "test");
-        t.ticket_type = "code".to_string();
-        assert_eq!(type_label(&t), "◆ Code");
-    }
-
-    #[test]
-    fn type_label_task_defaults_to_code() {
-        let t = make_ticket("ur-001", "test");
-        assert_eq!(type_label(&t), "◆ Code");
-    }
-
-    #[test]
-    fn type_label_design() {
-        let mut t = make_ticket("ur-001", "test");
-        t.ticket_type = "design".to_string();
+        assert_eq!(type_label(&t), "◆ Task");
+        t.ticket_type = TicketType::Design;
         assert_eq!(type_label(&t), "◇ Dsgn");
-    }
-
-    #[test]
-    fn type_label_reminder() {
-        let mut t = make_ticket("ur-001", "test");
-        t.ticket_type = "reminder".to_string();
+        t.ticket_type = TicketType::Reminder;
         assert_eq!(type_label(&t), "○ Rmnd");
-    }
-
-    #[test]
-    fn type_label_unknown_defaults_to_code() {
-        let mut t = make_ticket("ur-001", "test");
-        t.ticket_type = "bogus".to_string();
-        assert_eq!(type_label(&t), "◆ Code");
     }
 
     // ── build_rows tests ──────────────────────────────────────────────
 
     #[test]
     fn build_rows_produces_correct_columns() {
-        let tickets = vec![make_ticket("ur-001", "First ticket")];
-        let rows = build_rows(&tickets);
+        let rows = build_rows(&[crate::test_support::row("ur-001", "First ticket")]);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].len(), 6);
         assert_eq!(rows[0][0], "ur-001");
         assert_eq!(rows[0][1], "2");
-        assert_eq!(rows[0][2], "◆ Code");
+        assert_eq!(rows[0][2], "◆ Task");
         assert_eq!(rows[0][3], "○");
         assert_eq!(rows[0][4], "0/1");
         assert_eq!(rows[0][5], "First ticket");
+    }
+
+    // ── Paging over loaded rows ───────────────────────────────────────
+
+    #[test]
+    fn page_rows_and_selection_follow_the_page() {
+        let mut m = make_model_with_tickets(25);
+        m.page_size = 10;
+        assert!(m.page_right());
+        assert!(m.page_right());
+        assert_eq!(m.page_rows().len(), 5);
+        assert_eq!(m.selected_ticket().unwrap().id, "t-20");
+        assert_eq!(m.selected_index(), 20);
+    }
+
+    #[test]
+    fn next_fetch_offset_when_paging_past_loaded_rows() {
+        let mut m = make_model_with_tickets(20);
+        m.page_size = 10;
+        m.total_count = 150;
+        assert_eq!(m.next_fetch_offset(), None);
+        assert!(m.page_right());
+        assert_eq!(m.next_fetch_offset(), None);
+        assert!(m.page_right());
+        assert_eq!(m.next_fetch_offset(), Some(20));
+        m.total_count = 20;
+        assert_eq!(m.next_fetch_offset(), None);
+    }
+
+    #[test]
+    fn apply_page_appends_continuations_and_ignores_gaps() {
+        let mut m = TicketTableModel::empty();
+        m.apply_page(0, crate::test_support::rows(3), 7);
+        assert_eq!(m.tickets.len(), 3);
+        m.apply_page(5, crate::test_support::rows(2), 7);
+        assert_eq!(m.tickets.len(), 3, "a page that skips rows is ignored");
+        m.apply_page(3, crate::test_support::rows(4), 7);
+        assert_eq!(m.tickets.len(), 7);
+        m.apply_page(0, crate::test_support::rows(1), 1);
+        assert_eq!(m.tickets.len(), 1, "offset 0 replaces");
     }
 }

@@ -26,6 +26,17 @@ pub fn handle_key(key: KeyEvent) -> Msg {
     }
 }
 
+/// Handle a key event for the query input overlay (same keys as above).
+pub fn handle_query_key(key: KeyEvent) -> Msg {
+    match key.code {
+        KeyCode::Esc => Msg::Overlay(OverlayMsg::QueryInputCancelled),
+        KeyCode::Enter => Msg::Overlay(OverlayMsg::QueryInputSubmit),
+        KeyCode::Backspace => Msg::Overlay(OverlayMsg::QueryInputBackspace),
+        KeyCode::Char(c) => Msg::Overlay(OverlayMsg::QueryInputChar(c)),
+        _ => Msg::Overlay(OverlayMsg::Consumed),
+    }
+}
+
 /// Footer commands for the text input overlay.
 pub fn footer_commands() -> Vec<FooterCommand> {
     vec![
@@ -55,10 +66,13 @@ pub fn render_text_input(
     let buffer = match &model.active_overlay {
         Some(ActiveOverlay::ProjectInput { buffer }) => buffer.as_str(),
         Some(ActiveOverlay::BranchInput { buffer, .. }) => buffer.as_str(),
+        Some(ActiveOverlay::QueryInput { buffer }) => buffer.as_str(),
         _ => return,
     };
 
-    let width = 30u16;
+    // Wide enough for the text, up to the screen width.
+    let wanted = buffer.chars().count() as u16 + 4;
+    let width = wanted.clamp(30, area.width.saturating_sub(4).max(30));
     let height = 3u16; // borders + 1 line for input
     let inner = render_overlay(area, buf, ctx, title, width, height);
 

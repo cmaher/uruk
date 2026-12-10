@@ -2,7 +2,8 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use ur_rpc::proto::ticket::{ActivityEntry, GetTicketResponse, Ticket};
+use ur_rpc::proto::ticket::{ActivityEntry, GetTicketResponse};
+use urukui::api::{Ticket, TicketListItem, View};
 
 use super::components::banner::BannerVariant;
 use super::input::{GlobalHandler, InputStack};
@@ -51,19 +52,10 @@ impl<T> LoadState<T> {
     }
 }
 
-/// Data loaded for the ticket list page.
-#[derive(Debug, Clone)]
-pub struct TicketListData {
-    pub tickets: Vec<Ticket>,
-    pub total_count: i32,
-}
-
 /// Data loaded for the ticket detail page.
 #[derive(Debug, Clone)]
 pub struct TicketDetailData {
     pub detail: GetTicketResponse,
-    pub children: Vec<Ticket>,
-    pub total_children: i32,
 }
 
 /// Data loaded for ticket activities.
@@ -254,23 +246,26 @@ pub struct StatusModel {
 /// not yet known).
 pub const TICKET_TABLE_DEFAULT_PAGE_SIZE: usize = 20;
 
+/// How many tickets one `GET /api/tickets/query` call loads.
+pub const QUERY_PAGE_LIMIT: u32 = 100;
+
 /// Shared sub-model for ticket table state (reused on ticket list page and
 /// ticket detail page for the children table).
 ///
-/// Holds selection, pagination, and the raw ticket rows. The TicketTable
-/// component renders from this slice; callers populate it with different
-/// data sources (top-level tickets vs children of a parent).
+/// `tickets` holds every row loaded so far, fetched from the server in pages
+/// of [`QUERY_PAGE_LIMIT`]; the table shows them `page_size` at a time and
+/// asks for the next server page when paging past the loaded rows.
 #[derive(Debug, Clone)]
 pub struct TicketTableModel {
-    /// Ticket rows displayed on the current page.
-    pub tickets: Vec<Ticket>,
-    /// Total count of tickets matching the query (for pagination).
-    pub total_count: i32,
+    /// Every row loaded so far, in server order.
+    pub tickets: Vec<TicketListItem>,
+    /// How many tickets match the query in all.
+    pub total_count: u32,
     /// Selected row index within the current page.
     pub selected_row: usize,
-    /// Current page (zero-indexed, server-side pagination).
+    /// Current table page (zero-indexed).
     pub current_page: usize,
-    /// Rows per page, derived from the render area height.
+    /// Rows per table page.
     pub page_size: usize,
 }
 
@@ -295,6 +290,18 @@ impl TicketTableModel {
         count.div_ceil(self.page_size)
     }
 
+    /// The loaded rows on the current page.
+    pub fn page_rows(&self) -> &[TicketListItem] {
+        let start = (self.current_page * self.page_size).min(self.tickets.len());
+        let end = (start + self.page_size).min(self.tickets.len());
+        &self.tickets[start..end]
+    }
+
+    /// Index into `tickets` of the selected row.
+    pub fn selected_index(&self) -> usize {
+        self.current_page * self.page_size + self.selected_row
+    }
+
     /// Navigate the selection up by one row, clamping at 0.
     pub fn navigate_up(&mut self) {
         if self.selected_row > 0 {
@@ -304,14 +311,13 @@ impl TicketTableModel {
 
     /// Navigate the selection down by one row, clamping at the last row.
     pub fn navigate_down(&mut self) {
-        let count = self.tickets.len();
+        let count = self.page_rows().len();
         if count > 0 && self.selected_row < count - 1 {
             self.selected_row += 1;
         }
     }
 
-    /// Move to the previous page. Returns true if the page changed (caller
-    /// should issue a fetch command).
+    /// Move to the previous page. Returns true if the page changed.
     pub fn page_left(&mut self) -> bool {
         if self.current_page > 0 {
             self.current_page -= 1;
@@ -322,8 +328,7 @@ impl TicketTableModel {
         }
     }
 
-    /// Move to the next page. Returns true if the page changed (caller
-    /// should issue a fetch command).
+    /// Move to the next page. Returns true if the page changed.
     pub fn page_right(&mut self) -> bool {
         if self.current_page + 1 < self.total_pages() {
             self.current_page += 1;
@@ -334,8 +339,38 @@ impl TicketTableModel {
         }
     }
 
+    /// The offset of the next server page to load, when the current table
+    /// page reaches past the loaded rows and more tickets match.
+    pub fn next_fetch_offset(&self) -> Option<u32> {
+        let loaded = self.tickets.len();
+        let wanted = (self.current_page + 1) * self.page_size;
+        (wanted > loaded && (loaded as u32) < self.total_count).then_some(loaded as u32)
+    }
+
+    /// Store one server page: offset 0 replaces the rows, a later offset
+    /// appends (a page that does not continue the loaded rows is ignored).
+    /// Clamps the page and selection to the rows now present.
+    pub fn apply_page(&mut self, offset: u32, rows: Vec<TicketListItem>, total: u32) {
+        if offset == 0 {
+            self.tickets = rows;
+        } else if offset as usize == self.tickets.len() {
+            self.tickets.extend(rows);
+        } else {
+            return;
+        }
+        self.total_count = total;
+        let last_page = self.total_pages() - 1;
+        self.current_page = self.current_page.min(last_page);
+        let count = self.page_rows().len();
+        if count == 0 {
+            self.selected_row = 0;
+        } else if self.selected_row >= count {
+            self.selected_row = count - 1;
+        }
+    }
+
     /// Update page size based on render area height. Returns true if the
-    /// page size changed (caller should issue a fetch command).
+    /// page size changed.
     pub fn update_page_size(&mut self, area_height: u16) -> bool {
         // 3 lines of chrome: 1 top border + 1 header row + 1 bottom border
         let chrome = 3u16;
@@ -352,7 +387,7 @@ impl TicketTableModel {
 
     /// Returns the currently selected ticket, if any.
     pub fn selected_ticket(&self) -> Option<&Ticket> {
-        self.tickets.get(self.selected_row)
+        self.page_rows().get(self.selected_row).map(|r| &r.ticket)
     }
 
     /// Page info string for the table footer (e.g. "Page 1/3 (42 total)").
@@ -366,12 +401,29 @@ impl TicketTableModel {
     }
 }
 
-/// Sub-model for the ticket list page.
+/// Sub-model for the ticket list page: saved views, the working query, and
+/// the rows it matched.
 #[derive(Debug, Clone)]
 pub struct TicketListModel {
-    pub data: LoadState<TicketListData>,
-    /// Shared ticket table state (selection, pagination, page data).
+    /// Saved views in rank order.
+    pub views: LoadState<Vec<View>>,
+    /// The view the working query started from, if any.
+    pub active_view: Option<View>,
+    /// The query the table shows; sent to the server unchanged.
+    pub query: String,
+    /// Whether the working query has loaded at least once.
+    pub data: LoadState<()>,
+    /// Shared ticket table state (selection, pagination, rows).
     pub table: TicketTableModel,
+}
+
+impl TicketListModel {
+    /// True when the working query differs from the active view's.
+    pub fn is_modified(&self) -> bool {
+        self.active_view
+            .as_ref()
+            .is_some_and(|v| v.query != self.query)
+    }
 }
 
 /// Sub-model for the ticket detail page.
@@ -405,6 +457,10 @@ pub enum ActiveOverlay {
         targets: Vec<super::msg::GotoTarget>,
         cursor: usize,
     },
+    /// Saved-view picker; the items are the loaded views.
+    ViewPicker { cursor: usize },
+    /// Query text input.
+    QueryInput { buffer: String },
     /// Force-close confirmation overlay.
     ForceCloseConfirm {
         ticket_id: String,
@@ -444,30 +500,6 @@ pub enum SettingsLevel {
     ThemePicker,
 }
 
-/// Persisted filter selections applied to the ticket list.
-#[derive(Debug, Clone)]
-pub struct TicketFilters {
-    /// Which statuses are enabled. When empty, all are shown.
-    pub statuses: Vec<String>,
-    /// Which priorities are enabled. When empty, all are shown.
-    pub priorities: Vec<i64>,
-    /// Which projects are enabled. When empty, all are shown.
-    pub projects: Vec<String>,
-    /// Whether to show tickets that have a parent_id (children).
-    pub show_children: bool,
-}
-
-impl Default for TicketFilters {
-    fn default() -> Self {
-        Self {
-            statuses: vec!["open".to_string(), "in_progress".to_string()],
-            priorities: vec![],
-            projects: vec![],
-            show_children: false,
-        }
-    }
-}
-
 /// The top-level application model for the v2 TEA architecture.
 ///
 /// This struct holds all application state. It is owned by the main loop and
@@ -493,8 +525,6 @@ pub struct Model {
     pub status: Option<StatusModel>,
     /// Currently active overlay, if any.
     pub active_overlay: Option<ActiveOverlay>,
-    /// Ticket list filter state.
-    pub ticket_filters: TicketFilters,
     /// Sub-model for the ticket activities page (set when viewing activities).
     pub ticket_activities: Option<TicketActivitiesModel>,
     /// Sub-model for the ticket body page (set when viewing body).
@@ -521,6 +551,9 @@ impl Model {
             navigation_model: NavigationModel::initial(),
             input_stack,
             ticket_list: TicketListModel {
+                views: LoadState::NotLoaded,
+                active_view: None,
+                query: String::new(),
                 data: LoadState::NotLoaded,
                 table: TicketTableModel::empty(),
             },
@@ -529,7 +562,6 @@ impl Model {
             banner: None,
             status: None,
             active_overlay: None,
-            ticket_filters: TicketFilters::default(),
             ticket_activities: None,
             ticket_body: None,
             help_page: HelpPageModel {

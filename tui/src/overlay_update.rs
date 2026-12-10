@@ -43,6 +43,20 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
         | OverlayMsg::GotoSelected(_)
         | OverlayMsg::GotoCancelled => handle_goto_overlay(model, msg),
 
+        // === View Picker ===
+        OverlayMsg::OpenViewPicker
+        | OverlayMsg::ViewPickerNavigate { .. }
+        | OverlayMsg::ViewPickerConfirm
+        | OverlayMsg::ViewPickerQuickSelect { .. }
+        | OverlayMsg::ViewPickerCancelled => handle_view_picker_overlay(model, msg),
+
+        // === Query Input ===
+        OverlayMsg::OpenQueryInput
+        | OverlayMsg::QueryInputChar(_)
+        | OverlayMsg::QueryInputBackspace
+        | OverlayMsg::QueryInputSubmit
+        | OverlayMsg::QueryInputCancelled => handle_query_input_overlay(model, msg),
+
         // === Force Close Confirm ===
         OverlayMsg::OpenForceCloseConfirm { .. }
         | OverlayMsg::ForceCloseConfirmYes
@@ -312,6 +326,87 @@ fn handle_goto_selected(mut model: Model, target: GotoTarget) -> (Model, Vec<Cmd
             let cmds = nav.push(page, &mut model);
             model.navigation_model = nav;
             (model, cmds)
+        }
+        _ => (model, vec![]),
+    }
+}
+
+/// Handle view picker overlay messages. Picking a view makes it active and
+/// runs its query.
+fn handle_view_picker_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
+    let views = model.ticket_list.views.data().cloned().unwrap_or_default();
+    let pick = match msg {
+        OverlayMsg::OpenViewPicker => {
+            let active = model.ticket_list.active_view.as_ref();
+            let cursor = active
+                .and_then(|a| views.iter().position(|v| v.id == a.id))
+                .unwrap_or(0);
+            model.open_overlay(ActiveOverlay::ViewPicker { cursor });
+            None
+        }
+        OverlayMsg::ViewPickerNavigate { delta } => {
+            if let Some(ActiveOverlay::ViewPicker { ref mut cursor }) = model.active_overlay {
+                if delta > 0 && *cursor + 1 < views.len() {
+                    *cursor += 1;
+                } else if delta < 0 && *cursor > 0 {
+                    *cursor -= 1;
+                }
+            }
+            None
+        }
+        OverlayMsg::ViewPickerConfirm => match model.active_overlay {
+            Some(ActiveOverlay::ViewPicker { cursor }) => Some(cursor),
+            _ => None,
+        },
+        OverlayMsg::ViewPickerQuickSelect { digit } => digit.checked_sub(1),
+        OverlayMsg::ViewPickerCancelled => {
+            model.close_overlay();
+            None
+        }
+        _ => None,
+    };
+    match pick.and_then(|i| views.get(i).cloned()) {
+        Some(view) => {
+            model.close_overlay();
+            let cmd = super::pages::tickets_list::select_view(&mut model, view);
+            (model, vec![cmd])
+        }
+        None => (model, vec![]),
+    }
+}
+
+/// Handle query input overlay messages. Enter runs the typed query.
+fn handle_query_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
+    match msg {
+        OverlayMsg::OpenQueryInput => {
+            let buffer = model.ticket_list.query.clone();
+            model.open_overlay(ActiveOverlay::QueryInput { buffer });
+            (model, vec![])
+        }
+        OverlayMsg::QueryInputChar(c) => {
+            if let Some(ActiveOverlay::QueryInput { ref mut buffer }) = model.active_overlay {
+                buffer.push(c);
+            }
+            (model, vec![])
+        }
+        OverlayMsg::QueryInputBackspace => {
+            if let Some(ActiveOverlay::QueryInput { ref mut buffer }) = model.active_overlay {
+                buffer.pop();
+            }
+            (model, vec![])
+        }
+        OverlayMsg::QueryInputSubmit => {
+            let Some(ActiveOverlay::QueryInput { ref buffer }) = model.active_overlay else {
+                return (model, vec![]);
+            };
+            let query = buffer.trim().to_string();
+            model.close_overlay();
+            let cmd = super::pages::tickets_list::run_query(&mut model, query);
+            (model, vec![cmd])
+        }
+        OverlayMsg::QueryInputCancelled => {
+            model.close_overlay();
+            (model, vec![])
         }
         _ => (model, vec![]),
     }

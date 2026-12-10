@@ -748,8 +748,6 @@ mod tests {
                     metadata: vec![],
                     edges: vec![],
                 },
-                children: vec![],
-                total_children: 0,
             }),
             activities: LoadState::NotLoaded,
             children_table: TicketTableModel::empty(),

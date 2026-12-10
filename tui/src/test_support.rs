@@ -1,0 +1,51 @@
+//! Fixtures shared by unit tests.
+
+use urukui::api::{Ticket, TicketListItem, TicketStatus, TicketType, View};
+
+/// An open, unblocked task with no children.
+pub fn ticket(id: &str, title: &str) -> Ticket {
+    Ticket {
+        id: id.to_string(),
+        project: "test".to_string(),
+        repo: None,
+        feature: None,
+        parent: None,
+        ticket_type: TicketType::Task,
+        status: TicketStatus::Open,
+        priority: 2,
+        rank: String::new(),
+        title: title.to_string(),
+        body: String::new(),
+        branch: None,
+        created_at: String::new(),
+        updated_at: String::new(),
+        children_total: 0,
+        children_closed: 0,
+        blocked: false,
+    }
+}
+
+/// A table row wrapping [`ticket`].
+pub fn row(id: &str, title: &str) -> TicketListItem {
+    TicketListItem {
+        ticket: ticket(id, title),
+        depth: None,
+    }
+}
+
+/// `n` rows with IDs `t-0` … `t-{n-1}`.
+pub fn rows(n: usize) -> Vec<TicketListItem> {
+    (0..n)
+        .map(|i| row(&format!("t-{i}"), &format!("Ticket {i}")))
+        .collect()
+}
+
+pub fn view(id: &str, name: &str, query: &str, rank: &str) -> View {
+    View {
+        id: id.to_string(),
+        name: name.to_string(),
+        query: query.to_string(),
+        columns: vec![],
+        rank: rank.to_string(),
+    }
+}

@@ -16,6 +16,7 @@ pub mod text_input;
 pub mod ticket_table;
 pub mod title_input;
 pub mod type_menu;
+pub mod view_picker;
 
 pub use hyperlink::{format_pr_short, render_hyperlink, supports_osc8};
 pub use table::ThemedTable;
