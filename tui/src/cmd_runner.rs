@@ -16,6 +16,7 @@ use super::msg::{
     TicketOpMsg, TicketOpResult,
 };
 use super::plan::PlanKind;
+use super::state::StateStore;
 
 /// Author recorded on activities added from the TUI.
 pub const ACTIVITY_AUTHOR: &str = "tui";
@@ -38,12 +39,22 @@ const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 pub struct CmdRunner {
     msg_tx: mpsc::UnboundedSender<Msg>,
     client: UrukClient,
+    /// Where `Cmd::SaveState` writes (`None`: no state is kept).
+    state: Option<StateStore>,
 }
 
 impl CmdRunner {
     /// Create a new command runner that sends result messages through the given channel.
-    pub fn new(msg_tx: mpsc::UnboundedSender<Msg>, client: UrukClient) -> Self {
-        Self { msg_tx, client }
+    pub fn new(
+        msg_tx: mpsc::UnboundedSender<Msg>,
+        client: UrukClient,
+        state: Option<StateStore>,
+    ) -> Self {
+        Self {
+            msg_tx,
+            client,
+            state,
+        }
     }
 
     /// Execute a command. Some commands (like `Quit`) produce messages synchronously;
@@ -74,6 +85,13 @@ impl CmdRunner {
                 });
             }
             Cmd::SaveTheme { theme, previous } => self.execute_save_theme(theme, previous),
+            // Written in place, in order: the file is small and saves are rare.
+            Cmd::SaveState(entry) => {
+                if let Some(Err(message)) = self.state.as_ref().map(|s| s.save(&entry)) {
+                    let variant = crate::components::banner::BannerVariant::Error;
+                    let _ = self.msg_tx.send(Msg::BannerShow { message, variant });
+                }
+            }
             Cmd::SpawnEditor { .. } | Cmd::EditTicket { .. } => {
                 // Handled by the TEA loop directly, not by CmdRunner.
             }
@@ -424,7 +442,7 @@ mod tests {
         let (tx, rx) = mpsc::unbounded_channel();
         let target = urukui::remote::Target::Socket("/nonexistent/uruk.sock".into());
         let client = UrukClient::new(&target).unwrap();
-        (CmdRunner::new(tx, client), rx)
+        (CmdRunner::new(tx, client, None), rx)
     }
 
     #[tokio::test]
@@ -432,6 +450,36 @@ mod tests {
         let (runner, mut rx) = make_runner();
         runner.execute(Cmd::Quit);
         assert!(matches!(rx.recv().await.unwrap(), Msg::Quit));
+    }
+
+    #[tokio::test]
+    async fn save_state_writes_the_file_and_shows_failures() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let target = urukui::remote::Target::Socket("/nonexistent/uruk.sock".into());
+        let client = UrukClient::new(&target).unwrap();
+        let store = StateStore {
+            path: tmp.path().join("urukui-state.json"),
+            dir: "/a".into(),
+        };
+        let runner = CmdRunner::new(tx, client, Some(store.clone()));
+        let entry = crate::state::DirState {
+            project: None,
+            view: None,
+            query: "is:open".into(),
+        };
+        runner.execute(Cmd::SaveState(entry.clone()));
+        assert_eq!(store.load(), Ok(Some(entry.clone())));
+        // A directory where the file should be: the write fails.
+        std::fs::remove_file(&store.path).unwrap();
+        std::fs::create_dir(&store.path).unwrap();
+        runner.execute(Cmd::SaveState(entry));
+        match rx.recv().await.unwrap() {
+            Msg::BannerShow { message, .. } => {
+                assert!(message.starts_with("state file "), "{message}")
+            }
+            other => panic!("expected a banner, got {other:?}"),
+        }
     }
 
     #[tokio::test]

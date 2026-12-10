@@ -27,7 +27,8 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 ## Module Layout
 
 - `main.rs` — Entry point: terminal setup/teardown, TEA loop
-- `startup.rs` — Startup check (unreachable server → message, exit 1) loading views, settings, projects and the cwd's project in parallel, then the initial model (the first ticket query is already scoped)
+- `startup.rs` — Startup check (unreachable server → message, exit 1) loading views, settings, projects and the cwd's project in parallel, plus the launch directory's saved state; then the initial model, whose first ticket query is the restored state (or the cwd project and first view), so there is no unscoped flash
+- `state.rs` — Per-launch-directory list state (project scope, view id, working query) in `$URUK_HOME/urukui-state.json`, local even in remote mode: `restore` checks a saved entry against the current projects and views; `Cmd::SaveState` (sent when a successful answer changes them) re-reads and merges, writes a 0600 temp file and renames it, and copies a corrupt file to `.bak` first; a corrupt file only shows in the banner until something changes
 - `editor.rs` — `$EDITOR` hand-off for `SpawnEditor` / `EditTicket` (no network calls)
 - `draft.rs` — `Draft`: editor text kept until the server accepts it; a parse error or refusal reopens the action menu on it
 - `live.rs` — Live updates: `Msg::Changed` merged over 150 ms, then one refetch of the visible data per window (`reset`/unknown kinds refetch everything); the `theme` setting shared with the web UI (load, pick → `PATCH /api/settings`, `null` to follow the OS, rollback on error)

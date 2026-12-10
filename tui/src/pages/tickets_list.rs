@@ -167,6 +167,12 @@ pub fn handle_ticket_table_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec
 /// the working query from the first page.
 pub fn start_ticket_list_fetch(model: &mut Model) -> Cmd {
     match &model.ticket_list.views {
+        // The startup request (restored state) is on its way.
+        LoadState::Loaded(_)
+            if model.ticket_list.requested.is_some() && !model.ticket_list.data.is_loaded() =>
+        {
+            Cmd::None
+        }
         LoadState::Loaded(views) => {
             let list = &model.ticket_list;
             let untouched = list.active_view.is_none() && list.query.is_empty();
@@ -191,21 +197,34 @@ pub fn start_ticket_list_fetch(model: &mut Model) -> Cmd {
 /// table's rows) only when the server answers it successfully.
 pub fn run_query(model: &mut Model, query: String) -> Cmd {
     let scope = model.ticket_list.pending_scope();
-    request_query(model, query, None, scope)
+    request_query(model, query, None, scope, None)
 }
 
 /// Switch to `view` and run its query; the view becomes active with it.
 pub fn select_view(model: &mut Model, view: View) -> Cmd {
     let query = view.query.clone();
     let scope = model.ticket_list.pending_scope();
-    request_query(model, query, Some(view), scope)
+    request_query(model, query, Some(view), scope, None)
+}
+
+/// The first request: the launch directory's restored state (or the
+/// default). A rejected restored query falls back to its view's.
+pub fn restore(model: &mut Model, restored: crate::state::Restored) -> Cmd {
+    let crate::state::Restored {
+        scope,
+        view,
+        query,
+        fallback,
+    } = restored;
+    model.ticket_list.scope.clone_from(&scope);
+    request_query(model, query, view, scope, fallback)
 }
 
 /// A project picked with `p`: rerun the active query from the first page
 /// scoped to it (`None`: all projects).
 pub fn pick_scope(mut model: Model, scope: Option<String>) -> (Model, Vec<Cmd>) {
     let query = model.ticket_list.query.clone();
-    let cmd = request_query(&mut model, query, None, scope);
+    let cmd = request_query(&mut model, query, None, scope, None);
     (model, vec![cmd])
 }
 
@@ -214,6 +233,7 @@ fn request_query(
     query: String,
     view: Option<View>,
     scope: Option<String>,
+    fallback: Option<String>,
 ) -> Cmd {
     let list = &mut model.ticket_list;
     if !list.data.is_loaded() {
@@ -226,6 +246,7 @@ fn request_query(
         view,
         scope,
         sent,
+        fallback,
     });
     cmd
 }
@@ -321,26 +342,43 @@ pub fn apply_query_page(
     let answers_request = offset == 0 && list.requested.as_ref().is_some_and(|r| r.sent == q);
     if answers_request {
         let requested = list.requested.take().expect("checked above");
-        if result.is_ok() {
-            list.query = requested.query;
-            list.scope = requested.scope;
-            if let Some(view) = requested.view {
-                list.active_view = Some(view);
+        match (&result, requested.fallback) {
+            (Ok(_), _) => {
+                list.query = requested.query;
+                list.scope = requested.scope;
+                if let Some(view) = requested.view {
+                    list.active_view = Some(view);
+                }
+                // The rows belong to the old query: drop them so no selection
+                // carries over.
+                list.table.tickets.clear();
+                list.table.current_page = 0;
+                list.table.selected_row = 0;
             }
-            // The rows belong to the old query: drop them so no selection
-            // carries over.
-            list.table.tickets.clear();
-            list.table.current_page = 0;
-            list.table.selected_row = 0;
+            (Err(e), Some(fallback)) => {
+                let e = e.clone();
+                let (view, scope) = (requested.view, requested.scope);
+                let cmd = request_query(&mut model, fallback, view, scope, None);
+                let (model, mut cmds) = show_error(model, e);
+                cmds.push(cmd);
+                return (model, cmds);
+            }
+            (Err(_), None) => {}
         }
     } else if q != list.sent_query() {
         return (model, vec![]);
     }
     match result {
         Ok((rows, total)) => {
-            model.ticket_list.table.apply_page(offset, rows, total);
-            model.ticket_list.data = LoadState::Loaded(());
-            (model, vec![])
+            let list = &mut model.ticket_list;
+            list.table.apply_page(offset, rows, total);
+            list.data = LoadState::Loaded(());
+            let save = if answers_request {
+                save_cmd(list)
+            } else {
+                None
+            };
+            (model, save.into_iter().collect())
         }
         Err(e) => {
             if !model.ticket_list.data.is_loaded() {
@@ -349,6 +387,22 @@ pub fn apply_query_page(
             show_error(model, e)
         }
     }
+}
+
+/// Save the launch directory's state when the scope, view or query moved
+/// from what was last saved (never when no state is kept).
+fn save_cmd(list: &mut TicketListModel) -> Option<Cmd> {
+    let saved = list.saved.as_mut()?;
+    let now = crate::state::DirState {
+        project: list.scope.clone(),
+        view: list.active_view.as_ref().map(|v| v.id.clone()),
+        query: list.query.clone(),
+    };
+    if *saved == now {
+        return None;
+    }
+    *saved = now.clone();
+    Some(Cmd::SaveState(now))
 }
 
 fn show_error(model: Model, message: String) -> (Model, Vec<Cmd>) {

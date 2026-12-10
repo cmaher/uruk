@@ -400,6 +400,10 @@ pub struct TicketListModel {
     /// A query sent but not yet answered; it becomes active only when the
     /// server answers it successfully.
     pub requested: Option<RequestedQuery>,
+    /// The launch directory's saved state as last written (or restored);
+    /// `None` when no state is kept. A successful answer that changes the
+    /// scope, view or query saves it again.
+    pub saved: Option<crate::state::DirState>,
     /// Whether the working query has loaded at least once.
     pub data: LoadState<()>,
     /// Shared ticket table state (selection, pagination, rows).
@@ -416,6 +420,8 @@ pub struct RequestedQuery {
     pub scope: Option<String>,
     /// What went to the server: `query` with the scope's term.
     pub sent: String,
+    /// Run instead if the server rejects `query` (a restored query's view).
+    pub fallback: Option<String>,
 }
 
 impl TicketListModel {
@@ -694,6 +700,7 @@ impl Model {
                 data: LoadState::NotLoaded,
                 scope: None,
                 requested: None,
+                saved: None,
                 table: TicketTableModel::empty(),
             },
             ticket_detail: None,

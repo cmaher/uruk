@@ -69,11 +69,7 @@ pub fn resolve_from_env() -> Result<Target, TargetError> {
 pub fn resolve(env: impl Fn(&str) -> Option<String>) -> Result<Target, TargetError> {
     let var = |name: &str| env(name).filter(|v| !v.is_empty());
     let user_home = PathBuf::from(var("HOME").unwrap_or_default());
-    let home = match var("URUK_HOME") {
-        Some(h) => std::path::absolute(&h)
-            .map_err(|e| TargetError(format!("cannot resolve URUK_HOME {h}: {e}")))?,
-        None => user_home.join(".uruk"),
-    };
+    let home = uruk_home(&env)?;
     let path = home.join("config.toml");
     let config = load_config(&path)?;
     if let Some(url) = var("URUK_URL") {
@@ -85,6 +81,22 @@ pub fn resolve(env: impl Fn(&str) -> Option<String>) -> Result<Target, TargetErr
     }
     let socket = config.socket_path.as_deref().unwrap_or("server.sock");
     Ok(Target::Socket(config_path(&user_home, &home, socket)))
+}
+
+/// `$URUK_HOME` from the process environment (see [`uruk_home`]).
+pub fn uruk_home_from_env() -> Result<PathBuf, TargetError> {
+    uruk_home(|name| std::env::var(name).ok())
+}
+
+/// `URUK_HOME` made absolute against the current directory, default
+/// `~/.uruk`; empty variables count as unset.
+pub fn uruk_home(env: impl Fn(&str) -> Option<String>) -> Result<PathBuf, TargetError> {
+    let var = |name: &str| env(name).filter(|v| !v.is_empty());
+    match var("URUK_HOME") {
+        Some(h) => std::path::absolute(&h)
+            .map_err(|e| TargetError(format!("cannot resolve URUK_HOME {h}: {e}"))),
+        None => Ok(PathBuf::from(var("HOME").unwrap_or_default()).join(".uruk")),
+    }
 }
 
 fn load_config(path: &Path) -> Result<ConfigFile, TargetError> {

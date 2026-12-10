@@ -36,6 +36,8 @@ pub enum Cmd {
     /// backoff; sends `Msg::Live`, `Msg::Changed` (a `Reset` after each
     /// reconnect).
     SubscribeEvents,
+    /// Merge the launch directory's list state into the state file.
+    SaveState(crate::state::DirState),
     /// Send `msg` after `delay`.
     After { delay: Duration, msg: Box<Msg> },
     /// `PATCH /api/settings {theme}` (`None`: null, follow the OS); answers

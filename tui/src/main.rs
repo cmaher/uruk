@@ -16,6 +16,7 @@ pub mod pages;
 mod plan;
 mod plan_ops;
 mod startup;
+mod state;
 mod terminal;
 #[cfg(test)]
 mod test_support;
@@ -122,7 +123,7 @@ async fn tea_loop(
     let mut ctx = TuiContext::new(theme::setting_name(startup.settings.theme.as_deref()));
 
     let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<Msg>();
-    let cmd_runner = CmdRunner::new(msg_tx.clone(), client);
+    let cmd_runner = CmdRunner::new(msg_tx.clone(), client, startup.store.clone());
 
     // Pause flag: when true, the crossterm reader yields stdin to $EDITOR.
     let reader_paused = Arc::new(AtomicBool::new(false));
