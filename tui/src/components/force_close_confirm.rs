@@ -87,11 +87,7 @@ pub fn render_force_close_confirm(area: Rect, buf: &mut Buffer, ctx: &TuiContext
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
+    use crate::test_support::key;
 
     #[test]
     fn handle_key_y_confirms() {

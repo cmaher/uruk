@@ -260,11 +260,7 @@ pub fn snap_cursor(cursor: usize, item_count: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
+    use crate::test_support::key;
 
     #[test]
     fn handle_key_esc_produces_settings_esc() {

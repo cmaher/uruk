@@ -115,11 +115,7 @@ pub fn render_view_picker(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
+    use crate::test_support::key;
 
     #[test]
     fn keys_map_to_picker_messages() {

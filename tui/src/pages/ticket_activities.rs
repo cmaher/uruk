@@ -385,17 +385,8 @@ impl InputHandler for TicketActivitiesHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::{KeyEventKind, KeyEventState};
-    use urukui::api::Activity as ActivityEntry;
 
-    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
+    use urukui::api::Activity as ActivityEntry;
 
     fn make_entry(author: &str, timestamp: &str, message: &str) -> ActivityEntry {
         ActivityEntry {
@@ -489,28 +480,28 @@ mod tests {
     #[test]
     fn handler_j_captures_navigate_down() {
         let handler = TicketActivitiesHandler;
-        let key = make_key(KeyCode::Char('j'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Capture(_)));
     }
 
     #[test]
     fn handler_k_captures_navigate_up() {
         let handler = TicketActivitiesHandler;
-        let key = make_key(KeyCode::Char('k'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Capture(_)));
     }
 
     #[test]
     fn handler_f_captures_filter() {
         let handler = TicketActivitiesHandler;
-        let key = make_key(KeyCode::Char('f'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Capture(_)));
     }
 
     #[test]
     fn handler_unknown_bubbles() {
         let handler = TicketActivitiesHandler;
-        let key = make_key(KeyCode::Char('z'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Bubble));
     }
 

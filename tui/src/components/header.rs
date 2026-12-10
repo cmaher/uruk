@@ -87,13 +87,9 @@ pub fn render_header(
 mod tests {
     use super::*;
 
-    fn make_ctx() -> TuiContext {
-        TuiContext::default()
-    }
-
     #[test]
     fn render_header_does_not_panic() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let nav = NavigationModel::initial();
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
@@ -102,7 +98,7 @@ mod tests {
 
     #[test]
     fn render_header_shows_tab_labels() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let nav = NavigationModel::initial();
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
@@ -124,7 +120,7 @@ mod tests {
 
     #[test]
     fn live_indicator_shows_at_the_right_edge() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let nav = NavigationModel::initial();
         let area = Rect::new(0, 0, 100, 1);
         for (live, text) in [
@@ -143,7 +139,7 @@ mod tests {
 
     #[test]
     fn active_tab_uses_primary_colors() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let nav = NavigationModel::initial(); // active_tab = Tickets
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
@@ -159,7 +155,7 @@ mod tests {
 
     #[test]
     fn inactive_tab_uses_base_colors() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let nav = NavigationModel::initial(); // active_tab = Tickets
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
@@ -176,7 +172,7 @@ mod tests {
 
     #[test]
     fn switching_active_tab_changes_highlight() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let mut nav = NavigationModel::initial();
         nav.active_tab = TabId::Help;
         let area = Rect::new(0, 0, 80, 1);

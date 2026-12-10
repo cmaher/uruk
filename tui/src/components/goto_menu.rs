@@ -100,11 +100,7 @@ pub fn resolve_goto_target(targets: &[GotoTarget], cursor: usize) -> Option<Goto
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
+    use crate::test_support::key;
 
     fn sample_targets() -> Vec<GotoTarget> {
         vec![

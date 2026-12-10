@@ -242,14 +242,10 @@ mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};
 
-    fn make_ctx() -> TuiContext {
-        TuiContext::default()
-    }
-
     #[test]
     fn view_renders_without_panic() {
         let model = Model::initial();
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|frame| view(&model, frame, &ctx)).unwrap();
@@ -258,7 +254,7 @@ mod tests {
     #[test]
     fn view_renders_header_with_tab_labels() {
         let model = Model::initial();
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|frame| view(&model, frame, &ctx)).unwrap();
@@ -281,7 +277,7 @@ mod tests {
     #[test]
     fn view_renders_footer_with_global_commands() {
         let model = Model::initial();
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         // Use a wide terminal so all footer commands fit (ticket list adds many).
         let backend = TestBackend::new(250, 24);
         let mut terminal = Terminal::new(backend).unwrap();

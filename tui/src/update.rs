@@ -572,18 +572,9 @@ pub fn start_ticket_detail_fetch(model: &mut Model, ticket_id: String) -> Cmd {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use super::*;
-
-    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
 
     #[test]
     fn quit_message_sets_should_quit() {
@@ -596,7 +587,7 @@ mod tests {
     #[test]
     fn ctrl_c_triggers_quit() {
         let model = Model::initial();
-        let key = make_key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         let (new_model, cmds) = update(model, Msg::KeyPressed(key));
         assert!(new_model.should_quit);
         assert!(cmds.iter().any(|c| matches!(c, Cmd::Quit)));
@@ -613,7 +604,7 @@ mod tests {
     #[test]
     fn regular_key_is_noop() {
         let model = Model::initial();
-        let key = make_key(KeyCode::Char('a'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
         let (new_model, cmds) = update(model, Msg::KeyPressed(key));
         assert!(!new_model.should_quit);
         assert!(cmds.is_empty());
@@ -1099,7 +1090,7 @@ mod tests {
         assert!(model.banner.is_some());
 
         // Press Enter — dispatch_banner_key should produce BannerDismiss
-        let key = make_key(KeyCode::Enter, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
         let (new_model, _) = update(model, Msg::KeyPressed(key));
         assert!(new_model.banner.is_none());
     }
@@ -1118,7 +1109,7 @@ mod tests {
         );
 
         // Press Esc — dispatch_banner_key should capture it (not GlobalHandler's Esc→Pop)
-        let key = make_key(KeyCode::Esc, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
         let (new_model, _) = update(model, Msg::KeyPressed(key));
         assert!(new_model.banner.is_none());
     }

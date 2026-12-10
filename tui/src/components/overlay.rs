@@ -60,13 +60,9 @@ pub fn render_overlay(
 mod tests {
     use super::*;
 
-    fn make_ctx() -> TuiContext {
-        TuiContext::default()
-    }
-
     #[test]
     fn render_overlay_returns_inner_rect() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let area = Rect::new(0, 0, 80, 24);
         let mut buf = Buffer::empty(area);
         let inner = render_overlay(area, &mut buf, &ctx, " Test ", 30, 10);
@@ -77,7 +73,7 @@ mod tests {
 
     #[test]
     fn render_overlay_clamps_to_area() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let area = Rect::new(0, 0, 10, 5);
         let mut buf = Buffer::empty(area);
         let inner = render_overlay(area, &mut buf, &ctx, " Big ", 100, 100);

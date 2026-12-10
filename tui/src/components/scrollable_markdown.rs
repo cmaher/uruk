@@ -65,10 +65,6 @@ mod tests {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
 
-    fn test_ctx() -> TuiContext {
-        TuiContext::default()
-    }
-
     fn make_scroll(offset: usize) -> ScrollableMarkdownModel {
         ScrollableMarkdownModel {
             scroll_offset: offset,
@@ -80,7 +76,7 @@ mod tests {
 
     #[test]
     fn render_caches_total_lines_and_height() {
-        let ctx = test_ctx();
+        let ctx = TuiContext::default();
         let scroll = make_scroll(0);
         let area = Rect::new(0, 0, 40, 10);
         let mut buf = Buffer::empty(area);
@@ -93,7 +89,7 @@ mod tests {
 
     #[test]
     fn render_clamps_offset_beyond_total() {
-        let ctx = test_ctx();
+        let ctx = TuiContext::default();
         let scroll = make_scroll(999);
         let area = Rect::new(0, 0, 40, 10);
         let mut buf = Buffer::empty(area);
@@ -106,7 +102,7 @@ mod tests {
 
     #[test]
     fn render_empty_content() {
-        let ctx = test_ctx();
+        let ctx = TuiContext::default();
         let scroll = make_scroll(0);
         let area = Rect::new(0, 0, 40, 10);
         let mut buf = Buffer::empty(area);
@@ -118,7 +114,7 @@ mod tests {
 
     #[test]
     fn markdown_colors_maps_theme() {
-        let ctx = test_ctx();
+        let ctx = TuiContext::default();
         let colors = markdown_colors(&ctx, ctx.theme.secondary, ctx.theme.neutral_content);
         assert_eq!(colors.text, ctx.theme.base_content);
         assert_eq!(colors.heading, ctx.theme.accent);
@@ -128,7 +124,7 @@ mod tests {
 
     #[test]
     fn render_zero_height_area() {
-        let ctx = test_ctx();
+        let ctx = TuiContext::default();
         let scroll = make_scroll(0);
         let area = Rect::new(0, 0, 40, 0);
         let mut buf = Buffer::empty(area);

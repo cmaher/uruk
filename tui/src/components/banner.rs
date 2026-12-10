@@ -50,57 +50,44 @@ pub fn dispatch_banner_key(key: KeyEvent) -> Option<Msg> {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use std::time::Instant;
 
     use super::*;
 
-    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
-
-    fn make_ctx() -> TuiContext {
-        TuiContext::default()
-    }
-
     #[test]
     fn dispatch_banner_key_captures_enter() {
-        let key = make_key(KeyCode::Enter, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
         assert!(matches!(dispatch_banner_key(key), Some(Msg::BannerDismiss)));
     }
 
     #[test]
     fn dispatch_banner_key_captures_esc() {
-        let key = make_key(KeyCode::Esc, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
         assert!(matches!(dispatch_banner_key(key), Some(Msg::BannerDismiss)));
     }
 
     #[test]
     fn dispatch_banner_key_returns_none_for_other_keys() {
-        let key = make_key(KeyCode::Char('a'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
         assert!(dispatch_banner_key(key).is_none());
     }
 
     #[test]
     fn dispatch_banner_key_returns_none_for_ctrl_c() {
-        let key = make_key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert!(dispatch_banner_key(key).is_none());
     }
 
     #[test]
     fn dispatch_banner_key_returns_none_for_tab() {
-        let key = make_key(KeyCode::Tab, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
         assert!(dispatch_banner_key(key).is_none());
     }
 
     #[test]
     fn render_success_banner_does_not_panic() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let banner = BannerModel {
             message: "Operation succeeded".to_string(),
             variant: BannerVariant::Success,
@@ -113,7 +100,7 @@ mod tests {
 
     #[test]
     fn render_error_banner_does_not_panic() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let banner = BannerModel {
             message: "Something went wrong".to_string(),
             variant: BannerVariant::Error,

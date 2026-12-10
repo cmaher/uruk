@@ -88,3 +88,8 @@ pub fn roadmap(id: &str, parent: Option<&str>) -> urukui::api::Roadmap {
         ticket_counts: Default::default(),
     }
 }
+
+/// A key press with no modifiers.
+pub fn key(code: crossterm::event::KeyCode) -> crossterm::event::KeyEvent {
+    crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::NONE)
+}

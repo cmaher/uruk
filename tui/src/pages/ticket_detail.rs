@@ -578,20 +578,7 @@ fn handle_detail_action_key(code: KeyCode) -> Option<Msg> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::{KeyEventKind, KeyEventState};
-
-    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
-
-    fn plain_key(code: KeyCode) -> KeyEvent {
-        make_key(code, KeyModifiers::NONE)
-    }
+    use crate::test_support::key;
 
     fn model_with_detail() -> Model {
         use crate::model::{TicketDetailData, TicketTableModel};
@@ -622,7 +609,7 @@ mod tests {
     #[test]
     fn handler_captures_j_as_navigate_down() {
         let handler = TicketDetailHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('j'))) {
+        match handler.handle_key(key(KeyCode::Char('j'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailNavigate { delta: 1 })) => {}
             other => panic!("expected navigate down, got {other:?}"),
         }
@@ -631,7 +618,7 @@ mod tests {
     #[test]
     fn handler_captures_k_as_navigate_up() {
         let handler = TicketDetailHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('k'))) {
+        match handler.handle_key(key(KeyCode::Char('k'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailNavigate { delta: -1 })) => {}
             other => panic!("expected navigate up, got {other:?}"),
         }
@@ -640,7 +627,7 @@ mod tests {
     #[test]
     fn handler_captures_enter_as_select() {
         let handler = TicketDetailHandler;
-        match handler.handle_key(plain_key(KeyCode::Enter)) {
+        match handler.handle_key(key(KeyCode::Enter)) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailSelect)) => {}
             other => panic!("expected select, got {other:?}"),
         }
@@ -649,7 +636,7 @@ mod tests {
     #[test]
     fn handler_captures_space_as_select() {
         let handler = TicketDetailHandler;
-        match handler.handle_key(plain_key(KeyCode::Char(' '))) {
+        match handler.handle_key(key(KeyCode::Char(' '))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailSelect)) => {}
             other => panic!("expected select, got {other:?}"),
         }
@@ -658,7 +645,7 @@ mod tests {
     #[test]
     fn handler_captures_c_as_toggle_closed() {
         let handler = TicketDetailHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('c'))) {
+        match handler.handle_key(key(KeyCode::Char('c'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailToggleClosed)) => {}
             other => panic!("expected toggle closed, got {other:?}"),
         }
@@ -668,7 +655,7 @@ mod tests {
     fn handler_bubbles_f_key() {
         let handler = TicketDetailHandler;
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('f'))),
+            handler.handle_key(key(KeyCode::Char('f'))),
             InputResult::Bubble
         ));
     }
@@ -676,7 +663,7 @@ mod tests {
     #[test]
     fn handler_captures_a_as_activities() {
         let handler = TicketDetailHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('a'))) {
+        match handler.handle_key(key(KeyCode::Char('a'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailOpenActivities)) => {}
             other => panic!("expected open activities, got {other:?}"),
         }
@@ -685,7 +672,7 @@ mod tests {
     #[test]
     fn handler_captures_d_as_description() {
         let handler = TicketDetailHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('d'))) {
+        match handler.handle_key(key(KeyCode::Char('d'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailOpenDescription)) => {}
             other => panic!("expected open description, got {other:?}"),
         }
@@ -694,7 +681,7 @@ mod tests {
     #[test]
     fn handler_captures_shift_p_as_priority() {
         let handler = TicketDetailHandler;
-        let key = make_key(KeyCode::Char('P'), KeyModifiers::SHIFT);
+        let key = KeyEvent::new(KeyCode::Char('P'), KeyModifiers::SHIFT);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailPriority)) => {}
             other => panic!("expected priority, got {other:?}"),
@@ -704,7 +691,7 @@ mod tests {
     #[test]
     fn handler_captures_shift_t_as_type() {
         let handler = TicketDetailHandler;
-        let key = make_key(KeyCode::Char('T'), KeyModifiers::SHIFT);
+        let key = KeyEvent::new(KeyCode::Char('T'), KeyModifiers::SHIFT);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailType)) => {}
             other => panic!("expected type, got {other:?}"),
@@ -715,7 +702,7 @@ mod tests {
     fn handler_bubbles_unrecognized() {
         let handler = TicketDetailHandler;
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('z'))),
+            handler.handle_key(key(KeyCode::Char('z'))),
             InputResult::Bubble
         ));
     }
@@ -870,15 +857,15 @@ mod tests {
     fn uppercase_j_k_reorder_and_a_adds_activity() {
         let handler = TicketDetailHandler;
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('J'))),
+            handler.handle_key(key(KeyCode::Char('J'))),
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailRank { delta: 1 }))
         ));
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('K'))),
+            handler.handle_key(key(KeyCode::Char('K'))),
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailRank { delta: -1 }))
         ));
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('A'))),
+            handler.handle_key(key(KeyCode::Char('A'))),
             InputResult::Capture(Msg::Nav(NavMsg::TicketDetailAddActivity))
         ));
     }

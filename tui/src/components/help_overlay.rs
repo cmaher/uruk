@@ -77,23 +77,15 @@ pub fn render_help_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+    use crossterm::event::KeyCode;
 
     use super::*;
-
-    fn make_key(code: KeyCode) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers: KeyModifiers::NONE,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
+    use crate::test_support::key;
 
     #[test]
     fn handle_key_closes_on_question_mark() {
         assert!(matches!(
-            handle_key(make_key(KeyCode::Char('?'))),
+            handle_key(key(KeyCode::Char('?'))),
             Msg::Overlay(OverlayMsg::HelpClosed)
         ));
     }
@@ -101,7 +93,7 @@ mod tests {
     #[test]
     fn handle_key_closes_on_esc() {
         assert!(matches!(
-            handle_key(make_key(KeyCode::Esc)),
+            handle_key(key(KeyCode::Esc)),
             Msg::Overlay(OverlayMsg::HelpClosed)
         ));
     }
@@ -109,7 +101,7 @@ mod tests {
     #[test]
     fn handle_key_consumes_other_keys() {
         assert!(matches!(
-            handle_key(make_key(KeyCode::Char('a'))),
+            handle_key(key(KeyCode::Char('a'))),
             Msg::Overlay(OverlayMsg::Consumed)
         ));
     }
@@ -123,7 +115,7 @@ mod tests {
             KeyCode::Char('j'),
         ] {
             // All keys produce a Msg (never panic or error)
-            let _ = handle_key(make_key(code));
+            let _ = handle_key(key(code));
         }
     }
 

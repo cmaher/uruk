@@ -29,13 +29,9 @@ pub fn render_status(area: Rect, buf: &mut Buffer, ctx: &TuiContext, status: &St
 mod tests {
     use super::*;
 
-    fn make_ctx() -> TuiContext {
-        TuiContext::default()
-    }
-
     #[test]
     fn render_status_does_not_panic() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let status = StatusModel {
             text: "Closing ur-abc12...".to_string(),
         };
@@ -46,7 +42,7 @@ mod tests {
 
     #[test]
     fn render_status_content() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let status = StatusModel {
             text: "Refreshing tickets...".to_string(),
         };

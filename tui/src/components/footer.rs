@@ -162,10 +162,6 @@ mod tests {
     use super::*;
     use crate::input::{GlobalHandler, InputHandler, InputStack};
 
-    fn make_ctx() -> TuiContext {
-        TuiContext::default()
-    }
-
     fn cmd(key: &str, desc: &str, common: bool) -> FooterCommand {
         FooterCommand {
             key_label: key.to_string(),
@@ -176,7 +172,7 @@ mod tests {
 
     #[test]
     fn render_footer_does_not_panic() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let commands = vec![cmd("q", "Quit", false), cmd("Tab", "Switch", true)];
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
@@ -185,7 +181,7 @@ mod tests {
 
     #[test]
     fn render_footer_with_empty_commands() {
-        let ctx = make_ctx();
+        let ctx = TuiContext::default();
         let area = Rect::new(0, 0, 80, 1);
         let mut buf = Buffer::empty(area);
         render_footer(area, &mut buf, &ctx, &[]);

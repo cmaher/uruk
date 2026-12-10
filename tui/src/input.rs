@@ -247,19 +247,10 @@ impl InputHandler for GlobalHandler {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use super::*;
     use crate::navigation::TabId;
-
-    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
 
     /// A test handler that captures a specific key and produces a specific message.
     struct TestHandler {
@@ -292,7 +283,7 @@ mod tests {
     #[test]
     fn empty_stack_dispatches_to_none() {
         let stack = InputStack::default();
-        let key = make_key(KeyCode::Char('a'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
         assert!(stack.dispatch(key).is_none());
     }
 
@@ -304,7 +295,7 @@ mod tests {
             handler_name: "test",
         }));
 
-        let key = make_key(KeyCode::Char('x'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
         let result = stack.dispatch(key);
         assert!(result.is_some());
     }
@@ -317,7 +308,7 @@ mod tests {
             handler_name: "test",
         }));
 
-        let key = make_key(KeyCode::Char('y'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE);
         assert!(stack.dispatch(key).is_none());
     }
 
@@ -335,7 +326,7 @@ mod tests {
             handler_name: "top",
         }));
 
-        let key = make_key(KeyCode::Char('a'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
         let result = stack.dispatch(key);
         assert!(result.is_some());
         // The top handler should win (dispatch walks top-to-bottom)
@@ -355,15 +346,15 @@ mod tests {
         }));
 
         // 'a' should be captured by top, not reach bottom
-        let key_a = make_key(KeyCode::Char('a'), KeyModifiers::NONE);
+        let key_a = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
         assert!(stack.dispatch(key_a).is_some());
 
         // 'b' should bubble past top and be captured by bottom
-        let key_b = make_key(KeyCode::Char('b'), KeyModifiers::NONE);
+        let key_b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE);
         assert!(stack.dispatch(key_b).is_some());
 
         // 'c' should bubble through both and return None
-        let key_c = make_key(KeyCode::Char('c'), KeyModifiers::NONE);
+        let key_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE);
         assert!(stack.dispatch(key_c).is_none());
     }
 
@@ -419,7 +410,7 @@ mod tests {
     #[test]
     fn global_handler_captures_ctrl_c() {
         let handler = GlobalHandler;
-        let key = make_key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         match handler.handle_key(key) {
             InputResult::Capture(msg) => assert!(matches!(msg, Msg::Quit)),
             InputResult::Bubble => panic!("expected Capture for Ctrl+C"),
@@ -429,14 +420,14 @@ mod tests {
     #[test]
     fn global_handler_bubbles_regular_keys() {
         let handler = GlobalHandler;
-        let key = make_key(KeyCode::Char('a'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Bubble));
     }
 
     #[test]
     fn global_handler_tab_produces_nav_tab_next() {
         let handler = GlobalHandler;
-        let key = make_key(KeyCode::Tab, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::TabNext)) => {}
             other => panic!("expected Capture(Nav(TabNext)), got {other:?}"),
@@ -446,7 +437,7 @@ mod tests {
     #[test]
     fn global_handler_esc_produces_nav_pop() {
         let handler = GlobalHandler;
-        let key = make_key(KeyCode::Esc, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::Pop)) => {}
             other => panic!("expected Capture(Nav(Pop)), got {other:?}"),
@@ -469,7 +460,7 @@ mod tests {
     #[test]
     fn global_handler_q_produces_nav_pop() {
         let handler = GlobalHandler;
-        let key = make_key(KeyCode::Char('q'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::Pop)) => {}
             other => panic!("expected Capture(Nav(Pop)), got {other:?}"),
@@ -479,7 +470,7 @@ mod tests {
     #[test]
     fn global_handler_t_produces_tab_switch_tickets() {
         let handler = GlobalHandler;
-        let key = make_key(KeyCode::Char('t'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::TabSwitch(TabId::Tickets))) => {}
             other => panic!("expected Capture(Nav(TabSwitch(Tickets))), got {other:?}"),
@@ -489,7 +480,7 @@ mod tests {
     #[test]
     fn global_handler_captures_shift_q_as_quit() {
         let handler = GlobalHandler;
-        let key = make_key(KeyCode::Char('Q'), KeyModifiers::SHIFT);
+        let key = KeyEvent::new(KeyCode::Char('Q'), KeyModifiers::SHIFT);
         match handler.handle_key(key) {
             InputResult::Capture(msg) => assert!(matches!(msg, Msg::Quit)),
             InputResult::Bubble => panic!("expected Capture for Shift+Q"),
@@ -501,7 +492,7 @@ mod tests {
         let mut stack = InputStack::default();
         stack.push(Box::new(GlobalHandler));
 
-        let key = make_key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         let result = stack.dispatch(key);
         assert!(result.is_some());
         assert!(matches!(result.unwrap(), Msg::Quit));
@@ -522,7 +513,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Char('j'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::BodyScrollDown)) => {}
             other => panic!("expected BodyScrollDown, got {other:?}"),
@@ -534,7 +525,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Char('k'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::BodyScrollUp)) => {}
             other => panic!("expected BodyScrollUp, got {other:?}"),
@@ -546,7 +537,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Down, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::BodyScrollDown)) => {}
             other => panic!("expected BodyScrollDown, got {other:?}"),
@@ -558,7 +549,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Up, KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::BodyScrollUp)) => {}
             other => panic!("expected BodyScrollUp, got {other:?}"),
@@ -570,7 +561,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Char('l'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::BodyPageDown)) => {}
             other => panic!("expected BodyPageDown, got {other:?}"),
@@ -582,7 +573,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Char('h'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::BodyPageUp)) => {}
             other => panic!("expected BodyPageUp, got {other:?}"),
@@ -594,7 +585,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Char('f'), KeyModifiers::CONTROL);
+        let key = KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::BodyPageDown)) => {}
             other => panic!("expected BodyPageDown, got {other:?}"),
@@ -606,7 +597,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Char('b'), KeyModifiers::CONTROL);
+        let key = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::BodyPageUp)) => {}
             other => panic!("expected BodyPageUp, got {other:?}"),
@@ -618,7 +609,7 @@ mod tests {
         let handler = MarkdownScrollHandler {
             handler_name: "test",
         };
-        let key = make_key(KeyCode::Char('z'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Bubble));
     }
 

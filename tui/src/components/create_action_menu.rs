@@ -164,11 +164,7 @@ pub fn action_at(index: usize) -> Option<CreateAction> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::KeyModifiers;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
+    use crate::test_support::key;
 
     #[test]
     fn handle_key_esc_selects_abandon() {

@@ -123,16 +123,7 @@ pub fn ticket_body_handler() -> MarkdownScrollHandler {
 mod tests {
     use super::*;
     use crate::input::{InputHandler, InputResult};
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
-
-    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     // ── init_body_model ────────────────────────────────────────────────
 
@@ -263,28 +254,28 @@ mod tests {
     #[test]
     fn handler_j_captures_scroll_down() {
         let handler = ticket_body_handler();
-        let key = make_key(KeyCode::Char('j'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Capture(_)));
     }
 
     #[test]
     fn handler_k_captures_scroll_up() {
         let handler = ticket_body_handler();
-        let key = make_key(KeyCode::Char('k'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Capture(_)));
     }
 
     #[test]
     fn handler_l_captures_page_down() {
         let handler = ticket_body_handler();
-        let key = make_key(KeyCode::Char('l'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Capture(_)));
     }
 
     #[test]
     fn handler_unknown_bubbles() {
         let handler = ticket_body_handler();
-        let key = make_key(KeyCode::Char('z'), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE);
         assert!(matches!(handler.handle_key(key), InputResult::Bubble));
     }
 

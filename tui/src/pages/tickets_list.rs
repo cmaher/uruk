@@ -586,28 +586,15 @@ mod tests {
     use super::*;
     use crate::cmd::FetchCmd;
     use crate::msg::DataMsg;
+    use crate::test_support::key;
     use crate::test_support::{row, view};
-    use crossterm::event::{KeyEventKind, KeyEventState};
-
-    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
-
-    fn plain_key(code: KeyCode) -> KeyEvent {
-        make_key(code, KeyModifiers::NONE)
-    }
 
     // ── Handler key tests ────────────────────────────────────────────
 
     #[test]
     fn handler_captures_j_as_navigate_down() {
         let handler = TicketListHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('j'))) {
+        match handler.handle_key(key(KeyCode::Char('j'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketTableNavigate { delta: 1 })) => {}
             other => panic!("expected navigate down, got {other:?}"),
         }
@@ -616,7 +603,7 @@ mod tests {
     #[test]
     fn handler_captures_k_as_navigate_up() {
         let handler = TicketListHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('k'))) {
+        match handler.handle_key(key(KeyCode::Char('k'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketTableNavigate { delta: -1 })) => {}
             other => panic!("expected navigate up, got {other:?}"),
         }
@@ -625,7 +612,7 @@ mod tests {
     #[test]
     fn handler_captures_space_as_select() {
         let handler = TicketListHandler;
-        match handler.handle_key(plain_key(KeyCode::Char(' '))) {
+        match handler.handle_key(key(KeyCode::Char(' '))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketTableSelect)) => {}
             other => panic!("expected select, got {other:?}"),
         }
@@ -634,7 +621,7 @@ mod tests {
     #[test]
     fn handler_captures_enter_as_select() {
         let handler = TicketListHandler;
-        match handler.handle_key(plain_key(KeyCode::Enter)) {
+        match handler.handle_key(key(KeyCode::Enter)) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketTableSelect)) => {}
             other => panic!("expected select, got {other:?}"),
         }
@@ -643,7 +630,7 @@ mod tests {
     #[test]
     fn handler_captures_h_as_page_left() {
         let handler = TicketListHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('h'))) {
+        match handler.handle_key(key(KeyCode::Char('h'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketTablePageLeft)) => {}
             other => panic!("expected page left, got {other:?}"),
         }
@@ -652,7 +639,7 @@ mod tests {
     #[test]
     fn handler_captures_l_as_page_right() {
         let handler = TicketListHandler;
-        match handler.handle_key(plain_key(KeyCode::Char('l'))) {
+        match handler.handle_key(key(KeyCode::Char('l'))) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketTablePageRight)) => {}
             other => panic!("expected page right, got {other:?}"),
         }
@@ -662,7 +649,7 @@ mod tests {
     fn handler_bubbles_f_key() {
         let handler = TicketListHandler;
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('f'))),
+            handler.handle_key(key(KeyCode::Char('f'))),
             InputResult::Bubble
         ));
     }
@@ -671,7 +658,7 @@ mod tests {
     fn handler_bubbles_w_key() {
         let handler = TicketListHandler;
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('w'))),
+            handler.handle_key(key(KeyCode::Char('w'))),
             InputResult::Bubble
         ));
     }
@@ -679,7 +666,7 @@ mod tests {
     #[test]
     fn handler_captures_shift_c_as_create() {
         let handler = TicketListHandler;
-        let key = make_key(KeyCode::Char('C'), KeyModifiers::SHIFT);
+        let key = KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketListCreate)) => {}
             other => panic!("expected ticket list create, got {other:?}"),
@@ -689,7 +676,7 @@ mod tests {
     #[test]
     fn handler_captures_shift_p_as_priority() {
         let handler = TicketListHandler;
-        let key = make_key(KeyCode::Char('P'), KeyModifiers::SHIFT);
+        let key = KeyEvent::new(KeyCode::Char('P'), KeyModifiers::SHIFT);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketListPriority)) => {}
             other => panic!("expected ticket list priority, got {other:?}"),
@@ -700,7 +687,7 @@ mod tests {
     fn handler_bubbles_unrecognized() {
         let handler = TicketListHandler;
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('z'))),
+            handler.handle_key(key(KeyCode::Char('z'))),
             InputResult::Bubble
         ));
     }
@@ -966,11 +953,11 @@ mod tests {
     fn handler_v_and_slash_open_picker_and_query() {
         let handler = TicketListHandler;
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('v'))),
+            handler.handle_key(key(KeyCode::Char('v'))),
             InputResult::Capture(Msg::Nav(NavMsg::TicketListPickView))
         ));
         assert!(matches!(
-            handler.handle_key(plain_key(KeyCode::Char('/'))),
+            handler.handle_key(key(KeyCode::Char('/'))),
             InputResult::Capture(Msg::Nav(NavMsg::TicketListEditQuery))
         ));
     }
@@ -978,7 +965,7 @@ mod tests {
     #[test]
     fn handler_captures_shift_t_as_type() {
         let handler = TicketListHandler;
-        let key = make_key(KeyCode::Char('T'), KeyModifiers::SHIFT);
+        let key = KeyEvent::new(KeyCode::Char('T'), KeyModifiers::SHIFT);
         match handler.handle_key(key) {
             InputResult::Capture(Msg::Nav(NavMsg::TicketListType)) => {}
             other => panic!("expected ticket list type, got {other:?}"),
