@@ -65,8 +65,12 @@ impl StateStore {
             .and_then(|mut file| file.dirs.remove(&self.dir)))
     }
 
-    /// Merge `entry` into the file as it is now and replace it atomically.
+    /// Merge `entry` into the file as it is now and replace it atomically,
+    /// holding an exclusive lock on the sibling `.lock` file throughout so
+    /// concurrent saves (other directories' TUIs) never lose an entry.
     pub fn save(&self, entry: &DirState) -> Result<(), String> {
+        let io = |e: std::io::Error| self.error(&ReadError::Io(e));
+        let _lock = lock(&self.path).map_err(io)?;
         let mut file = match read(&self.path) {
             Ok(file) => file.unwrap_or_default(),
             Err(ReadError::Io(e)) => return Err(self.error(&ReadError::Io(e))),
@@ -78,7 +82,8 @@ impl StateStore {
         };
         file.version = VERSION;
         file.dirs.insert(self.dir.clone(), entry.clone());
-        write_atomic(&self.path, &file).map_err(|e| self.error(&ReadError::Io(e)))
+        remove_leftovers(&self.path).map_err(io)?;
+        write_atomic(&self.path, &file).map_err(io)
     }
 
     fn error(&self, e: &ReadError) -> String {
@@ -115,10 +120,37 @@ fn read(path: &Path) -> Result<Option<StateFile>, ReadError> {
     Ok(Some(file))
 }
 
-fn write_atomic(path: &Path, file: &StateFile) -> std::io::Result<()> {
+/// Lock the sibling `<file>.lock` exclusively; released when the handle drops.
+fn lock(path: &Path) -> std::io::Result<std::fs::File> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(path.with_extension("json.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// Temp files from writers that died mid-write; with the lock held no
+/// writer can be using one.
+fn remove_leftovers(path: &Path) -> std::io::Result<()> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Ok(());
+    };
+    let prefix = format!("{}.tmp-", name.to_string_lossy());
+    for dirent in std::fs::read_dir(parent)? {
+        let dirent = dirent?;
+        if dirent.file_name().to_string_lossy().starts_with(&prefix) {
+            std::fs::remove_file(dirent.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn write_atomic(path: &Path, file: &StateFile) -> std::io::Result<()> {
     let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -235,8 +267,49 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(json["version"], 1);
         assert_eq!(json["dirs"]["/b"]["project"], serde_json::Value::Null);
-        let leftovers = std::fs::read_dir(tmp.path()).unwrap().count();
-        assert_eq!(leftovers, 1, "no temp files left");
+        let mut names: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|d| d.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["urukui-state.json", "urukui-state.json.lock"]);
+    }
+
+    #[test]
+    fn concurrent_saves_from_other_directories_all_survive() {
+        fn save_many(dir: &Path, t: usize) {
+            for i in 0..40 {
+                let s = store(dir, &format!("/t{t}/{i}"));
+                s.save(&entry(None, "v1", &format!("q{t}-{i}"))).unwrap();
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let threads: Vec<_> = (0..4)
+            .map(|t| {
+                let dir = tmp.path().to_path_buf();
+                std::thread::spawn(move || save_many(&dir, t))
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let text = std::fs::read_to_string(tmp.path().join(FILE_NAME)).unwrap();
+        let file: StateFile = serde_json::from_str(&text).unwrap();
+        assert_eq!(file.dirs.len(), 160, "every directory's entry kept");
+    }
+
+    #[test]
+    fn a_save_removes_temp_files_left_by_dead_writers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let stale = tmp.path().join("urukui-state.json.tmp-99999");
+        std::fs::write(&stale, "half").unwrap();
+        let other = tmp.path().join("unrelated.tmp-1");
+        std::fs::write(&other, "keep").unwrap();
+        store(tmp.path(), "/a")
+            .save(&entry(None, "v1", ""))
+            .unwrap();
+        assert!(!stale.exists());
+        assert!(other.exists());
     }
 
     #[cfg(unix)]
