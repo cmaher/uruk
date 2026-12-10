@@ -124,7 +124,6 @@ The right side (`common: true`) contains navigation/system commands and is not s
 - `tokio` for async runtime (rt-multi-thread, macros, time, process)
 - `pulldown-cmark` for markdown parsing (`markdown/`)
 - `clap` for CLI argument parsing
-- `chrono` for timestamp formatting
 - `reqwest` (rustls, Unix sockets), `serde`/`serde_json`, `toml`, `url` for the uruk HTTP client
 
 ## Testing and Checks

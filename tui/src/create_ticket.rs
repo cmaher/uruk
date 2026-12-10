@@ -197,16 +197,8 @@ pub async fn resolve_title(body: &str) -> anyhow::Result<String> {
                 return Ok(title);
             }
         }
-        Ok(o) => {
-            tracing::debug!(
-                status = %o.status,
-                stderr = %String::from_utf8_lossy(&o.stderr),
-                "claude title generation failed, falling back to truncation"
-            );
-        }
-        Err(e) => {
-            tracing::debug!(error = %e, "claude command not available, falling back to truncation");
-        }
+        // A failed or missing `claude` falls back to truncation.
+        _ => {}
     }
 
     fallback_title(body)

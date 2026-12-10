@@ -14,6 +14,7 @@ use urukui::api::Ticket;
 
 use crate::cmd::Cmd;
 use crate::cmd_runner::CmdRunner;
+use crate::components::banner::BannerVariant;
 use crate::context::TuiContext;
 use crate::create_ticket;
 use crate::draft::{Draft, DraftKind};
@@ -80,7 +81,7 @@ pub async fn handle_editor_request(
     ctx: &TuiContext,
 ) -> anyhow::Result<Model> {
     reader_paused.store(true, Ordering::Release);
-    let msg = match request {
+    let msgs: Vec<Msg> = match request {
         EditorRequest::Create {
             parent_id,
             project,
@@ -92,21 +93,21 @@ pub async fn handle_editor_request(
                     parent_id.as_deref(),
                 )
             });
-            created_msg(run_editor(terminal, &template)?).await
+            created_msgs(run_editor(terminal, &template)?).await
         }
         EditorRequest::Edit { ticket, content } => {
             let content = content.unwrap_or_else(|| create_ticket::serialize_ticket(&ticket));
             edited_msg(ticket, run_editor(terminal, &content)?)
+                .into_iter()
+                .collect()
         }
     };
-    let model = match msg {
-        Some(msg) => {
-            let (model, cmds) = update(model, msg);
-            cmd_runner.execute_all(cmds);
-            model
-        }
-        None => model,
-    };
+    let mut model = model;
+    for msg in msgs {
+        let (next, cmds) = update(model, msg);
+        cmd_runner.execute_all(cmds);
+        model = next;
+    }
     // Redraw (overlay included) before the reader resumes, so stray keys
     // cannot reach the loop before the overlay's handler is in place.
     terminal.draw(|frame| view(&model, frame, ctx))?;
@@ -124,25 +125,35 @@ fn edited_msg(ticket: Box<Ticket>, content: Option<String>) -> Option<Msg> {
     crate::draft::submit_msg(draft)
 }
 
-/// The message for a written new ticket: the project picker when it names
+/// The messages for a written new ticket: the project picker when it names
 /// no project, else the create menu; a refused draft (its text kept) when
-/// the front matter is unusable. Fills in a placeholder title.
-async fn created_msg(content: Option<String>) -> Option<Msg> {
-    let content = content?;
+/// the front matter is unusable. Fills in a placeholder title; when that
+/// fails the placeholder stays and an error banner follows.
+async fn created_msgs(content: Option<String>) -> Vec<Msg> {
+    let Some(content) = content else {
+        return vec![];
+    };
     let mut pending = match create_ticket::parse_ticket_file(&content) {
-        Ok(pending) => pending?,
+        Ok(Some(pending)) => pending,
+        Ok(None) => return vec![],
         Err(error) => {
             let draft = Draft {
                 content,
                 kind: DraftKind::Create,
             };
-            return Some(Msg::Overlay(OverlayMsg::DraftRejected { draft, error }));
+            return vec![Msg::Overlay(OverlayMsg::DraftRejected { draft, error })];
         }
     };
+    let mut banner = None;
     if create_ticket::is_title_placeholder(&pending.title) {
         match create_ticket::resolve_title(&pending.body).await {
             Ok(title) => pending.title = title,
-            Err(e) => tracing::debug!(error = %e, "title resolution failed; leaving placeholder"),
+            Err(e) => {
+                banner = Some(Msg::BannerShow {
+                    message: format!("title generation failed: {e}"),
+                    variant: BannerVariant::Error,
+                });
+            }
         }
     }
     let msg = if pending.project.is_empty() {
@@ -152,7 +163,9 @@ async fn created_msg(content: Option<String>) -> Option<Msg> {
             draft: Draft::create(&pending),
         }
     };
-    Some(Msg::Overlay(msg))
+    let mut msgs = vec![Msg::Overlay(msg)];
+    msgs.extend(banner);
+    msgs
 }
 
 /// Open `$EDITOR` on `content`; the saved text, or `None` if the editor
@@ -215,24 +228,24 @@ mod tests {
 
     #[tokio::test]
     async fn new_ticket_without_project_asks_for_one() {
-        let msg = created_msg(Some("title: T\n---\nbody\n".into())).await;
+        let msgs = created_msgs(Some("title: T\n---\nbody\n".into())).await;
         assert!(matches!(
-            msg,
-            Some(Msg::Overlay(OverlayMsg::OpenProjectPicker { .. }))
+            msgs.as_slice(),
+            [Msg::Overlay(OverlayMsg::OpenProjectPicker { .. })]
         ));
-        let msg = created_msg(Some("title: T\nproject: p\n---\n".into())).await;
+        let msgs = created_msgs(Some("title: T\nproject: p\n---\n".into())).await;
         assert!(matches!(
-            msg,
-            Some(Msg::Overlay(OverlayMsg::OpenCreateActionMenu { .. }))
+            msgs.as_slice(),
+            [Msg::Overlay(OverlayMsg::OpenCreateActionMenu { .. })]
         ));
-        assert!(created_msg(None).await.is_none());
+        assert!(created_msgs(None).await.is_empty());
     }
 
     #[tokio::test]
     async fn unparseable_new_ticket_keeps_its_text() {
         let text = "title: T\nproject: p\npriority: P1\n---\nbody\n";
-        match created_msg(Some(text.into())).await {
-            Some(Msg::Overlay(OverlayMsg::DraftRejected { draft, error })) => {
+        match created_msgs(Some(text.into())).await.as_slice() {
+            [Msg::Overlay(OverlayMsg::DraftRejected { draft, error })] => {
                 assert_eq!(draft.content, text);
                 assert_eq!(draft.kind, DraftKind::Create);
                 assert_eq!(error, "invalid priority: P1");
