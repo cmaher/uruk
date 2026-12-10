@@ -393,6 +393,10 @@ pub struct TicketListModel {
     /// The query the table shows (the last one the server answered); paging
     /// and refreshes use it. Sent to the server unchanged.
     pub query: String,
+    /// The project the active query is scoped to (the cwd project; `p`
+    /// toggles it). Sent as an extra ` project:<key>` term, never shown in
+    /// the query.
+    pub scope: Option<String>,
     /// A query sent but not yet answered; it becomes active only when the
     /// server answers it successfully.
     pub requested: Option<RequestedQuery>,
@@ -408,6 +412,10 @@ pub struct RequestedQuery {
     pub query: String,
     /// The view to make active on success; `None` keeps the current view.
     pub view: Option<View>,
+    /// The scope to make active on success.
+    pub scope: Option<String>,
+    /// What went to the server: `query` with the scope's term.
+    pub sent: String,
 }
 
 impl TicketListModel {
@@ -416,6 +424,38 @@ impl TicketListModel {
         self.active_view
             .as_ref()
             .is_some_and(|v| v.query != self.query)
+    }
+
+    /// The active query as sent to the server (with the scope's term).
+    pub fn sent_query(&self) -> String {
+        scoped_query(&self.query, self.scope.as_deref())
+    }
+
+    /// The scope of the newest request: the pending one's, else the active.
+    pub fn pending_scope(&self) -> Option<String> {
+        match &self.requested {
+            Some(r) => r.scope.clone(),
+            None => self.scope.clone(),
+        }
+    }
+}
+
+/// True when a whitespace-separated token of `query` is a project term
+/// (`project:` or `-project:`). A token check, not a parse.
+pub fn names_project(query: &str) -> bool {
+    query
+        .split_whitespace()
+        .any(|t| t.starts_with("project:") || t.starts_with("-project:"))
+}
+
+/// `query` with ` project:<scope>` appended, unless there is no scope or
+/// the query already names a project.
+pub fn scoped_query(query: &str, scope: Option<&str>) -> String {
+    match scope {
+        Some(key) if !names_project(query) => {
+            format!("{query} project:{key}").trim_start().to_string()
+        }
+        _ => query.to_string(),
     }
 }
 
@@ -632,6 +672,7 @@ impl Model {
                 active_view: None,
                 query: String::new(),
                 data: LoadState::NotLoaded,
+                scope: None,
                 requested: None,
                 table: TicketTableModel::empty(),
             },

@@ -184,6 +184,7 @@ fn handle_nav(model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
             | NavMsg::TicketListType
             | NavMsg::TicketListPickView
             | NavMsg::TicketListEditQuery
+            | NavMsg::TicketListToggleScope
     ) {
         return super::pages::tickets_list::handle_ticket_table_nav(model, nav_msg);
     }
@@ -496,7 +497,10 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
                 },
             );
         }
-        DataMsg::CwdResolved(Ok(project)) => model.default_project = project,
+        DataMsg::CwdResolved(Ok(project)) => {
+            model.ticket_list.scope.clone_from(&project);
+            model.default_project = project;
+        }
         DataMsg::SettingsLoaded(result) => return super::live::settings_loaded(model, result),
         DataMsg::ProjectsLoaded(result) => {
             return (super::overlay_update::apply_projects(model, result), vec![]);
@@ -1124,6 +1128,7 @@ mod tests {
         let msg = Msg::Data(Box::new(DataMsg::CwdResolved(Ok(Some("p".into())))));
         let (model, _) = update(model, msg);
         assert_eq!(model.default_project.as_deref(), Some("p"));
+        assert_eq!(model.ticket_list.scope.as_deref(), Some("p"), "list scoped");
     }
 
     #[test]

@@ -12,8 +12,8 @@ use crate::components::banner::BannerVariant;
 use crate::components::ticket_table::{measure, render_ticket_table};
 use crate::context::TuiContext;
 use crate::input::{FooterCommand, InputHandler, InputResult};
-use crate::model::RequestedQuery;
-use crate::model::{InputPurpose, LoadState, Model};
+use crate::model::{InputPurpose, LoadState, Model, TicketListModel};
+use crate::model::{RequestedQuery, names_project, scoped_query};
 use crate::msg::{GotoTarget, Msg, NavMsg, OverlayMsg, QueryPage, QueryTarget, TicketOpMsg};
 use crate::navigation::PageId;
 
@@ -45,14 +45,18 @@ pub fn render_tickets_list(
     measure(&list.table, chunks[1], QueryTarget::List)
 }
 
-/// The header line: the active view's name (with `*` when the working query
-/// differs from it) and the working query.
+/// The header line: the scope, the active view's name (with `*` when the
+/// working query differs from it) and the working query.
 fn render_query_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
     let list = &model.ticket_list;
     let name = list
         .active_view
         .as_ref()
         .map_or("Query", |v| v.name.as_str());
+    let scope = match scope_label(model) {
+        Some(label) => format!("{label} ▸ "),
+        None => String::new(),
+    };
     let marker = if list.is_modified() { "*" } else { "" };
     let query = if list.query.is_empty() {
         "(open and in-progress tickets)"
@@ -61,7 +65,7 @@ fn render_query_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &M
     };
     let line = Line::from(vec![
         Span::styled(
-            format!("{name}{marker}  "),
+            format!("{scope}{name}{marker}  "),
             Style::default().fg(ctx.theme.accent),
         ),
         Span::styled(
@@ -70,6 +74,20 @@ fn render_query_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &M
         ),
     ]);
     Paragraph::new(line).render(area, buf);
+}
+
+/// The list's scope for the header: its project, `all` when unscoped inside
+/// a project, nothing outside one or when the query names a project.
+fn scope_label(model: &Model) -> Option<&str> {
+    let list = &model.ticket_list;
+    if names_project(&list.query) {
+        return None;
+    }
+    match (&list.scope, &model.default_project) {
+        (Some(key), _) => Some(key),
+        (None, Some(_)) => Some("all"),
+        (None, None) => None,
+    }
 }
 
 /// Render a centered message for loading/error states.
@@ -100,11 +118,9 @@ pub fn handle_ticket_table_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec
         NavMsg::TicketTablePageRight => {
             let table = &mut model.ticket_list.table;
             let cmds = match table.page_right().then(|| table.next_fetch_offset()) {
-                Some(Some(offset)) => vec![list_query_cmd(
-                    &model.ticket_list.query,
-                    offset,
-                    QUERY_PAGE_LIMIT,
-                )],
+                Some(Some(offset)) => {
+                    vec![list_page_cmd(&model.ticket_list, offset, QUERY_PAGE_LIMIT)]
+                }
                 _ => vec![],
             };
             (model, cmds)
@@ -125,6 +141,7 @@ pub fn handle_ticket_table_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec
         NavMsg::TicketListPickView => {
             crate::update::update(model, Msg::Overlay(OverlayMsg::OpenViewPicker))
         }
+        NavMsg::TicketListToggleScope => toggle_scope(model),
         NavMsg::TicketListEditQuery => {
             let msg = OverlayMsg::OpenTextInput {
                 purpose: InputPurpose::Query,
@@ -171,22 +188,51 @@ pub fn start_ticket_list_fetch(model: &mut Model) -> Cmd {
 /// Fetch the first page of `query`. It becomes the active query (and the
 /// table's rows) only when the server answers it successfully.
 pub fn run_query(model: &mut Model, query: String) -> Cmd {
-    request_query(model, query, None)
+    let scope = model.ticket_list.pending_scope();
+    request_query(model, query, None, scope)
 }
 
 /// Switch to `view` and run its query; the view becomes active with it.
 pub fn select_view(model: &mut Model, view: View) -> Cmd {
     let query = view.query.clone();
-    request_query(model, query, Some(view))
+    let scope = model.ticket_list.pending_scope();
+    request_query(model, query, Some(view), scope)
 }
 
-fn request_query(model: &mut Model, query: String, view: Option<View>) -> Cmd {
+/// `p`: rerun the active query scoped to the cwd project, or to all
+/// projects when it (or the pending request) is scoped.
+fn toggle_scope(mut model: Model) -> (Model, Vec<Cmd>) {
+    let Some(project) = model.default_project.clone() else {
+        return show_error(model, "not in a uruk project".to_string());
+    };
+    let list = &model.ticket_list;
+    let scope = match list.pending_scope() {
+        Some(_) => None,
+        None => Some(project),
+    };
+    let query = list.query.clone();
+    let cmd = request_query(&mut model, query, None, scope);
+    (model, vec![cmd])
+}
+
+fn request_query(
+    model: &mut Model,
+    query: String,
+    view: Option<View>,
+    scope: Option<String>,
+) -> Cmd {
     let list = &mut model.ticket_list;
     if !list.data.is_loaded() {
         list.data = LoadState::Loading;
     }
-    let cmd = list_query_cmd(&query, 0, QUERY_PAGE_LIMIT);
-    list.requested = Some(RequestedQuery { query, view });
+    let sent = scoped_query(&query, scope.as_deref());
+    let cmd = list_query_cmd(&sent, 0, QUERY_PAGE_LIMIT);
+    list.requested = Some(RequestedQuery {
+        query,
+        view,
+        scope,
+        sent,
+    });
     cmd
 }
 
@@ -194,10 +240,15 @@ fn request_query(model: &mut Model, query: String, view: Option<View>) -> Cmd {
 /// live change), so the page shown stays filled.
 pub fn refetch_first_page(model: &Model) -> Cmd {
     let list = &model.ticket_list;
-    list_query_cmd(&list.query, 0, list.table.refresh_limit())
+    list_page_cmd(list, 0, list.table.refresh_limit())
 }
 
-pub fn list_query_cmd(q: &str, offset: u32, limit: u32) -> Cmd {
+/// A page of the active query, scoped as it is.
+pub fn list_page_cmd(list: &TicketListModel, offset: u32, limit: u32) -> Cmd {
+    list_query_cmd(&list.sent_query(), offset, limit)
+}
+
+fn list_query_cmd(q: &str, offset: u32, limit: u32) -> Cmd {
     Cmd::Fetch(FetchCmd::QueryTickets {
         target: QueryTarget::List,
         q: q.to_string(),
@@ -262,9 +313,9 @@ fn follow_active_view(model: &mut Model) -> Cmd {
     }
 }
 
-/// Apply one page of the list query. The first page of the requested query
-/// makes it active; a page of the active query (paging) is added. Other
-/// answers are stale and ignored. A failed query leaves the active query,
+/// Apply one page of the list query (`q` as sent, scope term included). The
+/// first page of the requested query makes it and its scope active; a page
+/// of the active query (paging) is added. Other answers are stale and ignored. A failed query leaves the active query,
 /// rows and selection as they were and puts the server's error in the banner.
 pub fn apply_query_page(
     mut model: Model,
@@ -273,11 +324,12 @@ pub fn apply_query_page(
     result: Result<QueryPage, String>,
 ) -> (Model, Vec<Cmd>) {
     let list = &mut model.ticket_list;
-    let answers_request = offset == 0 && list.requested.as_ref().is_some_and(|r| r.query == q);
+    let answers_request = offset == 0 && list.requested.as_ref().is_some_and(|r| r.sent == q);
     if answers_request {
         let requested = list.requested.take().expect("checked above");
         if result.is_ok() {
             list.query = requested.query;
+            list.scope = requested.scope;
             if let Some(view) = requested.view {
                 list.active_view = Some(view);
             }
@@ -287,7 +339,7 @@ pub fn apply_query_page(
             list.table.current_page = 0;
             list.table.selected_row = 0;
         }
-    } else if q != list.query {
+    } else if q != list.sent_query() {
         return (model, vec![]);
     }
     match result {
@@ -415,8 +467,8 @@ fn handle_goto(model: Model) -> (Model, Vec<Cmd>) {
 /// Input handler for the tickets list page.
 ///
 /// Handles ticket-specific actions: Create (C), Edit (E), Open/reopen (O),
-/// Priority (P), Type (T), Close (X), Goto (g), Refresh (r), Views (v),
-/// Query (/),
+/// Priority (P), Type (T), Close (X), Goto (g), Project scope (p),
+/// Refresh (r), Views (v), Query (/),
 /// plus TicketTable navigation (j/k/h/l/Enter).
 ///
 /// This is a root page handler: it is not pushed onto the input stack but
@@ -485,6 +537,11 @@ impl InputHandler for TicketListHandler {
             FooterCommand {
                 key_label: "g".to_string(),
                 description: "Goto".to_string(),
+                common: false,
+            },
+            FooterCommand {
+                key_label: "p".to_string(),
+                description: "Project".to_string(),
                 common: false,
             },
             FooterCommand {
@@ -571,6 +628,7 @@ fn handle_action_key(code: KeyCode) -> Option<Msg> {
         KeyCode::Char('g') => Some(Msg::Nav(NavMsg::TicketListGoto)),
         KeyCode::Char('v') => Some(Msg::Nav(NavMsg::TicketListPickView)),
         KeyCode::Char('/') => Some(Msg::Nav(NavMsg::TicketListEditQuery)),
+        KeyCode::Char('p') => Some(Msg::Nav(NavMsg::TicketListToggleScope)),
         _ => None,
     }
 }
@@ -991,6 +1049,161 @@ mod tests {
             cmds.iter()
                 .any(|c| c.description == "Type" && c.key_label == "T")
         );
+    }
+
+    // ── Project scope ────────────────────────────────────────────────
+
+    /// A loaded list inside project `uruk`, scoped to it.
+    fn scoped_model(n: usize, total: u32) -> Model {
+        let mut model = loaded_model(n, total);
+        model.default_project = Some("uruk".into());
+        model.ticket_list.scope = Some("uruk".into());
+        model
+    }
+
+    fn page(model: Model, q: &str, offset: u32, n: usize, total: u32) -> Model {
+        let rows = crate::test_support::rows(n);
+        apply_query_page(model, q.into(), offset, Ok((rows, total))).0
+    }
+
+    #[test]
+    fn first_query_in_a_project_is_scoped_and_unmodified() {
+        let mut model = Model::initial();
+        model.default_project = Some("uruk".into());
+        model.ticket_list.scope = Some("uruk".into());
+        let views = vec![view("v1", "Open", "is:open", "a")];
+        let (model, cmds) = apply_views(model, Ok(views));
+        assert_eq!(query_of(&cmds[0]), Some(("is:open project:uruk", 0)));
+        let model = page(model, "is:open project:uruk", 0, 2, 2);
+        assert_eq!(model.ticket_list.query, "is:open", "the term is not shown");
+        assert!(!model.ticket_list.is_modified());
+        assert_eq!(model.ticket_list.table.tickets.len(), 2);
+    }
+
+    #[test]
+    fn a_query_naming_a_project_is_sent_unchanged() {
+        for q in ["project:web status:all", "type:task -project:web", ""] {
+            let mut model = scoped_model(1, 1);
+            let cmd = run_query(&mut model, q.into());
+            let want = if q.is_empty() { "project:uruk" } else { q };
+            assert_eq!(query_of(&cmd), Some((want, 0)), "{q}");
+        }
+    }
+
+    #[test]
+    fn paging_resizing_and_refetch_keep_the_scope() {
+        let mut model = scoped_model(100, 250);
+        model.ticket_list.table.page_size = 50;
+        assert_eq!(
+            query_of(&refetch_first_page(&model)),
+            Some(("owner:me project:uruk", 0))
+        );
+        let (model, _) = handle_ticket_table_nav(model, NavMsg::TicketTablePageRight);
+        let (model, cmds) = handle_ticket_table_nav(model, NavMsg::TicketTablePageRight);
+        assert_eq!(query_of(&cmds[0]), Some(("owner:me project:uruk", 100)));
+        let model = page(model, "owner:me project:uruk", 100, 100, 250);
+        assert_eq!(model.ticket_list.table.tickets.len(), 200);
+        let mut model = scoped_model(10, 250);
+        model.ticket_list.table.page_size = 10;
+        let (_, cmds) = crate::components::ticket_table::set_rows(model, QueryTarget::List, 50);
+        assert_eq!(query_of(&cmds[0]), Some(("owner:me project:uruk", 10)));
+    }
+
+    #[test]
+    fn p_toggles_between_the_project_and_all_from_the_first_page() {
+        let mut model = scoped_model(5, 5);
+        model.ticket_list.table.selected_row = 3;
+        let (model, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        assert_eq!(query_of(&cmds[0]), Some(("owner:me", 0)));
+        let model = page(model, "owner:me", 0, 9, 9);
+        assert_eq!(model.ticket_list.scope, None);
+        assert_eq!(model.ticket_list.table.selected_row, 0, "selection reset");
+        assert_eq!(model.ticket_list.table.tickets.len(), 9);
+        assert!(!model.ticket_list.is_modified());
+        let (_, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        assert_eq!(query_of(&cmds[0]), Some(("owner:me project:uruk", 0)));
+    }
+
+    #[test]
+    fn p_outside_a_project_says_so_and_changes_nothing() {
+        let model = loaded_model(2, 2);
+        let (model, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        assert!(list_queries(&cmds).is_empty());
+        assert_eq!(model.banner.unwrap().message, "not in a uruk project");
+        assert!(model.ticket_list.requested.is_none());
+        assert_eq!(model.ticket_list.scope, None);
+    }
+
+    #[test]
+    fn answers_from_before_a_toggle_are_stale() {
+        let model = scoped_model(2, 2);
+        let (model, _) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        let model = page(model, "owner:me", 0, 7, 7);
+        // A refetch sent while still scoped answers late.
+        let model = page(model, "owner:me project:uruk", 0, 1, 1);
+        assert_eq!(model.ticket_list.table.tickets.len(), 7);
+        assert_eq!(model.ticket_list.scope, None);
+        // And back: a late unscoped answer has the same user query.
+        let (model, _) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        let model = page(model, "owner:me project:uruk", 0, 3, 3);
+        let model = page(model, "owner:me", 0, 7, 7);
+        assert_eq!(model.ticket_list.table.tickets.len(), 3);
+    }
+
+    #[test]
+    fn a_second_toggle_in_flight_flips_back_and_wins() {
+        let model = scoped_model(2, 2);
+        let (model, _) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        let (model, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        assert_eq!(query_of(&cmds[0]), Some(("owner:me project:uruk", 0)));
+        let model = page(model, "owner:me", 0, 7, 7);
+        assert_eq!(
+            model.ticket_list.table.tickets.len(),
+            2,
+            "first toggle stale"
+        );
+        let model = page(model, "owner:me project:uruk", 0, 3, 3);
+        assert_eq!(model.ticket_list.scope.as_deref(), Some("uruk"));
+        assert_eq!(model.ticket_list.table.tickets.len(), 3);
+    }
+
+    #[test]
+    fn a_query_run_after_a_pending_toggle_uses_its_scope() {
+        let model = scoped_model(2, 2);
+        let (mut model, _) = handle_ticket_table_nav(model, NavMsg::TicketListToggleScope);
+        let cmd = run_query(&mut model, "is:ready".into());
+        assert_eq!(query_of(&cmd), Some(("is:ready", 0)));
+    }
+
+    fn header(model: &Model) -> String {
+        let ctx = TuiContext::default();
+        let area = Rect::new(0, 0, 60, 1);
+        let mut buf = Buffer::empty(area);
+        render_query_header(area, &mut buf, &ctx, model);
+        (0..area.width)
+            .map(|x| buf.cell((x, 0)).unwrap().symbol().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn header_shows_the_scope_next_to_the_view() {
+        let mut model = scoped_model(1, 1);
+        assert!(header(&model).starts_with("uruk ▸ Mine  owner:me"));
+        model.ticket_list.scope = None;
+        assert!(header(&model).starts_with("all ▸ Mine"));
+        model.ticket_list.query = "project:web".into();
+        assert!(header(&model).starts_with("Mine*  project:web"));
+        model.default_project = None;
+        model.ticket_list.query = "owner:me".into();
+        assert!(header(&model).starts_with("Mine  owner:me"));
+    }
+
+    #[test]
+    fn handler_p_toggles_scope() {
+        assert!(matches!(
+            TicketListHandler.handle_key(key(KeyCode::Char('p'))),
+            InputResult::Capture(Msg::Nav(NavMsg::TicketListToggleScope))
+        ));
     }
 
     // ── Goto targets tests ───────────────────────────────────────────

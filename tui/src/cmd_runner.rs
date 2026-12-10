@@ -181,10 +181,6 @@ async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
             let result = client.get_ticket(&ticket_id).await;
             DataMsg::EditLoaded(result.map(Box::new).map_err(text))
         }
-        FetchCmd::ResolveCwd { cwd } => {
-            let result = client.resolve_cwd(&cwd).await;
-            DataMsg::CwdResolved(result.map(|r| r.map(|r| r.project.key)).map_err(text))
-        }
         FetchCmd::Projects => {
             let result = client.list_projects().await.map(|projects| {
                 projects

@@ -9,6 +9,7 @@ A keyboard-driven terminal UI for uruk tickets.
 * `P` sets priority, `T` sets type, `X` closes, `O` reopens
 * `g` opens the goto menu; `r` refreshes
 * `v` picks a saved view; `/` edits the query (Enter runs it)
+* Started in a uruk project, the list shows only that project's tickets (the header says `<project> ▸ <view>`) unless the query names a project; `p` switches between the project and all projects
 * `h`/`l` page through results; further pages load as you reach them
 
 ## Ticket detail

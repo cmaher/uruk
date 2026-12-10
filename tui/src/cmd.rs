@@ -89,8 +89,6 @@ pub enum FetchCmd {
     },
     /// Fetch a ticket to open in `$EDITOR`.
     TicketForEdit { ticket_id: String },
-    /// Resolve the project containing `cwd`.
-    ResolveCwd { cwd: String },
     /// Fetch the project keys.
     Projects,
     /// Fetch features in rank order: all, or one roadmap's.

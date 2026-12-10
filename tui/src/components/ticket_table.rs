@@ -147,7 +147,7 @@ pub fn set_rows(mut model: Model, target: QueryTarget, rows: usize) -> (Model, V
             let limit = table.fill_limit();
             table
                 .next_fetch_offset()
-                .map(|offset| tickets_list::list_query_cmd(&model.ticket_list.query, offset, limit))
+                .map(|offset| tickets_list::list_page_cmd(&model.ticket_list, offset, limit))
         }
         QueryTarget::Children { ticket_id } => match model.ticket_detail.as_mut() {
             Some(detail) if detail.ticket_id == *ticket_id => {

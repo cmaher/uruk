@@ -62,7 +62,7 @@ The library target holds the uruk-server I/O layer, so the binary and `tests/` s
 
 Each page implements the `Component` trait and handles a specific view:
 
-- `tickets_list.rs` — Ticket list: saved views, `/` query, paging (`h`/`l`, further pages load on demand)
+- `tickets_list.rs` — Ticket list: saved views, `/` query, paging (`h`/`l`, further pages load on demand), the cwd project scope (resolved in `main.rs` before the first query; sent as an appended ` project:<key>` term unless the query has a `project:`/`-project:` token; the stale-answer guard compares the query as sent)
 - `ticket_detail.rs` — Single ticket view: actions on children, reorder (J/K), goto parent/feature/edges
 - `ticket_detail_render.rs` — Rendering of the detail page: fields, meta, edges, latest activity, body preview, children
 - `ticket_activities.rs` — Full-screen activities viewer with author filtering

@@ -307,6 +307,8 @@ pub enum NavMsg {
     TicketListPickView,
     /// Open the query input, prefilled with the working query.
     TicketListEditQuery,
+    /// Toggle the list between the cwd project and all projects.
+    TicketListToggleScope,
 
     // ── Ticket detail page messages ────────────────────────────────
     /// Navigate within the ticket detail children table by delta (+1 down, -1 up).

@@ -66,7 +66,7 @@ async fn main() -> anyhow::Result<()> {
 
     // Reach the server before taking over the terminal, so an unreachable
     // server is a plain error message and exit status 1.
-    let (client, views, settings) = match connect().await {
+    let (client, views, settings, cwd_project) = match connect().await {
         Ok(connected) => connected,
         Err(message) => {
             eprintln!("{message}");
@@ -85,23 +85,43 @@ async fn main() -> anyhow::Result<()> {
         default_hook(info);
     }));
 
-    let result = tea_loop(&mut terminal, client, views, settings).await;
+    let result = tea_loop(&mut terminal, client, views, settings, cwd_project).await;
 
     restore_terminal();
 
     result
 }
 
+/// What the startup check loads: the client, the saved views, the settings
+/// shared with the web UI, and the working directory's project.
+type Connected = (UrukClient, Vec<View>, UiSettings, CwdProject);
+
+/// The project containing the working directory (`None`: no project), or why
+/// it could not be resolved.
+type CwdProject = Result<Option<String>, String>;
+
 /// Resolve the server (as the CLI does), build the client, and load the
-/// saved views and the settings shared with the web UI; any failure is the
-/// message to print.
-async fn connect() -> Result<(UrukClient, Vec<View>, UiSettings), String> {
+/// saved views, the settings and the cwd's project, so the first ticket
+/// query is already scoped; any failure but the cwd's is the message to print.
+async fn connect() -> Result<Connected, String> {
     let target = urukui::remote::resolve_from_env().map_err(|e| e.to_string())?;
     let client = UrukClient::new(&target).map_err(|e| e.to_string())?;
-    let (views, settings) = tokio::join!(client.list_views(), client.get_settings());
+    let (views, settings, cwd_project) = tokio::join!(
+        client.list_views(),
+        client.get_settings(),
+        resolve_cwd(&client)
+    );
     let views = views.map_err(|e| e.to_string())?;
     let settings = settings.map_err(|e| e.to_string())?;
-    Ok((client, views, settings))
+    Ok((client, views, settings, cwd_project))
+}
+
+async fn resolve_cwd(client: &UrukClient) -> CwdProject {
+    let cwd = std::env::current_dir().map_err(|e| format!("working directory: {e}"))?;
+    let resolved = client.resolve_cwd(&cwd.to_string_lossy()).await;
+    resolved
+        .map(|r| r.map(|r| r.project.key))
+        .map_err(|e| e.to_string())
 }
 
 /// Poll for one crossterm event and send it through the channel.
@@ -132,6 +152,7 @@ async fn tea_loop(
     client: UrukClient,
     views: Vec<View>,
     settings: UiSettings,
+    cwd_project: CwdProject,
 ) -> anyhow::Result<()> {
     let mut ctx = TuiContext::new(theme::setting_name(settings.theme.as_deref()));
 
@@ -174,11 +195,12 @@ async fn tea_loop(
     model.theme = settings.theme;
     cmd_runner.execute(cmd::Cmd::SubscribeEvents);
 
-    // The working directory's project is the default for new tickets.
-    if let Ok(cwd) = std::env::current_dir() {
-        let cwd = cwd.to_string_lossy().into_owned();
-        cmd_runner.execute(cmd::Cmd::Fetch(cmd::FetchCmd::ResolveCwd { cwd }));
-    }
+    // The working directory's project is the default for new tickets and
+    // the list's scope; it is set before the first ticket query.
+    let resolved = msg::DataMsg::CwdResolved(cwd_project);
+    let (resolved_model, cmds) = update(model, Msg::Data(Box::new(resolved)));
+    model = resolved_model;
+    cmd_runner.execute_all(cmds);
 
     // Trigger the initial data fetch for the starting tab so it doesn't
     // stay stuck on "Loading..." until the user manually refreshes.
