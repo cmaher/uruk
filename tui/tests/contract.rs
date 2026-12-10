@@ -13,8 +13,9 @@ use futures_util::StreamExt;
 use reqwest::Method;
 use serde_json::json;
 use urukui::api::{
-    AddActivity, ChangeEvent, ChangeKind, CreateTicket, EdgeKind, Feature, PlanStatus, Project,
-    Rank, Roadmap, TicketStatus, TicketType, UpdateFeature, UpdateSettings, UpdateTicket, View,
+    AddActivity, ChangeEvent, ChangeKind, CreateTicket, Edge, EdgeDirection, EdgeKind, Feature,
+    FeatureCounts, PlanStatus, Project, Rank, Repo, Roadmap, Ticket, TicketCounts, TicketDetail,
+    TicketStatus, TicketType, UpdateFeature, UpdateSettings, UpdateTicket, View,
 };
 use urukui::client::{ClientError, EventBytes, UrukClient};
 use urukui::remote::{self, Target};
@@ -127,27 +128,7 @@ async fn client_matches_the_server_over_socket_and_tcp() {
 
 /// Seeds a project's worth of data through `c` and checks every client method.
 async fn exercise(c: &UrukClient, key: &str, home: &Path) {
-    let root = home.join(format!("root-{key}"));
-    std::fs::create_dir_all(root.join("sub")).unwrap();
-    let project: Project = post(
-        c,
-        &["api", "projects"],
-        json!({"key": key, "root_dir": root}),
-    )
-    .await;
-    assert_eq!(project.key, key);
-    let projects = c.list_projects().await.unwrap();
-    assert!(
-        projects
-            .iter()
-            .any(|p| p.key == key && p.archived_at.is_none())
-    );
-    let resolved = c
-        .resolve_cwd(root.join("sub").to_str().unwrap())
-        .await
-        .unwrap();
-    assert_eq!(resolved.map(|r| r.project.key), Some(key.to_string()));
-    assert_eq!(c.resolve_cwd("/").await.unwrap(), None);
+    exercise_project(c, key, home).await;
 
     let (roadmap, feature) = exercise_planning(c, key).await;
     let events = c.events().await.unwrap();
@@ -155,12 +136,169 @@ async fn exercise(c: &UrukClient, key: &str, home: &Path) {
     wait_for_ticket_event(events, &child).await;
 
     let feature = c.get_feature(&feature.id).await.unwrap();
-    assert_eq!(feature.ticket_counts.closed, 1);
+    let one_closed = TicketCounts {
+        open: 0,
+        in_progress: 0,
+        closed: 1,
+    };
+    assert_eq!(feature.ticket_counts, one_closed);
     let roadmap = c.get_roadmap(&roadmap.id).await.unwrap();
-    assert_eq!(roadmap.ticket_counts.closed, 1);
-    assert_eq!(roadmap.feature_counts.in_progress, 1);
+    assert_eq!(roadmap.ticket_counts, one_closed);
+    let counts = FeatureCounts {
+        backlog: 1,
+        in_progress: 1,
+        ..FeatureCounts::default()
+    };
+    assert_eq!(roadmap.feature_counts, counts);
 
+    exercise_counts(c, key).await;
     exercise_views_and_settings(c, key).await;
+    exercise_archive(c, key).await;
+}
+
+/// A project with a root and a repo: list, resolve_cwd, and a ticket with repo and branch.
+async fn exercise_project(c: &UrukClient, key: &str, home: &Path) {
+    let root = home.join(format!("root-{key}"));
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::create_dir_all(root.join("app/deep")).unwrap();
+    let root_str = root.to_str().unwrap().to_string();
+    let project: Project = post(
+        c,
+        &["api", "projects"],
+        json!({"key": key, "root_dir": root}),
+    )
+    .await;
+    assert_eq!(project.key, key);
+    assert_eq!(project.root_dir.as_deref(), Some(root_str.as_str()));
+    assert_eq!(project.archived_at, None);
+    let listed = c.list_projects().await.unwrap();
+    let listed = listed.iter().find(|p| p.key == key).unwrap();
+    assert_eq!(
+        (listed.root_dir.as_deref(), listed.archived_at.as_deref()),
+        (Some(root_str.as_str()), None)
+    );
+    let repo: Repo = post(
+        c,
+        &["api", "projects", key, "repos"],
+        json!({"name": "app", "path": "app"}),
+    )
+    .await;
+    let expected = Repo {
+        project: key.into(),
+        name: "app".into(),
+        path: "app".into(),
+    };
+    assert_eq!(repo, expected);
+
+    let in_root = c
+        .resolve_cwd(root.join("sub").to_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((in_root.project.key.as_str(), in_root.repo), (key, None));
+    let in_repo = c
+        .resolve_cwd(root.join("app/deep").to_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (in_repo.project.key.as_str(), in_repo.repo),
+        (key, Some(expected))
+    );
+    assert_eq!(c.resolve_cwd("/").await.unwrap(), None);
+
+    let body = json!({"project": key, "title": "in repo", "repo": "app", "branch": "feat-x"});
+    let created: TicketDetail = post(c, &["api", "tickets"], body).await;
+    let fetched = c.get_ticket(&created.ticket.id).await.unwrap();
+    for t in [&created.ticket, &fetched.ticket] {
+        assert_known_ticket(t);
+        assert_eq!(
+            (t.repo.as_deref(), t.branch.as_deref()),
+            (Some("app"), Some("feat-x"))
+        );
+    }
+}
+
+/// Distinct non-zero feature counts per status and ticket counts per status.
+async fn exercise_counts(c: &UrukClient, key: &str) {
+    let stats: Roadmap = post(
+        c,
+        &["api", "roadmaps"],
+        json!({"title": format!("{key} stats")}),
+    )
+    .await;
+    let statuses = ["backlog", "planned", "in_progress", "completed", "canceled"];
+    let mut first = None;
+    for (n, status) in statuses.iter().enumerate() {
+        for _ in 0..=n {
+            let body = json!({"title": status, "status": status, "roadmap": stats.id});
+            let f: Feature = post(c, &["api", "features"], body).await;
+            first.get_or_insert(f.id);
+        }
+    }
+    let feature = first.unwrap();
+    for (n, status) in ["open", "in_progress", "closed"].iter().enumerate() {
+        for _ in 0..=n {
+            let body = json!({"project": key, "title": status, "feature": feature});
+            let t: TicketDetail = post(c, &["api", "tickets"], body).await;
+            let _: TicketDetail = c
+                .call(
+                    Method::PATCH,
+                    &["api", "tickets", &t.ticket.id],
+                    &[],
+                    Some(&json!({"status": status})),
+                )
+                .await
+                .unwrap();
+        }
+    }
+    let tickets = TicketCounts {
+        open: 1,
+        in_progress: 2,
+        closed: 3,
+    };
+    assert_eq!(
+        c.get_feature(&feature).await.unwrap().ticket_counts,
+        tickets
+    );
+    let stats = c.get_roadmap(&stats.id).await.unwrap();
+    assert_eq!(stats.ticket_counts, tickets);
+    let features = FeatureCounts {
+        backlog: 1,
+        planned: 2,
+        in_progress: 3,
+        completed: 4,
+        canceled: 5,
+    };
+    assert_eq!(stats.feature_counts, features);
+    for f in c.list_features(Some(&stats.id)).await.unwrap() {
+        assert_ne!(f.status, PlanStatus::Unknown, "{}", f.id);
+    }
+    for r in c.list_roadmaps(None).await.unwrap() {
+        assert_ne!(r.status, PlanStatus::Unknown, "{}", r.id);
+    }
+}
+
+/// Archiving sets `archived_at`.
+async fn exercise_archive(c: &UrukClient, key: &str) {
+    let archived: Project = c
+        .call(
+            Method::PATCH,
+            &["api", "projects", key],
+            &[],
+            Some(&json!({"archived": true})),
+        )
+        .await
+        .unwrap();
+    assert!(archived.archived_at.is_some());
+    let listed = c.list_projects().await.unwrap();
+    let listed = listed.iter().find(|p| p.key == key).unwrap();
+    assert_eq!(listed.archived_at, archived.archived_at);
+}
+
+fn assert_known_ticket(t: &Ticket) {
+    assert_ne!(t.ticket_type, TicketType::Unknown, "{}", t.id);
+    assert_ne!(t.status, TicketStatus::Unknown, "{}", t.id);
 }
 
 /// Roadmaps and features: list (with filters), get, update, rank.
@@ -240,6 +378,8 @@ async fn exercise_planning(c: &UrukClient, key: &str) -> (Roadmap, Feature) {
     };
     let feature = c.update_feature(&features[0], &started).await.unwrap();
     assert_eq!(feature.status, PlanStatus::InProgress);
+    let f2 = c.get_feature(&features[1]).await.unwrap();
+    assert_eq!(f2.status, PlanStatus::Backlog);
     (top, c.get_feature(&features[0]).await.unwrap())
 }
 
@@ -257,6 +397,7 @@ async fn exercise_tickets(c: &UrukClient, key: &str, feature: &str) -> String {
         })
         .await
         .unwrap();
+    assert_known_ticket(&parent.ticket);
     assert_eq!(parent.ticket.ticket_type, TicketType::Design);
     assert_eq!(parent.ticket.feature.as_deref(), Some(feature));
     let mut kids = Vec::new();
@@ -272,18 +413,34 @@ async fn exercise_tickets(c: &UrukClient, key: &str, feature: &str) -> String {
         assert_eq!(t.ticket.parent.as_deref(), Some(parent.ticket.id.as_str()));
         kids.push(t.ticket.id);
     }
-    c.rank_ticket(&kids[1], &Rank::Before(kids[0].clone()))
+    let q = format!("parent:{} status:all sort:rank", parent.ticket.id);
+    let order = |page: urukui::api::TicketQueryResponse| {
+        page.tickets.iter().for_each(assert_known_ticket);
+        let ids: Vec<_> = page.tickets.into_iter().map(|t| t.id).collect();
+        (page.total, ids)
+    };
+    let before = c
+        .rank_ticket(&kids[1], &Rank::Before(kids[0].clone()))
         .await
         .unwrap();
-    let q = format!("parent:{} status:all sort:rank", parent.ticket.id);
-    let page = c.query_tickets(&q, 100, 0).await.unwrap();
-    assert_eq!(page.total, 2);
-    let ids: Vec<_> = page.tickets.iter().map(|t| t.id.clone()).collect();
-    assert_eq!(ids, vec![kids[1].clone(), kids[0].clone()]);
-    let second = c.query_tickets(&q, 1, 1).await.unwrap();
+    assert_eq!(before.ticket.id, kids[1]);
+    let swapped = vec![kids[1].clone(), kids[0].clone()];
     assert_eq!(
-        (second.total, second.tickets[0].id.clone()),
-        (2, kids[0].clone())
+        order(c.query_tickets(&q, 100, 0).await.unwrap()),
+        (2, swapped)
+    );
+    let after = c
+        .rank_ticket(&kids[1], &Rank::After(kids[0].clone()))
+        .await
+        .unwrap();
+    assert_eq!(after.ticket.id, kids[1]);
+    assert_eq!(
+        order(c.query_tickets(&q, 100, 0).await.unwrap()),
+        (2, kids.clone())
+    );
+    assert_eq!(
+        order(c.query_tickets(&q, 1, 1).await.unwrap()),
+        (2, vec![kids[1].clone()])
     );
 
     let progress = UpdateTicket {
@@ -344,6 +501,7 @@ async fn exercise_ticket_detail(c: &UrukClient, parent: &str, child: &str, other
         .await
         .unwrap();
     let detail = c.get_ticket(child).await.unwrap();
+    assert_known_ticket(&detail.ticket);
     assert_eq!(detail.ticket.parent.as_deref(), Some(parent));
     assert!(detail.ticket.blocked);
     assert_eq!(detail.meta.get("ref").map(String::as_str), Some("x"));
@@ -353,12 +511,14 @@ async fn exercise_ticket_detail(c: &UrukClient, parent: &str, child: &str, other
             .iter()
             .any(|a| a.author == "tester" && a.message == "hello")
     );
-    assert!(
-        detail
-            .edges
-            .iter()
-            .any(|e| e.kind == EdgeKind::Blocks && e.other == other)
-    );
+    let blocks = |direction, other: &str| Edge {
+        kind: EdgeKind::Blocks,
+        direction,
+        other: other.into(),
+    };
+    assert_eq!(detail.edges, vec![blocks(EdgeDirection::Incoming, other)]);
+    let blocker = c.get_ticket(other).await.unwrap();
+    assert_eq!(blocker.edges, vec![blocks(EdgeDirection::Outgoing, child)]);
 }
 
 async fn exercise_views_and_settings(c: &UrukClient, key: &str) {
@@ -366,13 +526,20 @@ async fn exercise_views_and_settings(c: &UrukClient, key: &str) {
     let view: View = post(
         c,
         &["api", "views"],
-        json!({"name": name, "query": format!("project:{key} status:all")}),
+        json!({"name": name, "query": format!("project:{key} status:all"), "columns": ["id", "title", "status"]}),
     )
     .await;
+    assert_eq!(view.columns, vec!["id", "title", "status"]);
+    assert!(!view.rank.is_empty());
     let views = c.list_views().await.unwrap();
-    assert!(views.iter().any(|v| v.id == view.id && v.name == name));
+    assert_eq!(views.iter().filter(|v| *v == &view).count(), 1);
+    assert!(
+        views.windows(2).all(|w| w[0].rank < w[1].rank),
+        "views not in rank order"
+    );
     let page = c.query_tickets(&view.query, 100, 0).await.unwrap();
-    assert_eq!(page.total, 3);
+    // 3 from exercise_tickets, 1 in the repo, 6 for the ticket counts.
+    assert_eq!(page.total, 10);
     assert!(page.tickets.iter().all(|t| t.project == key));
     match c.query_tickets("status:", 10, 0).await {
         Err(ClientError::Api(e)) => assert_eq!(e.code, "invalid_argument"),
@@ -416,6 +583,7 @@ async fn wait_for_ticket_event(mut events: EventBytes, id: &str) {
                 .filter_map(|l| l.strip_prefix("data:"))
                 .any(|data| {
                     let event: ChangeEvent = serde_json::from_str(data.trim()).unwrap();
+                    assert_ne!(event.kind, ChangeKind::Unknown, "{data}");
                     event.kind == ChangeKind::Ticket && event.ids.iter().any(|i| i == id)
                 });
             if hit {

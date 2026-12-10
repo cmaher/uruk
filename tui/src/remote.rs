@@ -64,12 +64,14 @@ pub fn resolve_from_env() -> Result<Target, TargetError> {
 
 /// `URUK_URL` wins; otherwise `[remote] url` in `$URUK_HOME/config.toml`;
 /// otherwise the local socket (`socket_path`, default `$URUK_HOME/server.sock`).
-/// `URUK_HOME` defaults to `~/.uruk`. Empty variables count as unset.
+/// `URUK_HOME` defaults to `~/.uruk`; a relative one resolves against the
+/// current directory. Empty variables count as unset.
 pub fn resolve(env: impl Fn(&str) -> Option<String>) -> Result<Target, TargetError> {
     let var = |name: &str| env(name).filter(|v| !v.is_empty());
     let user_home = PathBuf::from(var("HOME").unwrap_or_default());
     let home = match var("URUK_HOME") {
-        Some(h) => absolute(&user_home, Path::new(&h)),
+        Some(h) => std::path::absolute(&h)
+            .map_err(|e| TargetError(format!("cannot resolve URUK_HOME {h}: {e}")))?,
         None => user_home.join(".uruk"),
     };
     let path = home.join("config.toml");
@@ -102,7 +104,11 @@ fn load_config(path: &Path) -> Result<ConfigFile, TargetError> {
             "[remote] token: authentication was removed from uruk; delete `token`",
         ));
     }
-    ConfigFile::deserialize(raw).map_err(|e| invalid(path, e.message()))
+    let config = ConfigFile::deserialize(raw).map_err(|e| invalid(path, e.message()))?;
+    if config.socket_path.as_deref() == Some("") {
+        return Err(invalid(path, "socket_path must not be empty"));
+    }
+    Ok(config)
 }
 
 fn invalid(path: &Path, reason: &str) -> TargetError {
@@ -189,6 +195,27 @@ mod tests {
         assert_eq!(
             target,
             Target::Socket(PathBuf::from("/nonexistent-home/.uruk/server.sock"))
+        );
+    }
+
+    #[test]
+    fn relative_uruk_home_resolves_against_the_current_directory() {
+        let target = resolve(env_of(&[("URUK_HOME", "rel/home"), ("HOME", "/users/me")])).unwrap();
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(target, Target::Socket(cwd.join("rel/home/server.sock")));
+    }
+
+    #[test]
+    fn empty_socket_path_is_a_config_error() {
+        let dir = home_with_config("socket_path = \"\"\n");
+        let err = resolve_in(dir.path(), &[]).unwrap_err();
+        let path = dir.path().join("config.toml");
+        assert_eq!(
+            err.0,
+            format!(
+                "invalid config {}: socket_path must not be empty",
+                path.display()
+            )
         );
     }
 

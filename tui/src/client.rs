@@ -171,7 +171,7 @@ impl UrukClient {
                 "uruk-server did not respond within {secs}s at {label}"
             ));
         }
-        if self.is_socket && err.is_connect() {
+        if self.is_socket && socket_absent(err) {
             return ClientError::Unreachable(format!(
                 "uruk-server not running at {label}; start it with `uruk server`"
             ));
@@ -338,6 +338,22 @@ fn error_envelope(json: &serde_json::Value) -> Option<(String, String)> {
     Some((code.to_string(), message.to_string()))
 }
 
+/// True when connecting failed because nothing listens on the socket
+/// (ENOENT or ECONNREFUSED), the only cases the CLI calls "not running".
+fn socket_absent(err: &(dyn StdError + 'static)) -> bool {
+    let mut cur = Some(err);
+    while let Some(e) = cur {
+        if let Some(io) = e.downcast_ref::<std::io::Error>() {
+            return matches!(
+                io.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            );
+        }
+        cur = e.source();
+    }
+    false
+}
+
 /// The innermost error's message (reqwest wraps the OS error several times).
 fn root_cause(err: &(dyn StdError + 'static)) -> String {
     let mut cur = err;
@@ -367,6 +383,34 @@ mod tests {
                 path.display()
             ))
         );
+    }
+
+    #[tokio::test]
+    async fn other_socket_errors_are_not_reachable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let path = locked.join("server.sock");
+        let err = socket_client(&path).get_settings().await.unwrap_err();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let prefix = format!("uruk-server not reachable at {}: ", path.display());
+        assert!(err.to_string().starts_with(&prefix), "{err}");
+    }
+
+    #[tokio::test]
+    async fn refused_socket_is_not_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.sock");
+        // A socket file nobody listens on: connecting is refused.
+        drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+        let err = socket_client(&path).get_settings().await.unwrap_err();
+        let msg = format!(
+            "uruk-server not running at {}; start it with `uruk server`",
+            path.display()
+        );
+        assert_eq!(err, ClientError::Unreachable(msg));
     }
 
     #[tokio::test]
