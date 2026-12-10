@@ -54,9 +54,6 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::keymap::Keymap;
-    use crate::theme::Theme;
-    use ur_config::TuiConfig;
 
     fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent {
@@ -68,17 +65,7 @@ mod tests {
     }
 
     fn make_ctx() -> TuiContext {
-        let tui_config = TuiConfig::default();
-        let theme = Theme::resolve(&tui_config);
-        let keymap = Keymap::default();
-        TuiContext {
-            theme,
-            keymap,
-            projects: vec![],
-            tui_config: TuiConfig::default(),
-            config_dir: std::path::PathBuf::from("/tmp/test-urui"),
-            project_filter: None,
-        }
+        TuiContext::default()
     }
 
     #[test]

@@ -4,13 +4,13 @@
 //! close/cancel/select message clears the overlay. Internal navigation messages
 //! mutate the overlay state in-place.
 
-use super::cmd::Cmd;
+use super::cmd::{Cmd, FetchCmd};
 use super::components::create_action_menu::{action_at, action_count};
 use super::components::goto_menu::resolve_goto_target;
 use super::components::priority_picker::{cursor_to_priority, priority_count, priority_to_cursor};
 use super::components::settings_overlay::{build_settings_state, selected_theme_name, snap_cursor};
 use super::components::type_menu::{cursor_to_type, type_count, type_to_cursor};
-use super::model::{ActiveOverlay, Model, SettingsLevel};
+use super::model::{ActiveOverlay, LoadState, Model, SettingsLevel};
 use super::msg::{GotoTarget, OverlayMsg};
 use super::navigation::PageId;
 
@@ -70,13 +70,18 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
         | OverlayMsg::CreateActionQuickSelect { .. }
         | OverlayMsg::CreateActionSelected(_) => handle_create_action_overlay(model, msg),
 
-        // === Project Input ===
-        OverlayMsg::OpenProjectInput
-        | OverlayMsg::ProjectInputChar(_)
-        | OverlayMsg::ProjectInputBackspace
-        | OverlayMsg::ProjectInputSubmitRequest
-        | OverlayMsg::ProjectInputSubmitted(_)
-        | OverlayMsg::ProjectInputCancelled => handle_project_input_overlay(model, msg),
+        // === Project Picker ===
+        OverlayMsg::OpenProjectPicker { .. }
+        | OverlayMsg::ProjectPickerNavigate { .. }
+        | OverlayMsg::ProjectPickerConfirm
+        | OverlayMsg::ProjectPickerCancelled => handle_project_picker_overlay(model, msg),
+
+        // === Activity Input ===
+        OverlayMsg::OpenActivityInput { .. }
+        | OverlayMsg::ActivityInputChar(_)
+        | OverlayMsg::ActivityInputBackspace
+        | OverlayMsg::ActivityInputSubmit
+        | OverlayMsg::ActivityInputCancelled => handle_activity_input_overlay(model, msg),
 
         // === Title Input ===
         OverlayMsg::OpenTitleInput
@@ -95,7 +100,7 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
         | OverlayMsg::BranchInputCancelled => handle_branch_input_overlay(model, msg),
 
         // === Settings Overlay ===
-        OverlayMsg::OpenSettings { .. }
+        OverlayMsg::OpenSettings
         | OverlayMsg::SettingsEsc
         | OverlayMsg::SettingsNavigate { .. }
         | OverlayMsg::SettingsActivate
@@ -189,7 +194,7 @@ fn handle_type_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
             ticket_id,
             current_type,
         } => {
-            let cursor = type_to_cursor(&current_type);
+            let cursor = type_to_cursor(current_type);
             model.open_overlay(ActiveOverlay::TypeMenu { ticket_id, cursor });
             (model, vec![])
         }
@@ -210,7 +215,7 @@ fn handle_type_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
                 cursor,
             }) = model.active_overlay
             {
-                let ticket_type = cursor_to_type(cursor).to_owned();
+                let ticket_type = cursor_to_type(cursor);
                 let ticket_id = ticket_id.clone();
                 model.close_overlay();
                 return handle_overlay(
@@ -228,7 +233,7 @@ fn handle_type_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
                 && let Some(ActiveOverlay::TypeMenu { ref ticket_id, .. }) = model.active_overlay
             {
                 let ticket_id = ticket_id.clone();
-                let ticket_type = cursor_to_type(index).to_owned();
+                let ticket_type = cursor_to_type(index);
                 model.close_overlay();
                 return handle_overlay(
                     model,
@@ -315,6 +320,14 @@ fn handle_goto_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
 /// Handle a selected goto target by navigating to the appropriate page/tab.
 fn handle_goto_selected(mut model: Model, target: GotoTarget) -> (Model, Vec<Cmd>) {
     match target.screen.as_str() {
+        // Features have no page yet: name the feature.
+        "feature" => super::update::update(
+            model,
+            super::msg::Msg::BannerShow {
+                message: format!("Feature {}", target.id),
+                variant: super::components::banner::BannerVariant::Success,
+            },
+        ),
         "ticket" => {
             let page = PageId::TicketDetail {
                 ticket_id: target.id,
@@ -502,38 +515,115 @@ fn handle_create_action_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Ve
     }
 }
 
-/// Handle project input overlay messages.
-///
-/// These overlays are no longer used by the create ticket flow (which now uses
-/// $EDITOR), but the handlers remain for backward compatibility.
-fn handle_project_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
+/// Handle project picker overlay messages: opening it loads the projects;
+/// picking one files the pending ticket there and offers the create menu.
+fn handle_project_picker_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
-        OverlayMsg::OpenProjectInput => {
-            model.open_overlay(ActiveOverlay::ProjectInput {
+        OverlayMsg::OpenProjectPicker { pending } => {
+            model.open_overlay(ActiveOverlay::ProjectPicker {
+                pending,
+                projects: LoadState::Loading,
+                cursor: 0,
+            });
+            (model, vec![Cmd::Fetch(FetchCmd::Projects)])
+        }
+        OverlayMsg::ProjectPickerNavigate { delta } => {
+            if let Some(ActiveOverlay::ProjectPicker {
+                ref projects,
+                ref mut cursor,
+                ..
+            }) = model.active_overlay
+            {
+                let count = projects.data().map_or(0, Vec::len);
+                if delta > 0 && *cursor + 1 < count {
+                    *cursor += 1;
+                } else if delta < 0 && *cursor > 0 {
+                    *cursor -= 1;
+                }
+            }
+            (model, vec![])
+        }
+        OverlayMsg::ProjectPickerConfirm => {
+            let Some(ActiveOverlay::ProjectPicker {
+                ref pending,
+                ref projects,
+                cursor,
+            }) = model.active_overlay
+            else {
+                return (model, vec![]);
+            };
+            let Some(project) = projects.data().and_then(|p| p.get(cursor)).cloned() else {
+                return (model, vec![]);
+            };
+            let mut pending = pending.clone();
+            pending.project = project;
+            model.close_overlay();
+            handle_overlay(model, OverlayMsg::OpenCreateActionMenu { pending })
+        }
+        OverlayMsg::ProjectPickerCancelled => {
+            model.close_overlay();
+            (model, vec![])
+        }
+        _ => (model, vec![]),
+    }
+}
+
+/// Apply loaded project keys to an open project picker.
+pub fn apply_projects(mut model: Model, result: Result<Vec<String>, String>) -> Model {
+    if let Some(ActiveOverlay::ProjectPicker {
+        ref mut projects, ..
+    }) = model.active_overlay
+    {
+        *projects = match result {
+            Ok(keys) => LoadState::Loaded(keys),
+            Err(e) => LoadState::Error(e),
+        };
+    }
+    model
+}
+
+/// Handle add-activity input messages. Enter adds a non-blank message.
+fn handle_activity_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
+    match msg {
+        OverlayMsg::OpenActivityInput { ticket_id } => {
+            model.open_overlay(ActiveOverlay::ActivityInput {
+                ticket_id,
                 buffer: String::new(),
             });
             (model, vec![])
         }
-        OverlayMsg::ProjectInputChar(c) => {
-            if let Some(ActiveOverlay::ProjectInput { ref mut buffer }) = model.active_overlay {
+        OverlayMsg::ActivityInputChar(c) => {
+            if let Some(ActiveOverlay::ActivityInput { ref mut buffer, .. }) = model.active_overlay
+            {
                 buffer.push(c);
             }
             (model, vec![])
         }
-        OverlayMsg::ProjectInputBackspace => {
-            if let Some(ActiveOverlay::ProjectInput { ref mut buffer }) = model.active_overlay {
+        OverlayMsg::ActivityInputBackspace => {
+            if let Some(ActiveOverlay::ActivityInput { ref mut buffer, .. }) = model.active_overlay
+            {
                 buffer.pop();
             }
             (model, vec![])
         }
-        OverlayMsg::ProjectInputSubmitRequest => {
-            if let Some(ActiveOverlay::ProjectInput { .. }) = model.active_overlay {
-                model.close_overlay();
+        OverlayMsg::ActivityInputSubmit => {
+            let Some(ActiveOverlay::ActivityInput {
+                ref ticket_id,
+                ref buffer,
+            }) = model.active_overlay
+            else {
+                return (model, vec![]);
+            };
+            let message = buffer.trim().to_string();
+            let ticket_id = ticket_id.clone();
+            model.close_overlay();
+            if message.is_empty() {
+                return (model, vec![]);
             }
-            (model, vec![])
+            let op = super::msg::TicketOpMsg::AddActivity { ticket_id, message };
+            super::update::update(model, super::msg::Msg::TicketOp(op))
         }
-        OverlayMsg::ProjectInputSubmitted(_) => (model, vec![]),
-        OverlayMsg::ProjectInputCancelled => {
+        OverlayMsg::ActivityInputCancelled => {
             model.close_overlay();
             (model, vec![])
         }
@@ -583,14 +673,8 @@ fn handle_title_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<
 /// Handle settings overlay messages.
 fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
-        OverlayMsg::OpenSettings { custom_theme_names } => {
-            // Merge explicit names with model's custom theme names from config.
-            let names = if custom_theme_names.is_empty() {
-                model.custom_theme_names.clone()
-            } else {
-                custom_theme_names
-            };
-            model.open_overlay(build_settings_state(names));
+        OverlayMsg::OpenSettings => {
+            model.open_overlay(build_settings_state(vec![]));
             (model, vec![])
         }
         OverlayMsg::SettingsEsc => handle_settings_esc(model),
@@ -600,11 +684,9 @@ fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd
         }
         OverlayMsg::SettingsActivate => handle_settings_activate(model),
         OverlayMsg::ThemeSelected(name) => {
-            // Apply the theme immediately by setting pending_theme_swap,
-            // and persist the selection to ur.toml.
-            model.pending_theme_swap = Some(name.clone());
-            let cmd = Cmd::PersistTheme { theme_name: name };
-            (model, vec![cmd])
+            // Apply the theme immediately by setting pending_theme_swap.
+            model.pending_theme_swap = Some(name);
+            (model, vec![])
         }
         OverlayMsg::SettingsClosed => {
             model.close_overlay();
@@ -807,19 +889,11 @@ fn handle_create_action(
     let op = match action {
         CreateAction::Create => TicketOpMsg::Create { pending },
         CreateAction::Edit => {
-            let content = crate::create_ticket::serialize_to_template(
-                &pending.project,
-                &pending.title,
-                &pending.ticket_type,
-                pending.priority,
-                pending.branch.as_deref(),
-                &pending.meta,
-                &pending.body,
-            );
+            let content = crate::create_ticket::serialize_pending(&pending);
             return (
                 model,
                 vec![Cmd::SpawnEditor {
-                    parent_id: pending.parent_id,
+                    parent_id: pending.parent,
                     project: Some(pending.project),
                     content: Some(content),
                 }],
@@ -836,6 +910,7 @@ mod tests {
     use super::*;
     use crate::model::Model;
     use crate::msg::{GotoTarget, OverlayMsg, PendingTicket, SettingsDirection};
+    use urukui::api::TicketType;
 
     #[test]
     fn consumed_is_noop() {
@@ -1060,12 +1135,12 @@ mod tests {
                 pending: PendingTicket {
                     project: "ur".into(),
                     title: "Test".into(),
-                    ticket_type: "code".into(),
+                    ticket_type: TicketType::Task,
                     priority: 2,
                     body: String::new(),
-                    parent_id: None,
+                    parent: None,
+                    feature: None,
                     branch: None,
-                    meta: Default::default(),
                 },
             },
         );
@@ -1084,12 +1159,12 @@ mod tests {
                 pending: PendingTicket {
                     project: "ur".into(),
                     title: "Test".into(),
-                    ticket_type: "code".into(),
+                    ticket_type: TicketType::Task,
                     priority: 2,
                     body: String::new(),
-                    parent_id: None,
+                    parent: None,
+                    feature: None,
                     branch: None,
-                    meta: Default::default(),
                 },
             },
         );
@@ -1112,12 +1187,12 @@ mod tests {
                 pending: PendingTicket {
                     project: "ur".into(),
                     title: "Test".into(),
-                    ticket_type: "code".into(),
+                    ticket_type: TicketType::Task,
                     priority: 2,
                     body: String::new(),
-                    parent_id: None,
+                    parent: None,
+                    feature: None,
                     branch: None,
-                    meta: Default::default(),
                 },
             },
         );
@@ -1129,68 +1204,70 @@ mod tests {
     // === Project Input ===
 
     #[test]
-    fn open_project_input_sets_state() {
-        let model = Model::initial();
-        let (new_model, _) = handle_overlay(model, OverlayMsg::OpenProjectInput);
-        assert!(matches!(
-            new_model.active_overlay,
-            Some(ActiveOverlay::ProjectInput { .. })
-        ));
-    }
-
-    #[test]
-    fn project_input_char_appends() {
-        let model = Model::initial();
-        let (model, _) = handle_overlay(model, OverlayMsg::OpenProjectInput);
-        let (model, _) = handle_overlay(model, OverlayMsg::ProjectInputChar('u'));
-        let (new_model, _) = handle_overlay(model, OverlayMsg::ProjectInputChar('r'));
-        match &new_model.active_overlay {
-            Some(ActiveOverlay::ProjectInput { buffer }) => assert_eq!(buffer, "ur"),
-            _ => panic!("expected ProjectInput"),
+    fn project_picker_loads_projects_then_files_the_pending_ticket() {
+        let pending = PendingTicket {
+            project: String::new(),
+            title: "T".into(),
+            ticket_type: TicketType::Task,
+            priority: 2,
+            body: String::new(),
+            parent: None,
+            feature: None,
+            branch: None,
+        };
+        let (model, cmds) =
+            handle_overlay(Model::initial(), OverlayMsg::OpenProjectPicker { pending });
+        assert!(matches!(cmds[0], Cmd::Fetch(FetchCmd::Projects)));
+        let model = apply_projects(model, Ok(vec!["a".into(), "b".into()]));
+        let (model, _) = handle_overlay(model, OverlayMsg::ProjectPickerNavigate { delta: 1 });
+        let (model, _) = handle_overlay(model, OverlayMsg::ProjectPickerConfirm);
+        match &model.active_overlay {
+            Some(ActiveOverlay::CreateActionMenu { pending, .. }) => {
+                assert_eq!(pending.project, "b")
+            }
+            other => panic!("expected create menu, got {other:?}"),
         }
     }
 
     #[test]
-    fn project_input_backspace_deletes() {
-        let model = Model::initial();
-        let (model, _) = handle_overlay(model, OverlayMsg::OpenProjectInput);
-        let (model, _) = handle_overlay(model, OverlayMsg::ProjectInputChar('a'));
-        let (model, _) = handle_overlay(model, OverlayMsg::ProjectInputChar('b'));
-        let (new_model, _) = handle_overlay(model, OverlayMsg::ProjectInputBackspace);
-        match &new_model.active_overlay {
-            Some(ActiveOverlay::ProjectInput { buffer }) => assert_eq!(buffer, "a"),
-            _ => panic!("expected ProjectInput"),
+    fn activity_input_submits_trimmed_message() {
+        let (model, _) = handle_overlay(
+            Model::initial(),
+            OverlayMsg::OpenActivityInput {
+                ticket_id: "x-1".into(),
+            },
+        );
+        let mut model = model;
+        for c in " hi ".chars() {
+            model = handle_overlay(model, OverlayMsg::ActivityInputChar(c)).0;
         }
+        let (model, cmds) = handle_overlay(model, OverlayMsg::ActivityInputSubmit);
+        assert!(model.active_overlay.is_none());
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            Cmd::TicketOp { op: crate::msg::TicketOpMsg::AddActivity { ticket_id, message }, .. }
+                if ticket_id == "x-1" && message == "hi"
+        )));
     }
 
     #[test]
-    fn project_input_submit_closes() {
-        let model = Model::initial();
-        let (model, _) = handle_overlay(model, OverlayMsg::OpenProjectInput);
-        let (model, _) = handle_overlay(model, OverlayMsg::ProjectInputChar('u'));
-        let (new_model, _) = handle_overlay(model, OverlayMsg::ProjectInputSubmitRequest);
-        assert!(new_model.active_overlay.is_none());
+    fn blank_activity_is_not_sent() {
+        let (model, _) = handle_overlay(
+            Model::initial(),
+            OverlayMsg::OpenActivityInput {
+                ticket_id: "x-1".into(),
+            },
+        );
+        let (_, cmds) = handle_overlay(model, OverlayMsg::ActivityInputSubmit);
+        assert!(cmds.is_empty());
     }
 
-    #[test]
-    fn project_input_cancelled_closes() {
-        let model = Model::initial();
-        let (model, _) = handle_overlay(model, OverlayMsg::OpenProjectInput);
-        let (new_model, _) = handle_overlay(model, OverlayMsg::ProjectInputCancelled);
-        assert!(new_model.active_overlay.is_none());
-    }
-
-    // === Settings Overlay ===
+    // === Settings ===
 
     #[test]
     fn open_settings_sets_state() {
         let model = Model::initial();
-        let (new_model, _) = handle_overlay(
-            model,
-            OverlayMsg::OpenSettings {
-                custom_theme_names: vec![],
-            },
-        );
+        let (new_model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
         assert!(matches!(
             new_model.active_overlay,
             Some(ActiveOverlay::Settings { .. })
@@ -1200,12 +1277,7 @@ mod tests {
     #[test]
     fn settings_esc_at_top_level_closes() {
         let model = Model::initial();
-        let (model, _) = handle_overlay(
-            model,
-            OverlayMsg::OpenSettings {
-                custom_theme_names: vec![],
-            },
-        );
+        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
         let (new_model, _) = handle_overlay(model, OverlayMsg::SettingsEsc);
         assert!(new_model.active_overlay.is_none());
     }
@@ -1213,12 +1285,7 @@ mod tests {
     #[test]
     fn settings_activate_enters_theme_picker() {
         let model = Model::initial();
-        let (model, _) = handle_overlay(
-            model,
-            OverlayMsg::OpenSettings {
-                custom_theme_names: vec![],
-            },
-        );
+        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
         let (new_model, _) = handle_overlay(model, OverlayMsg::SettingsActivate);
         match &new_model.active_overlay {
             Some(ActiveOverlay::Settings { level, .. }) => {
@@ -1231,12 +1298,7 @@ mod tests {
     #[test]
     fn settings_esc_at_theme_picker_returns_to_top() {
         let model = Model::initial();
-        let (model, _) = handle_overlay(
-            model,
-            OverlayMsg::OpenSettings {
-                custom_theme_names: vec![],
-            },
-        );
+        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
         let (model, _) = handle_overlay(model, OverlayMsg::SettingsActivate);
         let (new_model, _) = handle_overlay(model, OverlayMsg::SettingsEsc);
         match &new_model.active_overlay {
@@ -1250,12 +1312,7 @@ mod tests {
     #[test]
     fn settings_navigate_in_theme_picker() {
         let model = Model::initial();
-        let (model, _) = handle_overlay(
-            model,
-            OverlayMsg::OpenSettings {
-                custom_theme_names: vec![],
-            },
-        );
+        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
         let (model, _) = handle_overlay(model, OverlayMsg::SettingsActivate);
         // Navigate down
         let (model, _) = handle_overlay(
@@ -1292,7 +1349,7 @@ mod tests {
             model,
             OverlayMsg::OpenTypeMenu {
                 ticket_id: "ur-abc".into(),
-                current_type: "design".into(),
+                current_type: TicketType::Design,
             },
         );
         assert!(new_model.active_overlay.is_some());
@@ -1312,7 +1369,7 @@ mod tests {
             model,
             OverlayMsg::OpenTypeMenu {
                 ticket_id: "ur-abc".into(),
-                current_type: "code".into(),
+                current_type: TicketType::Task,
             },
         );
         let (new_model, _) = handle_overlay(model, OverlayMsg::TypeMenuNavigate { delta: 1 });
@@ -1329,7 +1386,7 @@ mod tests {
             model,
             OverlayMsg::OpenTypeMenu {
                 ticket_id: "ur-abc".into(),
-                current_type: "code".into(),
+                current_type: TicketType::Task,
             },
         );
         let (new_model, _) = handle_overlay(model, OverlayMsg::TypeMenuNavigate { delta: -1 });
@@ -1346,7 +1403,7 @@ mod tests {
             model,
             OverlayMsg::OpenTypeMenu {
                 ticket_id: "ur-abc".into(),
-                current_type: "code".into(),
+                current_type: TicketType::Task,
             },
         );
         let (new_model, _) = handle_overlay(model, OverlayMsg::TypeMenuConfirm);
@@ -1360,7 +1417,7 @@ mod tests {
             model,
             OverlayMsg::OpenTypeMenu {
                 ticket_id: "ur-abc".into(),
-                current_type: "code".into(),
+                current_type: TicketType::Task,
             },
         );
         let (new_model, _) = handle_overlay(model, OverlayMsg::TypeMenuQuickSelect { index: 1 });
@@ -1378,12 +1435,12 @@ mod tests {
                 pending: PendingTicket {
                     project: "ur".into(),
                     title: "Test".into(),
-                    ticket_type: "code".into(),
+                    ticket_type: TicketType::Task,
                     priority: 2,
                     body: String::new(),
-                    parent_id: None,
+                    parent: None,
+                    feature: None,
                     branch: None,
-                    meta: Default::default(),
                 },
             },
         );
@@ -1403,12 +1460,7 @@ mod tests {
     #[test]
     fn settings_open_close_sets_and_clears_overlay() {
         let model = Model::initial();
-        let (model, _) = handle_overlay(
-            model,
-            OverlayMsg::OpenSettings {
-                custom_theme_names: vec![],
-            },
-        );
+        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
         assert!(matches!(
             model.active_overlay,
             Some(ActiveOverlay::Settings { .. })
@@ -1425,7 +1477,7 @@ mod tests {
             model,
             OverlayMsg::OpenTypeMenu {
                 ticket_id: "ur-abc".into(),
-                current_type: "code".into(),
+                current_type: TicketType::Task,
             },
         );
         let (new_model, _) = handle_overlay(model, OverlayMsg::TypeMenuCancelled);

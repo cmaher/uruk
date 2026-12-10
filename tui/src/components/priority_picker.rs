@@ -13,7 +13,7 @@ use crate::model::{ActiveOverlay, Model};
 use crate::msg::{Msg, OverlayMsg};
 
 /// Priority level definitions with labels.
-const PRIORITIES: &[(i64, &str)] = &[
+const PRIORITIES: &[(u8, &str)] = &[
     (0, "Critical"),
     (1, "High"),
     (2, "Medium"),
@@ -37,7 +37,7 @@ pub fn handle_key(key: KeyEvent) -> Msg {
         KeyCode::Char(' ') | KeyCode::Enter => Msg::Overlay(OverlayMsg::PriorityPickerConfirm),
         KeyCode::Char(c) if ('0'..='4').contains(&c) => {
             Msg::Overlay(OverlayMsg::PriorityPickerQuickSelect {
-                digit: (c as u8 - b'0') as i64,
+                digit: c as u8 - b'0',
             })
         }
         _ => Msg::Overlay(OverlayMsg::Consumed),
@@ -103,7 +103,7 @@ pub fn render_priority_picker(area: Rect, buf: &mut Buffer, ctx: &TuiContext, mo
 }
 
 /// Map a current priority value to a cursor index into PRIORITIES.
-pub fn priority_to_cursor(current_priority: i64) -> usize {
+pub fn priority_to_cursor(current_priority: u8) -> usize {
     PRIORITIES
         .iter()
         .position(|(p, _)| *p == current_priority)
@@ -111,7 +111,7 @@ pub fn priority_to_cursor(current_priority: i64) -> usize {
 }
 
 /// Map a cursor index to the priority value.
-pub fn cursor_to_priority(cursor: usize) -> i64 {
+pub fn cursor_to_priority(cursor: usize) -> u8 {
     PRIORITIES.get(cursor).map(|(p, _)| *p).unwrap_or(0)
 }
 

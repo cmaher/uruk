@@ -1,44 +1,30 @@
 use tokio::sync::mpsc;
-use tracing::{debug, error, info, trace, warn};
-
-use urukui::api::TicketListItem;
-use urukui::client::UrukClient;
+use urukui::api::{AddActivity, CreateTicket, TicketListItem, TicketStatus, UpdateTicket};
+use urukui::client::{ClientError, UrukClient};
 
 use super::cmd::{Cmd, FetchCmd};
 use super::model::QUERY_PAGE_LIMIT;
-use super::msg::{DataMsg, Msg, QueryPage, TicketOpMsg, TicketOpResultMsg, UiEventItem};
+use super::msg::{DataMsg, Msg, PendingTicket, QueryPage, Rollback, TicketOpMsg, TicketOpResult};
+
+/// Author recorded on activities added from the TUI.
+pub const ACTIVITY_AUTHOR: &str = "tui";
 
 /// Executes `Cmd` values produced by the update function and sends result
 /// `Msg`s back through the event channel.
 ///
 /// The command runner is the boundary between the pure TEA core and the
-/// impure world of I/O and async operations. It holds a gRPC server port
-/// and optional project filter for scoping data fetches.
+/// impure world of I/O and async operations: every server call happens in a
+/// spawned task, so input never waits on the network.
 #[derive(Clone)]
 pub struct CmdRunner {
     msg_tx: mpsc::UnboundedSender<Msg>,
     client: UrukClient,
-    port: u16,
-    project_filter: Option<String>,
-    config_dir: std::path::PathBuf,
 }
 
 impl CmdRunner {
     /// Create a new command runner that sends result messages through the given channel.
-    pub fn new(
-        msg_tx: mpsc::UnboundedSender<Msg>,
-        client: UrukClient,
-        port: u16,
-        project_filter: Option<String>,
-        config_dir: std::path::PathBuf,
-    ) -> Self {
-        Self {
-            msg_tx,
-            client,
-            port,
-            project_filter,
-            config_dir,
-        }
+    pub fn new(msg_tx: mpsc::UnboundedSender<Msg>, client: UrukClient) -> Self {
+        Self { msg_tx, client }
     }
 
     /// Execute a command. Some commands (like `Quit`) produce messages synchronously;
@@ -55,13 +41,8 @@ impl CmdRunner {
                 }
             }
             Cmd::Fetch(fetch) => self.execute_fetch(fetch),
-            Cmd::SubscribeUiEvents => self.subscribe_ui_events(),
-            Cmd::TicketOp(op) => self.execute_ticket_op(op),
-            Cmd::PersistTheme { theme_name } => self.persist_theme(theme_name),
-            Cmd::SpawnEditor { .. } => {
-                // Handled by the TEA loop directly, not by CmdRunner.
-            }
-            Cmd::EditTicket { .. } => {
+            Cmd::TicketOp { op, rollback } => self.execute_ticket_op(op, rollback),
+            Cmd::SpawnEditor { .. } | Cmd::EditTicket { .. } => {
                 // Handled by the TEA loop directly, not by CmdRunner.
             }
         }
@@ -74,271 +55,87 @@ impl CmdRunner {
         }
     }
 
-    /// Persist the selected theme name to ur.toml in a background thread.
-    /// Uses the project_filter to decide per-project vs global save.
-    fn persist_theme(&self, theme_name: String) {
-        let config_dir = self.config_dir.clone();
-        let project = self.project_filter.clone();
-        tokio::task::spawn_blocking(move || {
-            let result = if let Some(ref key) = project {
-                ur_config::save_project_theme_name(&config_dir, key, &theme_name)
-            } else {
-                ur_config::save_theme_name(&config_dir, &theme_name)
-            };
-            if let Err(e) = result {
-                warn!("failed to persist theme to ur.toml: {e}");
-            }
-        });
-    }
-
-    /// Spawn a long-lived background task that subscribes to the server's UI
-    /// event stream and forwards batches as `Msg::UiEvent`. Reconnects with
-    /// backoff if the stream drops (e.g., server restart) so the TUI keeps
-    /// receiving push updates without requiring a manual restart.
-    fn subscribe_ui_events(&self) {
+    /// Run a ticket operation in a task and send its result.
+    fn execute_ticket_op(&self, op: TicketOpMsg, rollback: Option<Rollback>) {
         let tx = self.msg_tx.clone();
-        let port = self.port;
-        tokio::spawn(ui_event_subscription_loop(port, tx));
-    }
-
-    /// Route a ticket operation to the appropriate handler method.
-    fn execute_ticket_op(&self, op: TicketOpMsg) {
-        match op {
-            TicketOpMsg::Close { ticket_id } => self.exec_close(ticket_id),
-            TicketOpMsg::ForceClose { ticket_id } => self.exec_force_close(ticket_id),
-            TicketOpMsg::SetPriority {
-                ticket_id,
-                priority,
-            } => self.exec_set_priority(ticket_id, priority),
-            TicketOpMsg::SetType {
-                ticket_id,
-                ticket_type,
-            } => self.exec_set_type(ticket_id, ticket_type),
-            TicketOpMsg::SetBranch { ticket_id, branch } => {
-                self.exec_set_branch(ticket_id, branch);
-            }
-            TicketOpMsg::Create { pending } => self.exec_create(pending),
-            TicketOpMsg::Open { ticket_id } => self.exec_open(ticket_id),
-            TicketOpMsg::UpdateFields {
-                ticket_id,
-                project,
-                title,
-                ticket_type,
-                priority,
-                body,
-                branch,
-                meta_set,
-                meta_delete,
-            } => self.exec_update_fields(
-                ticket_id,
-                project,
-                title,
-                ticket_type,
-                priority,
-                body,
-                branch,
-                meta_set,
-                meta_delete,
-            ),
-        }
-    }
-
-    fn exec_close(&self, ticket_id: String) {
-        let tx = self.msg_tx.clone();
-        let port = self.port;
+        let client = self.client.clone();
         tokio::spawn(async move {
-            debug!(port, %ticket_id, "v2: closing ticket");
-            let result = update_ticket_status(port, &ticket_id, "closed", false).await;
-            let msg = TicketOpResultMsg::Closed {
-                result: result.map(|()| format!("{ticket_id} → closed")),
-            };
-            let _ = tx.send(Msg::TicketOpResult(msg));
-        });
-    }
-
-    fn exec_open(&self, ticket_id: String) {
-        let tx = self.msg_tx.clone();
-        let port = self.port;
-        tokio::spawn(async move {
-            debug!(port, %ticket_id, "v2: reopening ticket");
-            let result = update_ticket_status(port, &ticket_id, "open", false).await;
-            let msg = TicketOpResultMsg::Opened {
-                result: result.map(|()| format!("{ticket_id} → open")),
-            };
-            let _ = tx.send(Msg::TicketOpResult(msg));
-        });
-    }
-
-    fn exec_force_close(&self, ticket_id: String) {
-        let tx = self.msg_tx.clone();
-        let port = self.port;
-        tokio::spawn(async move {
-            debug!(port, %ticket_id, "v2: force-closing ticket");
-            let result = update_ticket_status(port, &ticket_id, "closed", true).await;
-            let msg = TicketOpResultMsg::ForceClosed {
-                result: result.map(|()| format!("{ticket_id} → closed (force)")),
-            };
-            let _ = tx.send(Msg::TicketOpResult(msg));
-        });
-    }
-
-    fn exec_set_priority(&self, ticket_id: String, priority: i64) {
-        let tx = self.msg_tx.clone();
-        let port = self.port;
-        tokio::spawn(async move {
-            debug!(port, %ticket_id, priority, "v2: setting ticket priority");
-            let result = update_ticket_priority(port, &ticket_id, priority).await;
-            let msg = TicketOpResultMsg::PrioritySet {
-                result: result.map(|()| format!("Priority set to P{priority} for {ticket_id}")),
-            };
-            let _ = tx.send(Msg::TicketOpResult(msg));
-        });
-    }
-
-    fn exec_set_type(&self, ticket_id: String, ticket_type: String) {
-        let tx = self.msg_tx.clone();
-        let port = self.port;
-        tokio::spawn(async move {
-            debug!(port, %ticket_id, %ticket_type, "v2: setting ticket type");
-            let result = update_ticket_type(port, &ticket_id, &ticket_type).await;
-            let msg = TicketOpResultMsg::TypeSet {
-                result: result.map(|()| format!("Type set to {ticket_type} for {ticket_id}")),
-            };
-            let _ = tx.send(Msg::TicketOpResult(msg));
-        });
-    }
-
-    fn exec_set_branch(&self, ticket_id: String, branch: String) {
-        let tx = self.msg_tx.clone();
-        let port = self.port;
-        tokio::spawn(async move {
-            debug!(port, %ticket_id, %branch, "v2: setting ticket branch");
-            let result = update_ticket_branch(port, &ticket_id, &branch).await;
-            let status_text = if branch.is_empty() {
-                format!("Branch cleared for {ticket_id}")
-            } else {
-                format!("Branch set to {branch} for {ticket_id}")
-            };
-            let msg = TicketOpResultMsg::BranchSet {
-                result: result.map(|()| status_text),
-            };
-            let _ = tx.send(Msg::TicketOpResult(msg));
-        });
-    }
-
-    fn exec_create(&self, pending: super::msg::PendingTicket) {
-        let tx = self.msg_tx.clone();
-        let port = self.port;
-        tokio::spawn(async move {
-            debug!(port, project = %pending.project, "v2: creating ticket");
-            let create_result = create_ticket(port, &pending).await;
-            let (result, preserved) = match create_result {
-                Err(e) => (Err(e), Some(pending)),
-                Ok(ticket_id) => {
-                    let meta_result = set_pending_meta(port, &ticket_id, &pending.meta).await;
-                    match meta_result {
-                        Ok(()) => (Ok(format!("Created {ticket_id}")), None),
-                        Err(e) => (Err(format!("{ticket_id}: {e}")), None),
-                    }
-                }
-            };
-            let msg = TicketOpResultMsg::Created {
+            let result = run_ticket_op(&client, &op).await;
+            let msg = TicketOpResult {
+                op,
                 result,
-                pending: preserved,
+                rollback,
             };
-            let _ = tx.send(Msg::TicketOpResult(msg));
-        });
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn exec_update_fields(
-        &self,
-        ticket_id: String,
-        project: String,
-        title: String,
-        ticket_type: String,
-        priority: i64,
-        body: String,
-        branch: Option<String>,
-        meta_set: Vec<(String, String)>,
-        meta_delete: Vec<String>,
-    ) {
-        let tx = self.msg_tx.clone();
-        let port = self.port;
-        tokio::spawn(async move {
-            debug!(port, %ticket_id, "v2: updating ticket fields");
-            let result = update_ticket_fields(
-                port,
-                &ticket_id,
-                &project,
-                &title,
-                &ticket_type,
-                priority,
-                &body,
-                branch,
-            )
-            .await;
-            let result = match result {
-                Err(e) => Err(e),
-                Ok(final_id) => {
-                    match apply_meta_diff(port, &final_id, &meta_set, &meta_delete).await {
-                        Ok(()) => Ok(final_id),
-                        Err(e) => Err(e),
-                    }
-                }
-            };
-            let msg = TicketOpResultMsg::Updated {
-                result: result.map(|final_id| format!("Updated {final_id}")),
-            };
-            let _ = tx.send(Msg::TicketOpResult(msg));
+            let _ = tx.send(Msg::TicketOpResult(Box::new(msg)));
         });
     }
 
     /// Spawn an async task to execute a data-fetching command.
     fn execute_fetch(&self, fetch: FetchCmd) {
         let tx = self.msg_tx.clone();
-        let port = self.port;
         let client = self.client.clone();
+        tokio::spawn(async move {
+            let data = run_fetch(&client, fetch).await;
+            let _ = tx.send(Msg::Data(Box::new(data)));
+        });
+    }
+}
 
-        match fetch {
-            FetchCmd::Views => {
-                tokio::spawn(async move {
-                    let result = client.list_views().await.map_err(|e| e.to_string());
-                    let _ = tx.send(Msg::Data(Box::new(DataMsg::ViewsLoaded(result))));
-                });
-            }
-            FetchCmd::QueryTickets { target, q, offset } => {
-                tokio::spawn(async move {
-                    let result = query_page(&client, &q, offset).await;
-                    let _ = tx.send(Msg::Data(Box::new(DataMsg::TicketsQueried {
-                        target,
-                        q,
-                        offset,
-                        result,
-                    })));
-                });
-            }
-            FetchCmd::TicketDetail { ticket_id } => {
-                tokio::spawn(async move {
-                    let result = fetch_ticket_detail(port, &ticket_id).await;
-                    let _ = tx.send(Msg::Data(Box::new(DataMsg::DetailLoaded(Box::new(result)))));
-                });
-            }
-            FetchCmd::Activities {
-                ticket_id,
-                author_filter,
-            } => {
-                let tid = ticket_id.clone();
-                tokio::spawn(async move {
-                    let result = fetch_activities(port, &tid, author_filter).await;
-                    let _ = tx.send(Msg::Data(Box::new(DataMsg::ActivitiesLoaded {
-                        ticket_id,
-                        result,
-                    })));
-                });
+async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
+    match fetch {
+        FetchCmd::Views => DataMsg::ViewsLoaded(client.list_views().await.map_err(text)),
+        FetchCmd::QueryTickets { target, q, offset } => {
+            let result = query_page(client, &q, offset).await;
+            DataMsg::TicketsQueried {
+                target,
+                q,
+                offset,
+                result,
             }
         }
+        FetchCmd::TicketDetail { ticket_id } => {
+            let result = client.get_ticket(&ticket_id).await;
+            DataMsg::DetailLoaded(result.map(Box::new).map_err(text))
+        }
+        FetchCmd::Activities {
+            ticket_id,
+            author_filter,
+        } => {
+            let result = client.get_ticket(&ticket_id).await.map(|detail| {
+                let mut activities = detail.activities;
+                if let Some(author) = author_filter {
+                    activities.retain(|a| a.author == author);
+                }
+                activities
+            });
+            DataMsg::ActivitiesLoaded {
+                ticket_id,
+                result: result.map_err(text),
+            }
+        }
+        FetchCmd::TicketForEdit { ticket_id } => {
+            let result = client.get_ticket(&ticket_id).await;
+            DataMsg::EditLoaded(result.map(Box::new).map_err(text))
+        }
+        FetchCmd::ResolveCwd { cwd } => {
+            let result = client.resolve_cwd(&cwd).await;
+            DataMsg::CwdResolved(result.map(|r| r.map(|r| r.project.key)).map_err(text))
+        }
+        FetchCmd::Projects => {
+            let result = client.list_projects().await.map(|projects| {
+                projects
+                    .into_iter()
+                    .filter(|p| p.archived_at.is_none())
+                    .map(|p| p.key)
+                    .collect()
+            });
+            DataMsg::ProjectsLoaded(result.map_err(text))
+        }
     }
+}
+
+fn text(e: ClientError) -> String {
+    e.to_string()
 }
 
 /// One page of query `q` from `offset`, as table rows.
@@ -346,7 +143,7 @@ async fn query_page(client: &UrukClient, q: &str, offset: u32) -> Result<QueryPa
     let page = client
         .query_tickets(q, QUERY_PAGE_LIMIT, offset)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(text)?;
     let rows = page
         .tickets
         .into_iter()
@@ -358,446 +155,151 @@ async fn query_page(client: &UrukClient, q: &str, offset: u32) -> Result<QueryPa
     Ok((rows, page.total))
 }
 
-/// Fetch a ticket's detail via `GetTicket`.
-async fn fetch_ticket_detail(
-    port: u16,
-    ticket_id: &str,
-) -> Result<ur_rpc::proto::ticket::GetTicketResponse, String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::GetTicketRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    debug!(port, %ticket_id, "v2: fetching ticket detail");
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    let resp = client
-        .get_ticket(GetTicketRequest {
-            id: ticket_id.to_owned(),
-            activity_author_filter: None,
-        })
-        .await
-        .map_err(|e| {
-            error!(port, %ticket_id, error = %e, "v2: ticket detail fetch failed");
-            e.to_string()
-        })?;
-    Ok(resp.into_inner())
-}
-
-/// Fetch activities for a specific ticket via `GetTicket` with optional
-/// author filter.
-async fn fetch_activities(
-    port: u16,
-    ticket_id: &str,
-    author_filter: Option<String>,
-) -> Result<Vec<ur_rpc::proto::ticket::ActivityEntry>, String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::GetTicketRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    debug!(port, %ticket_id, "v2: fetching activities");
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    let resp = client
-        .get_ticket(GetTicketRequest {
-            id: ticket_id.to_owned(),
-            activity_author_filter: author_filter,
-        })
-        .await
-        .map_err(|e| {
-            error!(port, %ticket_id, error = %e, "v2: activities fetch failed");
-            e.to_string()
-        })?;
-    Ok(resp.into_inner().activities)
-}
-
-/// Reconnect loop around `consume_ui_event_stream`. Exits when the message
-/// channel closes (TUI shutdown). Backoff doubles on consecutive errors,
-/// capped at 10s, and resets after a clean stream close.
-async fn ui_event_subscription_loop(port: u16, tx: mpsc::UnboundedSender<Msg>) {
-    let initial = std::time::Duration::from_millis(500);
-    let max_backoff = std::time::Duration::from_secs(10);
-    let mut backoff = initial;
-    loop {
-        debug!(port, "v2: subscribing to UI event stream");
-        let result = consume_ui_event_stream(port, &tx).await;
-        if result.is_ok() {
-            warn!(port, "v2: UI event stream closed by server, reconnecting");
-            backoff = initial;
-        } else if let Err(e) = result {
-            warn!(port, error = %e, "v2: UI event stream disconnected, reconnecting");
+/// Make one ticket operation's call; `Ok` carries the success message.
+async fn run_ticket_op(client: &UrukClient, op: &TicketOpMsg) -> Result<String, ClientError> {
+    match op {
+        TicketOpMsg::Close { ticket_id } => {
+            let req = status_update(TicketStatus::Closed, None);
+            client.update_ticket(ticket_id, &req).await?;
+            Ok(format!("{ticket_id} → closed"))
         }
-        if tx.is_closed() {
-            return;
+        TicketOpMsg::ForceClose { ticket_id } => {
+            let req = status_update(TicketStatus::Closed, Some(true));
+            client.update_ticket(ticket_id, &req).await?;
+            Ok(format!("{ticket_id} → closed (force)"))
         }
-        tokio::time::sleep(backoff).await;
-        backoff = (backoff * 2).min(max_backoff);
-    }
-}
-
-/// Connect to the UI event stream and forward batches as `Msg::UiEvent`.
-///
-/// Reuses the same gRPC `SubscribeUiEvents` RPC as v1. Each batch of events
-/// is converted to `UiEventItem` values and sent through the message channel.
-async fn consume_ui_event_stream(port: u16, tx: &mpsc::UnboundedSender<Msg>) -> Result<(), String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::SubscribeUiEventsRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    let response = client
-        .subscribe_ui_events(SubscribeUiEventsRequest {})
-        .await
-        .map_err(|e| e.to_string())?;
-    let mut stream = response.into_inner();
-    info!(port, "v2: UI event stream connected successfully");
-
-    while let Some(batch) = stream.message().await.map_err(|e| e.to_string())? {
-        let items: Vec<UiEventItem> = batch
-            .events
-            .into_iter()
-            .map(|ev| UiEventItem {
-                entity_type: ui_event_type_to_str(ev.entity_type()),
-                entity_id: ev.entity_id,
-            })
-            .collect();
-        trace!(batch_size = items.len(), "v2: received UI event batch");
-        if !items.is_empty() && tx.send(Msg::UiEvent(items)).is_err() {
-            break;
+        TicketOpMsg::Open { ticket_id } => {
+            let req = status_update(TicketStatus::Open, None);
+            client.update_ticket(ticket_id, &req).await?;
+            Ok(format!("{ticket_id} → open"))
+        }
+        TicketOpMsg::SetPriority {
+            ticket_id,
+            priority,
+        } => {
+            let req = UpdateTicket {
+                priority: Some(*priority),
+                ..UpdateTicket::default()
+            };
+            client.update_ticket(ticket_id, &req).await?;
+            Ok(format!("Priority set to P{priority} for {ticket_id}"))
+        }
+        TicketOpMsg::SetType {
+            ticket_id,
+            ticket_type,
+        } => {
+            let req = UpdateTicket {
+                ticket_type: Some(*ticket_type),
+                ..UpdateTicket::default()
+            };
+            client.update_ticket(ticket_id, &req).await?;
+            let name = crate::components::type_menu::type_name(*ticket_type);
+            Ok(format!("Type set to {name} for {ticket_id}"))
+        }
+        TicketOpMsg::SetBranch { ticket_id, branch } => {
+            let value = (!branch.is_empty()).then(|| branch.clone());
+            let req = UpdateTicket {
+                branch: Some(value),
+                ..UpdateTicket::default()
+            };
+            client.update_ticket(ticket_id, &req).await?;
+            if branch.is_empty() {
+                Ok(format!("Branch cleared for {ticket_id}"))
+            } else {
+                Ok(format!("Branch set to {branch} for {ticket_id}"))
+            }
+        }
+        TicketOpMsg::Create { pending } => {
+            let created = client.create_ticket(&create_request(pending)).await?;
+            Ok(format!("Created {}", created.ticket.id))
+        }
+        TicketOpMsg::UpdateFields { ticket_id, update } => {
+            let updated = client.update_ticket(ticket_id, update).await?;
+            Ok(format!("Updated {}", updated.ticket.id))
+        }
+        TicketOpMsg::AddActivity { ticket_id, message } => {
+            let req = AddActivity {
+                author: ACTIVITY_AUTHOR.to_string(),
+                message: message.clone(),
+            };
+            client.add_activity(ticket_id, &req).await?;
+            Ok(format!("Added activity to {ticket_id}"))
+        }
+        TicketOpMsg::Rank { ticket_id, rank } => {
+            client.rank_ticket(ticket_id, rank).await?;
+            Ok(format!("Moved {ticket_id}"))
         }
     }
-    Ok(())
 }
 
-/// Convert a proto UiEventType enum value to a string label.
-fn ui_event_type_to_str(t: ur_rpc::proto::ticket::UiEventType) -> String {
-    use ur_rpc::proto::ticket::UiEventType;
-    match t {
-        UiEventType::Ticket => "ticket".to_owned(),
-        _ => "unknown".to_owned(),
+fn status_update(status: TicketStatus, force: Option<bool>) -> UpdateTicket {
+    UpdateTicket {
+        status: Some(status),
+        force,
+        ..UpdateTicket::default()
     }
 }
 
-/// Update a ticket's status, optionally forcing recursive close of children.
-async fn update_ticket_status(
-    port: u16,
-    ticket_id: &str,
-    status: &str,
-    force: bool,
-) -> Result<(), String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::UpdateTicketRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    client
-        .update_ticket(UpdateTicketRequest {
-            id: ticket_id.to_owned(),
-            priority: None,
-            status: Some(status.to_owned()),
-            title: None,
-            body: None,
-            force,
-            ticket_type: None,
-            parent_id: None,
-            branch: None,
-            project: None,
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Update a ticket's priority.
-async fn update_ticket_priority(port: u16, ticket_id: &str, priority: i64) -> Result<(), String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::UpdateTicketRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    client
-        .update_ticket(UpdateTicketRequest {
-            id: ticket_id.to_owned(),
-            priority: Some(priority),
-            status: None,
-            title: None,
-            body: None,
-            force: false,
-            ticket_type: None,
-            parent_id: None,
-            branch: None,
-            project: None,
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Update a ticket's type.
-async fn update_ticket_type(port: u16, ticket_id: &str, ticket_type: &str) -> Result<(), String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::UpdateTicketRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    client
-        .update_ticket(UpdateTicketRequest {
-            id: ticket_id.to_owned(),
-            priority: None,
-            status: None,
-            title: None,
-            body: None,
-            force: false,
-            ticket_type: Some(ticket_type.to_owned()),
-            parent_id: None,
-            branch: None,
-            project: None,
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Update a ticket's branch. Empty string clears the branch via the "NONE" sentinel.
-async fn update_ticket_branch(port: u16, ticket_id: &str, branch: &str) -> Result<(), String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::UpdateTicketRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    let branch_value = if branch.is_empty() {
-        "NONE".to_owned()
-    } else {
-        branch.to_owned()
-    };
-    client
-        .update_ticket(UpdateTicketRequest {
-            id: ticket_id.to_owned(),
-            priority: None,
-            status: None,
-            title: None,
-            body: None,
-            force: false,
-            ticket_type: None,
-            parent_id: None,
-            branch: Some(branch_value),
-            project: None,
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Update a ticket's editable fields (project, title, type, priority, body).
-#[allow(clippy::too_many_arguments)]
-async fn update_ticket_fields(
-    port: u16,
-    ticket_id: &str,
-    project: &str,
-    title: &str,
-    ticket_type: &str,
-    priority: i64,
-    body: &str,
-    branch: Option<String>,
-) -> Result<String, String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::UpdateTicketRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    let resp = client
-        .update_ticket(UpdateTicketRequest {
-            id: ticket_id.to_owned(),
-            priority: Some(priority),
-            status: None,
-            title: Some(title.to_owned()),
-            body: Some(body.to_owned()),
-            force: false,
-            ticket_type: Some(ticket_type.to_owned()),
-            parent_id: None,
-            branch,
-            project: Some(project.to_owned()),
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    let new_id = resp.into_inner().new_id;
-    if new_id.is_empty() {
-        Ok(ticket_id.to_owned())
-    } else {
-        Ok(new_id)
+/// The `POST /api/tickets` body for a pending ticket.
+fn create_request(pending: &PendingTicket) -> CreateTicket {
+    let body = (!pending.body.is_empty()).then(|| pending.body.clone());
+    CreateTicket {
+        project: pending.project.clone(),
+        title: pending.title.clone(),
+        ticket_type: Some(pending.ticket_type),
+        priority: Some(pending.priority),
+        body,
+        parent: pending.parent.clone(),
+        feature: pending.feature.clone(),
+        branch: pending.branch.clone(),
     }
-}
-
-/// Create a ticket, returning the new ticket ID.
-async fn create_ticket(port: u16, pending: &super::msg::PendingTicket) -> Result<String, String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::CreateTicketRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    let resp = client
-        .create_ticket(CreateTicketRequest {
-            project: pending.project.clone(),
-            ticket_type: pending.ticket_type.clone(),
-            status: String::new(),
-            priority: pending.priority,
-            parent_id: pending.parent_id.clone(),
-            title: pending.title.clone(),
-            body: pending.body.clone(),
-            id: None,
-            created_at: None,
-            wip: false,
-            branch: pending.branch.clone(),
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(resp.into_inner().id)
-}
-
-/// Set all non-empty metadata entries from a pending ticket creation on the
-/// newly-created ticket. Skips entries whose value is empty or whitespace-only.
-/// Returns `Err` on the first `set_ticket_meta` failure, with a message that
-/// callers can prefix with the ticket ID to surface context.
-async fn set_pending_meta(
-    port: u16,
-    ticket_id: &str,
-    meta: &std::collections::BTreeMap<String, String>,
-) -> Result<(), String> {
-    for (key, value) in meta {
-        if value.trim().is_empty() {
-            continue;
-        }
-        set_ticket_meta(port, ticket_id, key, value).await?;
-    }
-    Ok(())
-}
-
-/// Set a metadata key-value pair on a ticket via `SetMeta` gRPC.
-async fn set_ticket_meta(port: u16, ticket_id: &str, key: &str, value: &str) -> Result<(), String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::SetMetaRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    client
-        .set_meta(SetMetaRequest {
-            ticket_id: ticket_id.to_owned(),
-            key: key.to_owned(),
-            value: value.to_owned(),
-        })
-        .await
-        .map_err(|e| {
-            error!(port, %ticket_id, %key, error = %e, "v2: set_ticket_meta failed");
-            e.to_string()
-        })?;
-    Ok(())
-}
-
-/// Delete a metadata key from a ticket via `DeleteMeta` gRPC.
-async fn delete_ticket_meta(port: u16, ticket_id: &str, key: &str) -> Result<(), String> {
-    use ur_rpc::connection::connect;
-    use ur_rpc::proto::ticket::DeleteMetaRequest;
-    use ur_rpc::proto::ticket::ticket_service_client::TicketServiceClient;
-
-    let channel = connect(port).await.map_err(|e| e.to_string())?;
-    let mut client = TicketServiceClient::new(channel);
-    client
-        .delete_meta(DeleteMetaRequest {
-            ticket_id: ticket_id.to_owned(),
-            key: key.to_owned(),
-        })
-        .await
-        .map_err(|e| {
-            error!(port, %ticket_id, %key, error = %e, "v2: delete_ticket_meta failed");
-            e.to_string()
-        })?;
-    Ok(())
-}
-
-/// Apply a metadata diff (set/delete) to a ticket.
-///
-/// Calls `set_ticket_meta` for each entry in `meta_set` and
-/// `delete_ticket_meta` for each key in `meta_delete`. Returns `Err` on
-/// the first failure.
-async fn apply_meta_diff(
-    port: u16,
-    ticket_id: &str,
-    meta_set: &[(String, String)],
-    meta_delete: &[String],
-) -> Result<(), String> {
-    for (key, value) in meta_set {
-        set_ticket_meta(port, ticket_id, key, value).await?;
-    }
-    for key in meta_delete {
-        delete_ticket_meta(port, ticket_id, key).await?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use urukui::api::TicketType;
 
     fn make_runner() -> (CmdRunner, mpsc::UnboundedReceiver<Msg>) {
         let (tx, rx) = mpsc::unbounded_channel();
         let target = urukui::remote::Target::Socket("/nonexistent/uruk.sock".into());
         let client = UrukClient::new(&target).unwrap();
-        let runner = CmdRunner::new(tx, client, 0, None, std::path::PathBuf::from("/tmp"));
-        (runner, rx)
+        (CmdRunner::new(tx, client), rx)
     }
 
     #[tokio::test]
     async fn quit_cmd_sends_quit_msg() {
         let (runner, mut rx) = make_runner();
-
         runner.execute(Cmd::Quit);
-
-        let msg = rx.recv().await.unwrap();
-        assert!(matches!(msg, Msg::Quit));
+        assert!(matches!(rx.recv().await.unwrap(), Msg::Quit));
     }
 
     #[tokio::test]
     async fn none_cmd_sends_nothing() {
         let (runner, mut rx) = make_runner();
-
         runner.execute(Cmd::None);
         drop(runner);
-
         assert!(rx.recv().await.is_none());
     }
 
     #[tokio::test]
     async fn batch_cmd_executes_all() {
         let (runner, mut rx) = make_runner();
-
         runner.execute(Cmd::Batch(vec![Cmd::Quit, Cmd::Quit]));
         drop(runner);
-
-        let msg1 = rx.recv().await.unwrap();
-        let msg2 = rx.recv().await.unwrap();
-        assert!(matches!(msg1, Msg::Quit));
-        assert!(matches!(msg2, Msg::Quit));
+        assert!(matches!(rx.recv().await.unwrap(), Msg::Quit));
+        assert!(matches!(rx.recv().await.unwrap(), Msg::Quit));
     }
 
     #[tokio::test]
     async fn query_tickets_sends_error_when_server_unavailable() {
         let (runner, mut rx) = make_runner();
-
         runner.execute(Cmd::Fetch(FetchCmd::QueryTickets {
             target: crate::msg::QueryTarget::List,
             q: String::new(),
             offset: 0,
         }));
-
-        let msg = rx.recv().await.unwrap();
-        match msg {
+        match rx.recv().await.unwrap() {
             Msg::Data(data) => match *data {
                 DataMsg::TicketsQueried { result: Err(e), .. } => {
                     assert!(e.starts_with("uruk-server not running at"), "{e}");
@@ -811,104 +313,56 @@ mod tests {
     #[tokio::test]
     async fn fetch_detail_sends_error_when_server_unavailable() {
         let (runner, mut rx) = make_runner();
-
         runner.execute(Cmd::Fetch(FetchCmd::TicketDetail {
             ticket_id: "ur-test".to_string(),
         }));
-
-        let msg = rx.recv().await.unwrap();
-        match msg {
-            Msg::Data(data) => match *data {
-                DataMsg::DetailLoaded(result) => assert!(result.is_err()),
-                other => panic!("expected DetailLoaded error, got {other:?}"),
-            },
+        match rx.recv().await.unwrap() {
+            Msg::Data(data) => assert!(matches!(*data, DataMsg::DetailLoaded(ref r) if r.is_err())),
             other => panic!("expected Data msg, got {other:?}"),
         }
     }
 
     #[tokio::test]
-    async fn fetch_activities_sends_error_when_server_unavailable() {
+    async fn ticket_op_error_carries_the_rollback() {
         let (runner, mut rx) = make_runner();
-
-        runner.execute(Cmd::Fetch(FetchCmd::Activities {
-            ticket_id: "ur-test".to_string(),
-            author_filter: None,
-        }));
-
-        let msg = rx.recv().await.unwrap();
-        match msg {
-            Msg::Data(data) => match *data {
-                DataMsg::ActivitiesLoaded { ticket_id, result } => {
-                    assert_eq!(ticket_id, "ur-test");
-                    assert!(result.is_err());
-                }
-                other => panic!("expected ActivitiesLoaded error, got {other:?}"),
-            },
-            other => panic!("expected Data msg, got {other:?}"),
-        }
-    }
-
-    /// set_pending_meta skips empty and whitespace-only values without
-    /// attempting a gRPC call, so it returns Ok(()) for a map that contains
-    /// only blank values even when the server is unavailable.
-    #[tokio::test]
-    async fn set_pending_meta_skips_blank_values() {
-        let mut meta = std::collections::BTreeMap::new();
-        meta.insert("ref".to_owned(), "".to_owned());
-        meta.insert("key2".to_owned(), "   ".to_owned());
-        meta.insert("key3".to_owned(), "\t\n".to_owned());
-
-        // Port 0 — no server. If set_ticket_meta were called it would error.
-        let result = set_pending_meta(0, "ur-test", &meta).await;
-        assert!(
-            result.is_ok(),
-            "all-blank meta should be a no-op: {result:?}"
-        );
-    }
-
-    /// exec_create sends a Created error (with ticket id in the message) when
-    /// create_ticket fails, and preserves the pending ticket for retry.
-    #[tokio::test]
-    async fn exec_create_sends_created_error_when_server_unavailable() {
-        let (runner, mut rx) = make_runner();
-
-        let pending = super::super::msg::PendingTicket {
-            project: "ur".to_owned(),
-            title: "test ticket".to_owned(),
-            ticket_type: "task".to_owned(),
-            priority: 0,
-            body: String::new(),
-            parent_id: None,
-            branch: None,
-            meta: std::collections::BTreeMap::new(),
+        let rollback = Rollback::Swap {
+            a: "x-1".into(),
+            b: "x-2".into(),
         };
-
-        runner.execute(Cmd::TicketOp(TicketOpMsg::Create { pending }));
-
-        let msg = rx.recv().await.unwrap();
-        match msg {
-            Msg::TicketOpResult(TicketOpResultMsg::Created { result, pending }) => {
-                assert!(result.is_err(), "expected error from unavailable server");
-                assert!(
-                    pending.is_some(),
-                    "pending should be preserved on create failure"
-                );
+        runner.execute(Cmd::TicketOp {
+            op: TicketOpMsg::Close {
+                ticket_id: "x-1".into(),
+            },
+            rollback: Some(rollback.clone()),
+        });
+        match rx.recv().await.unwrap() {
+            Msg::TicketOpResult(r) => {
+                assert!(matches!(r.result, Err(ClientError::Unreachable(_))));
+                assert_eq!(r.rollback, Some(rollback));
             }
-            other => panic!("expected Created result, got {other:?}"),
+            other => panic!("expected op result, got {other:?}"),
         }
     }
 
-    /// set_pending_meta returns an error when a non-empty value triggers a
-    /// set_ticket_meta call against an unavailable server.
-    #[tokio::test]
-    async fn set_pending_meta_errors_on_non_empty_value_with_no_server() {
-        let mut meta = std::collections::BTreeMap::new();
-        meta.insert("ref".to_owned(), "some-ref".to_owned());
-
-        let result = set_pending_meta(0, "ur-test", &meta).await;
-        assert!(
-            result.is_err(),
-            "expected connection error for non-empty meta"
+    #[test]
+    fn create_request_maps_pending_fields() {
+        let pending = PendingTicket {
+            project: "uruk".into(),
+            title: "T".into(),
+            ticket_type: TicketType::Design,
+            priority: 1,
+            body: String::new(),
+            parent: Some("uruk-1".into()),
+            feature: Some("F-2".into()),
+            branch: None,
+        };
+        let json = serde_json::to_value(create_request(&pending)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "project": "uruk", "title": "T", "type": "design", "priority": 1,
+                "parent": "uruk-1", "feature": "F-2"
+            })
         );
     }
 }

@@ -1,142 +1,165 @@
 //! Template generation and front-matter parsing for ticket creation via an external editor.
 //!
-//! The editor receives a temp file with front matter (title, priority) delimited by `---`
-//! from the body. This module generates that template and parses the result back.
+//! The editor receives a temp file with front matter (title, project, type,
+//! priority, parent, feature, branch) delimited by `---` from the body. This
+//! module generates that template and parses the result back into the
+//! fields of `POST /api/tickets` and `PATCH /api/tickets/:ref`.
 
-use std::collections::BTreeMap;
+use urukui::api::{Ticket, TicketType, UpdateTicket};
 
-/// A ticket parsed from editor output, ready to be sent to the server.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PendingTicket {
-    pub project: String,
-    pub title: String,
-    pub ticket_type: String,
-    pub priority: i64,
-    pub branch: Option<String>,
-    pub body: String,
-    /// Arbitrary metadata key-value pairs parsed from the `meta:` block.
-    pub meta: BTreeMap<String, String>,
-}
+use crate::cmd::{Cmd, FetchCmd};
+use crate::model::Model;
+use crate::msg::PendingTicket;
 
 const TITLE_PLACEHOLDER: &str = "<summarize>";
-pub const BRANCH_PLACEHOLDER: &str = "<ticket-id>";
-const DEFAULT_TICKET_TYPE: &str = "design";
+const DEFAULT_TICKET_TYPE: TicketType = TicketType::Task;
+/// The server's default priority.
+const DEFAULT_PRIORITY: u8 = 2;
 
-/// Metadata keys that the editor is allowed to set or delete.
+/// Map a type name or alias (as the CLI accepts) to a ticket type.
+pub fn parse_ticket_type(s: &str) -> TicketType {
+    match s.trim() {
+        "task" | "t" | "code" | "c" | "epic" => TicketType::Task,
+        "design" | "d" => TicketType::Design,
+        "reminder" | "r" => TicketType::Reminder,
+        _ => TicketType::Unknown,
+    }
+}
+
+/// The template for a new ticket, with the project and parent filled in
+/// when known.
+pub fn generate_template(project: &str, parent: Option<&str>) -> String {
+    let pending = PendingTicket {
+        project: project.to_string(),
+        title: TITLE_PLACEHOLDER.to_string(),
+        ticket_type: DEFAULT_TICKET_TYPE,
+        priority: DEFAULT_PRIORITY,
+        body: String::new(),
+        parent: parent.map(str::to_string),
+        feature: None,
+        branch: None,
+    };
+    serialize_pending(&pending)
+}
+
+/// Serialize a pending ticket into the editor format (inverse of
+/// [`parse_ticket_file`]).
+pub fn serialize_pending(p: &PendingTicket) -> String {
+    let fields = [
+        ("title", p.title.as_str()),
+        ("project", p.project.as_str()),
+        (
+            "type",
+            crate::components::type_menu::type_name(p.ticket_type),
+        ),
+        ("priority", &p.priority.to_string()),
+        ("parent", p.parent.as_deref().unwrap_or("")),
+        ("feature", p.feature.as_deref().unwrap_or("")),
+        ("branch", p.branch.as_deref().unwrap_or("")),
+    ]
+    .map(|(k, v)| format!("{k}: {v}\n"))
+    .concat();
+    with_body(fields, &p.body)
+}
+
+/// Serialize an existing ticket for editing. The project is left out:
+/// moving tickets between projects is not an edit.
+pub fn serialize_ticket(t: &Ticket) -> String {
+    let fields = [
+        ("title", t.title.as_str()),
+        (
+            "type",
+            crate::components::type_menu::type_name(t.ticket_type),
+        ),
+        ("priority", &t.priority.to_string()),
+        ("parent", t.parent.as_deref().unwrap_or("")),
+        ("feature", t.feature.as_deref().unwrap_or("")),
+        ("branch", t.branch.as_deref().unwrap_or("")),
+    ]
+    .map(|(k, v)| format!("{k}: {v}\n"))
+    .concat();
+    with_body(fields, &t.body)
+}
+
+fn with_body(front_matter: String, body: &str) -> String {
+    let body = body.trim();
+    if body.is_empty() {
+        format!("{front_matter}---\n\n")
+    } else {
+        format!("{front_matter}---\n{body}\n")
+    }
+}
+
+/// Parse editor output into a `PendingTicket`. Absent or empty optional
+/// fields are `None`; an absent project is empty (the caller resolves it).
 ///
-/// Keys outside the allowlist are never set or deleted by the edit flow.
-pub const EDITABLE_META_KEYS: &[&str] = &[ur_rpc::ticket_meta::REF];
-
-/// Compute the meta diff between server state and editor output.
-///
-/// For each key in the allowlist:
-/// - Editor has a non-empty value that differs from server → include in `meta_set`.
-/// - Server has the key but editor omits or empties it → include in `meta_delete`.
-/// - Value unchanged → skip.
-///
-/// Keys not in the allowlist are never touched.
-pub fn compute_meta_diff(
-    server: &BTreeMap<String, String>,
-    editor: &BTreeMap<String, String>,
-) -> (Vec<(String, String)>, Vec<String>) {
-    let mut meta_set: Vec<(String, String)> = Vec::new();
-    let mut meta_delete: Vec<String> = Vec::new();
-
-    for &key in EDITABLE_META_KEYS {
-        let server_val = server.get(key).map(|s| s.as_str()).unwrap_or("");
-        let editor_val = editor.get(key).map(|s| s.as_str()).unwrap_or("");
-
-        match (server_val.is_empty(), editor_val.is_empty()) {
-            // Both empty — no change.
-            (true, true) => {}
-            // Server empty, editor has value → set.
-            (true, false) => meta_set.push((key.to_owned(), editor_val.to_owned())),
-            // Server has value, editor empty → delete.
-            (false, true) => meta_delete.push(key.to_owned()),
-            // Both non-empty — set only if changed.
-            (false, false) => {
-                if editor_val != server_val {
-                    meta_set.push((key.to_owned(), editor_val.to_owned()));
+/// Returns `None` if the content is effectively empty.
+pub fn parse_ticket_file(content: &str) -> Option<PendingTicket> {
+    if content.trim().is_empty() {
+        return None;
+    }
+    let (front_matter, body) = match content.split_once("\n---") {
+        Some((fm, b)) => (fm, b.strip_prefix('\n').unwrap_or(b).trim().to_string()),
+        None => (content, String::new()),
+    };
+    let mut pending = PendingTicket {
+        project: String::new(),
+        title: String::new(),
+        ticket_type: DEFAULT_TICKET_TYPE,
+        priority: DEFAULT_PRIORITY,
+        body,
+        parent: None,
+        feature: None,
+        branch: None,
+    };
+    for line in front_matter.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        let optional = (!value.is_empty()).then(|| value.to_string());
+        match key.trim() {
+            "title" => pending.title = value.to_string(),
+            "project" => pending.project = value.to_string(),
+            "type" => pending.ticket_type = parse_ticket_type(value),
+            "priority" => {
+                if let Ok(p) = value.parse() {
+                    pending.priority = p;
                 }
             }
+            "parent" => pending.parent = optional,
+            "feature" => pending.feature = optional,
+            "branch" => pending.branch = optional,
+            _ => {}
         }
     }
-
-    (meta_set, meta_delete)
+    Some(pending)
 }
 
-/// Normalize a ticket type string: maps aliases to their canonical form.
-///
-/// Maps "task" → "code", "epic" → "code", "c" → "code", "d" → "design".
-/// All other values pass through unchanged.
-/// Duplicates `TicketType::normalize` in `ticket_db` — urui does not depend on
-/// `ticket_db` (it is a gRPC client, deps are `ur_rpc` only), so this alias
-/// logic must be kept in sync with the canonical copy by hand.
-pub fn normalize_ticket_type(s: &str) -> String {
-    match s.trim() {
-        "task" | "epic" | "c" => "code".to_owned(),
-        "d" => "design".to_owned(),
-        "r" => "reminder".to_owned(),
-        other => other.to_owned(),
+/// The update that turns `current` into the edited fields; `None` when
+/// nothing changed.
+pub fn diff_update(current: &Ticket, edited: &PendingTicket) -> Option<UpdateTicket> {
+    fn changed<T: PartialEq + Clone>(old: &T, new: &T) -> Option<T> {
+        (old != new).then(|| new.clone())
     }
-}
-
-/// Generate the default template content shown in the editor.
-pub fn generate_template() -> String {
-    format!(
-        "title: {TITLE_PLACEHOLDER}\ntype: {DEFAULT_TICKET_TYPE}\npriority: 0\nbranch: {BRANCH_PLACEHOLDER}\nmeta:\n    ref:\n---\n\n"
-    )
-}
-
-/// Serialize ticket fields into the frontmatter markdown format used by the editor.
-///
-/// This is the inverse of [`parse_ticket_file`]: given the individual fields, it
-/// produces the same `title: …\npriority: …\nbranch: …\nmeta:\n    ref:\n---\n…`
-/// format that the editor template uses. A `None` branch is rendered as the literal
-/// `<ticket-id>` placeholder.
-///
-/// The `meta` block is always emitted:
-/// - If `meta` is empty: `meta:\n    ref:\n` (so the field is visible to the user).
-/// - If `meta` has entries: `meta:\n` followed by `    <key>: <value>\n` for each,
-///   sorted by key (BTreeMap order).
-pub fn serialize_to_template(
-    project: &str,
-    title: &str,
-    ticket_type: &str,
-    priority: i64,
-    branch: Option<&str>,
-    meta: &BTreeMap<String, String>,
-    body: &str,
-) -> String {
-    let _ = project; // reserved for future use in the template
-    let branch_value = branch.unwrap_or(BRANCH_PLACEHOLDER);
-    let meta_block = serialize_meta_block(meta);
-    let trimmed_body = body.trim();
-    if trimmed_body.is_empty() {
-        format!(
-            "title: {title}\ntype: {ticket_type}\npriority: {priority}\nbranch: {branch_value}\n{meta_block}---\n\n"
-        )
-    } else {
-        format!(
-            "title: {title}\ntype: {ticket_type}\npriority: {priority}\nbranch: {branch_value}\n{meta_block}---\n{trimmed_body}\n"
-        )
-    }
-}
-
-/// Serialize the `meta:` block for use in the frontmatter template.
-///
-/// If `meta` is empty, emits `meta:\n    ref:\n`.
-/// Otherwise, emits `meta:\n` followed by sorted `    <key>: <value>\n` entries.
-fn serialize_meta_block(meta: &BTreeMap<String, String>) -> String {
-    if meta.is_empty() {
-        format!("meta:\n    {}:\n", ur_rpc::ticket_meta::REF)
-    } else {
-        let mut s = "meta:\n".to_owned();
-        for (key, value) in meta {
-            s.push_str(&format!("    {key}: {value}\n"));
-        }
-        s
-    }
+    let update = UpdateTicket {
+        title: changed(&current.title, &edited.title),
+        body: changed(&current.body.trim().to_string(), &edited.body),
+        ticket_type: changed(&current.ticket_type, &edited.ticket_type),
+        priority: changed(&current.priority, &edited.priority),
+        parent: changed(&current.parent, &edited.parent),
+        feature: changed(&current.feature, &edited.feature),
+        branch: changed(&current.branch, &edited.branch),
+        ..UpdateTicket::default()
+    };
+    let any = update.title.is_some()
+        || update.body.is_some()
+        || update.ticket_type.is_some()
+        || update.priority.is_some()
+        || update.parent.is_some()
+        || update.feature.is_some()
+        || update.branch.is_some();
+    any.then_some(update)
 }
 
 /// Returns `true` if the title is the placeholder or empty.
@@ -190,110 +213,28 @@ fn fallback_title(body: &str) -> anyhow::Result<String> {
         anyhow::bail!("Cannot resolve title: body is empty and claude command failed");
     }
     let first_line = trimmed.lines().next().unwrap_or(trimmed);
-    if first_line.len() <= 80 {
+    if first_line.chars().count() <= 80 {
         Ok(first_line.to_string())
     } else {
-        Ok(format!("{}...", &first_line[..77]))
+        let cut: String = first_line.chars().take(77).collect();
+        Ok(format!("{cut}..."))
     }
 }
 
-fn parse_meta_entry(line: &str) -> Option<(String, String)> {
-    let (k, v) = line.trim().split_once(':')?;
-    let key = k.trim().to_string();
-    let value = v.trim().to_string();
-    if key.is_empty() || value.is_empty() {
-        return None;
-    }
-    Some((key, value))
-}
+// --- Flow orchestration ---
 
-/// Parse editor output into a `PendingTicket`.
-///
-/// The `project` field is left empty — the caller fills it in.
-///
-/// Returns `None` if the content matches the default template or is effectively empty.
-pub fn parse_ticket_file(content: &str) -> Option<PendingTicket> {
-    if content.trim().is_empty() {
-        return None;
-    }
-
-    if content == generate_template() {
-        return None;
-    }
-
-    let (front_matter, body) = match content.split_once("\n---") {
-        Some((fm, b)) => {
-            // Strip the leading newline (or \n) after the --- delimiter line
-            let body_after = b.strip_prefix('\n').unwrap_or(b);
-            (fm, body_after.trim().to_string())
-        }
-        None => (content, String::new()),
-    };
-
-    let mut title = String::new();
-    let mut ticket_type = DEFAULT_TICKET_TYPE.to_owned();
-    let mut priority: i64 = 0;
-    let mut branch: Option<String> = None;
-    let mut meta: BTreeMap<String, String> = BTreeMap::new();
-
-    let mut in_meta = false;
-    for line in front_matter.lines() {
-        if in_meta && (line.starts_with("    ") || line.starts_with('\t')) {
-            if let Some((k, v)) = parse_meta_entry(line) {
-                meta.insert(k, v);
-            }
-            continue;
-        }
-        if in_meta {
-            in_meta = false;
-        }
-
-        if let Some(val) = line.strip_prefix("title:") {
-            title = val.trim().to_string();
-        } else if let Some(val) = line.strip_prefix("type:") {
-            ticket_type = normalize_ticket_type(val);
-        } else if let Some(val) = line.strip_prefix("priority:") {
-            if let Ok(p) = val.trim().parse::<i64>() {
-                priority = p;
-            }
-        } else if let Some(val) = line.strip_prefix("branch:") {
-            let trimmed = val.trim();
-            branch = if trimmed.is_empty() || trimmed == BRANCH_PLACEHOLDER {
-                None
-            } else {
-                Some(trimmed.to_string())
-            };
-        } else if line.strip_prefix("meta:").is_some() {
-            in_meta = true;
-        }
-    }
-
-    Some(PendingTicket {
-        project: String::new(),
-        title,
-        ticket_type,
-        priority,
-        branch,
-        body,
-        meta,
-    })
-}
-
-// --- Flow orchestration (formerly v2/create_ticket.rs) ---
-
-use crate::cmd::Cmd;
-use crate::model::Model;
-
-/// Start the create ticket flow (top-level ticket, no parent).
+/// Start the create ticket flow (top-level ticket, no parent), defaulting
+/// to the project of the working directory.
 ///
 /// Emits `Cmd::SpawnEditor` which causes the TEA loop to break out, run
 /// the editor, and re-enter with the parsed result.
 pub fn start_create_flow(model: Model) -> (Model, Vec<Cmd>) {
+    let project = model.default_project.clone();
     (
         model,
         vec![Cmd::SpawnEditor {
             parent_id: None,
-            project: None,
+            project,
             content: None,
         }],
     )
@@ -303,32 +244,30 @@ pub fn start_create_flow(model: Model) -> (Model, Vec<Cmd>) {
 ///
 /// Emits `Cmd::SpawnEditor` with the parent's ID and project pre-filled.
 pub fn start_create_child_flow(model: Model) -> (Model, Vec<Cmd>) {
-    let (parent_id, project) = match &model.ticket_detail {
-        Some(detail) => {
-            let parent_id = detail.ticket_id.clone();
-            let project = detail
-                .data
-                .data()
-                .and_then(|d| d.detail.ticket.as_ref().map(|t| t.project.clone()))
-                .unwrap_or_default();
-            (parent_id, project)
-        }
-        None => return (model, vec![]),
+    let Some(detail) = &model.ticket_detail else {
+        return (model, vec![]);
     };
-
-    let project_opt = if project.is_empty() {
-        None
-    } else {
-        Some(project)
-    };
-
+    let parent_id = detail.ticket_id.clone();
+    let project = detail
+        .data
+        .data()
+        .map(|d| d.detail.ticket.project.clone())
+        .or_else(|| model.default_project.clone());
     (
         model,
         vec![Cmd::SpawnEditor {
             parent_id: Some(parent_id),
-            project: project_opt,
+            project,
             content: None,
         }],
+    )
+}
+
+/// Start editing a ticket: fetch it first, then open `$EDITOR` on it.
+pub fn start_edit_flow(model: Model, ticket_id: String) -> (Model, Vec<Cmd>) {
+    (
+        model,
+        vec![Cmd::Fetch(FetchCmd::TicketForEdit { ticket_id })],
     )
 }
 
@@ -337,42 +276,54 @@ mod tests {
     use super::*;
     use crate::model::{LoadState, TicketDetailData, TicketDetailModel, TicketTableModel};
 
-    #[test]
-    fn valid_parse() {
-        let content = "title: Fix the bug\ntype: code\npriority: 2\n---\nThis is the body.\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.title, "Fix the bug");
-        assert_eq!(ticket.ticket_type, "code");
-        assert_eq!(ticket.priority, 2);
-        assert_eq!(ticket.body, "This is the body.");
-        assert_eq!(ticket.project, "");
+    fn pending() -> PendingTicket {
+        PendingTicket {
+            project: "uruk".into(),
+            title: "Fix the bug".into(),
+            ticket_type: TicketType::Design,
+            priority: 1,
+            body: "Line one\n\nLine two".into(),
+            parent: Some("uruk-1".into()),
+            feature: Some("F-3".into()),
+            branch: Some("fix-bug".into()),
+        }
     }
 
     #[test]
-    fn missing_type_defaults_to_design() {
-        let content = "title: No type\npriority: 1\n---\nBody.\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.ticket_type, "design");
+    fn template_names_every_field() {
+        assert_eq!(
+            generate_template("uruk", Some("uruk-9")),
+            "title: <summarize>\nproject: uruk\ntype: task\npriority: 2\nparent: uruk-9\nfeature: \nbranch: \n---\n\n"
+        );
     }
 
     #[test]
-    fn type_aliases_normalize() {
+    fn pending_round_trips() {
+        let p = pending();
+        assert_eq!(parse_ticket_file(&serialize_pending(&p)), Some(p));
+    }
+
+    #[test]
+    fn empty_fields_are_none_and_defaults_apply() {
+        let parsed = parse_ticket_file("title: T\nparent: \n---\n").unwrap();
+        assert_eq!(parsed.project, "");
+        assert_eq!(parsed.parent, None);
+        assert_eq!(parsed.ticket_type, TicketType::Task);
+        assert_eq!(parsed.priority, 2);
+        assert_eq!(parsed.body, "");
+    }
+
+    #[test]
+    fn type_aliases_parse() {
         for (alias, expected) in [
-            ("c", "code"),
-            ("task", "code"),
-            ("epic", "code"),
-            ("code", "code"),
-            ("d", "design"),
-            ("design", "design"),
-            ("r", "reminder"),
-            ("reminder", "reminder"),
+            ("code", TicketType::Task),
+            ("t", TicketType::Task),
+            ("epic", TicketType::Task),
+            ("d", TicketType::Design),
+            ("r", TicketType::Reminder),
+            ("bogus", TicketType::Unknown),
         ] {
-            let content = format!("title: test\ntype: {alias}\npriority: 0\n---\n\n");
-            let ticket = parse_ticket_file(&content).unwrap();
-            assert_eq!(
-                ticket.ticket_type, expected,
-                "alias '{alias}' should normalize to '{expected}'"
-            );
+            assert_eq!(parse_ticket_type(alias), expected, "{alias}");
         }
     }
 
@@ -383,36 +334,29 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_template_returns_none() {
-        let template = generate_template();
-        assert!(parse_ticket_file(&template).is_none());
+    fn edit_template_leaves_project_out() {
+        let t = crate::test_support::ticket("uruk-2", "T");
+        let s = serialize_ticket(&t);
+        assert!(!s.contains("project:"));
+        assert!(s.starts_with("title: T\ntype: task\npriority: 2\n"));
     }
 
     #[test]
-    fn missing_title_defaults_to_empty() {
-        let content = "priority: 1\n---\nSome body text\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.title, "");
-        assert_eq!(ticket.priority, 1);
-        assert!(is_title_placeholder(&ticket.title));
-    }
-
-    #[test]
-    fn whitespace_trimming() {
-        let content = "title:   spaced out   \npriority:  3  \n---\n  body with spaces  \n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.title, "spaced out");
-        assert_eq!(ticket.priority, 3);
-        assert_eq!(ticket.body, "body with spaces");
-    }
-
-    #[test]
-    fn various_priority_values() {
-        for (input, expected) in [("0", 0), ("1", 1), ("-1", -1), ("100", 100)] {
-            let content = format!("title: test\npriority: {input}\n---\n\n");
-            let ticket = parse_ticket_file(&content).unwrap();
-            assert_eq!(ticket.priority, expected, "failed for input {input}");
-        }
+    fn diff_sends_only_changed_fields_and_clears_emptied_ones() {
+        let mut current = crate::test_support::ticket("uruk-2", "Old");
+        current.branch = Some("b".into());
+        current.body = "Body".into();
+        let mut edited = parse_ticket_file(&serialize_ticket(&current)).unwrap();
+        assert!(diff_update(&current, &edited).is_none(), "unchanged");
+        edited.title = "New".into();
+        edited.branch = None;
+        edited.feature = Some("F-1".into());
+        let update = diff_update(&current, &edited).unwrap();
+        let json = serde_json::to_value(&update).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"title": "New", "feature": "F-1", "branch": null})
+        );
     }
 
     #[test]
@@ -447,320 +391,38 @@ mod tests {
         assert!(is_title_placeholder("<summarize>"));
         assert!(is_title_placeholder("  <summarize>  "));
         assert!(is_title_placeholder(""));
-        assert!(is_title_placeholder("   "));
         assert!(!is_title_placeholder("A real title"));
     }
 
     #[test]
-    fn template_has_expected_format() {
-        let t = generate_template();
-        assert_eq!(
-            t,
-            "title: <summarize>\ntype: design\npriority: 0\nbranch: <ticket-id>\nmeta:\n    ref:\n---\n\n"
-        );
-    }
-
-    #[test]
-    fn template_ends_with_branch_placeholder_before_delimiter() {
-        let t = generate_template();
-        assert!(t.contains("\nbranch: <ticket-id>\nmeta:\n    ref:\n---\n"));
-    }
-
-    #[test]
-    fn serialize_basic() {
-        let output = serialize_to_template(
-            "ur",
-            "Fix the bug",
-            "code",
-            2,
-            None,
-            &Default::default(),
-            "This is the body.",
-        );
-        assert_eq!(
-            output,
-            "title: Fix the bug\ntype: code\npriority: 2\nbranch: <ticket-id>\nmeta:\n    ref:\n---\nThis is the body.\n"
-        );
-    }
-
-    #[test]
-    fn serialize_empty_body() {
-        let output =
-            serialize_to_template("ur", "A title", "code", 0, None, &Default::default(), "");
-        assert_eq!(
-            output,
-            "title: A title\ntype: code\npriority: 0\nbranch: <ticket-id>\nmeta:\n    ref:\n---\n\n"
-        );
-    }
-
-    #[test]
-    fn serialize_whitespace_only_body() {
-        let output = serialize_to_template(
-            "ur",
-            "A title",
-            "code",
-            1,
-            None,
-            &Default::default(),
-            "   \n  ",
-        );
-        assert_eq!(
-            output,
-            "title: A title\ntype: code\npriority: 1\nbranch: <ticket-id>\nmeta:\n    ref:\n---\n\n"
-        );
-    }
-
-    #[test]
-    fn serialize_with_branch_some() {
-        let output = serialize_to_template(
-            "ur",
-            "A title",
-            "code",
-            1,
-            Some("feature/foo"),
-            &Default::default(),
-            "body text",
-        );
-        assert_eq!(
-            output,
-            "title: A title\ntype: code\npriority: 1\nbranch: feature/foo\nmeta:\n    ref:\n---\nbody text\n"
-        );
-    }
-
-    #[test]
-    fn serialize_branch_none_emits_placeholder() {
-        let output = serialize_to_template("ur", "T", "code", 0, None, &Default::default(), "");
-        assert!(output.contains("branch: <ticket-id>"));
-    }
-
-    #[test]
-    fn parse_branch_absent_is_none() {
-        let content = "title: T\ntype: code\npriority: 0\n---\nbody\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.branch, None);
-    }
-
-    #[test]
-    fn parse_branch_placeholder_is_none() {
-        let content = "title: T\ntype: code\npriority: 0\nbranch: <ticket-id>\n---\nbody\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.branch, None);
-    }
-
-    #[test]
-    fn parse_branch_empty_is_none() {
-        let content = "title: T\ntype: code\npriority: 0\nbranch: \n---\nbody\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.branch, None);
-    }
-
-    #[test]
-    fn parse_branch_whitespace_is_none() {
-        let content = "title: T\ntype: code\npriority: 0\nbranch:    \n---\nbody\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.branch, None);
-    }
-
-    #[test]
-    fn parse_branch_value_is_some() {
-        let content = "title: T\ntype: code\npriority: 0\nbranch: feature/foo\n---\nbody\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.branch.as_deref(), Some("feature/foo"));
-    }
-
-    #[test]
-    fn round_trip_basic() {
-        let project = "ur";
-        let title = "Fix the bug";
-        let ticket_type = "code";
-        let priority = 2;
-        let body = "This is the body.";
-
-        let serialized = serialize_to_template(
-            project,
-            title,
-            ticket_type,
-            priority,
-            None,
-            &Default::default(),
-            body,
-        );
-        let parsed = parse_ticket_file(&serialized).unwrap();
-
-        assert_eq!(parsed.title, title);
-        assert_eq!(parsed.ticket_type, ticket_type);
-        assert_eq!(parsed.priority, priority);
-        assert_eq!(parsed.body, body);
-        assert_eq!(parsed.branch, None);
-        assert!(parsed.meta.is_empty());
-    }
-
-    #[test]
-    fn round_trip_empty_body() {
-        let serialized = serialize_to_template(
-            "proj",
-            "Empty body ticket",
-            "design",
-            0,
-            None,
-            &Default::default(),
-            "",
-        );
-        let parsed = parse_ticket_file(&serialized).unwrap();
-
-        assert_eq!(parsed.title, "Empty body ticket");
-        assert_eq!(parsed.ticket_type, "design");
-        assert_eq!(parsed.priority, 0);
-        assert_eq!(parsed.body, "");
-        assert_eq!(parsed.branch, None);
-        assert!(parsed.meta.is_empty());
-    }
-
-    #[test]
-    fn round_trip_special_characters() {
-        let body = "Some **markdown** with `code`\n\n---\n\nAnother section after delimiter";
-        let serialized = serialize_to_template(
-            "ur",
-            "Special chars",
-            "code",
-            3,
-            None,
-            &Default::default(),
-            body,
-        );
-        let parsed = parse_ticket_file(&serialized).unwrap();
-
-        assert_eq!(parsed.title, "Special chars");
-        assert_eq!(parsed.priority, 3);
-        // The parser splits on the first \n--- so subsequent --- are part of the body
-        assert_eq!(parsed.body, body.trim());
-    }
-
-    #[test]
-    fn round_trip_multiline_body() {
-        let body = "Line 1\nLine 2\nLine 3";
-        let serialized = serialize_to_template(
-            "ur",
-            "Multi-line",
-            "code",
-            1,
-            None,
-            &Default::default(),
-            body,
-        );
-        let parsed = parse_ticket_file(&serialized).unwrap();
-
-        assert_eq!(parsed.title, "Multi-line");
-        assert_eq!(parsed.priority, 1);
-        assert_eq!(parsed.body, body);
-    }
-
-    #[test]
-    fn round_trip_negative_priority() {
-        let serialized = serialize_to_template(
-            "ur",
-            "Negative prio",
-            "design",
-            -5,
-            None,
-            &Default::default(),
-            "body text",
-        );
-        let parsed = parse_ticket_file(&serialized).unwrap();
-
-        assert_eq!(parsed.title, "Negative prio");
-        assert_eq!(parsed.ticket_type, "design");
-        assert_eq!(parsed.priority, -5);
-        assert_eq!(parsed.body, "body text");
-    }
-
-    #[test]
-    fn round_trip_branch_some() {
-        let serialized = serialize_to_template(
-            "ur",
-            "With branch",
-            "code",
-            0,
-            Some("feature/foo"),
-            &Default::default(),
-            "body",
-        );
-        let parsed = parse_ticket_file(&serialized).unwrap();
-        assert_eq!(parsed.branch.as_deref(), Some("feature/foo"));
-    }
-
-    #[test]
-    fn round_trip_branch_none() {
-        let serialized = serialize_to_template(
-            "ur",
-            "No branch",
-            "code",
-            0,
-            None,
-            &Default::default(),
-            "body",
-        );
-        let parsed = parse_ticket_file(&serialized).unwrap();
-        assert_eq!(parsed.branch, None);
-    }
-
-    #[test]
-    fn start_create_flow_emits_spawn_editor() {
-        let model = Model::initial();
+    fn start_create_flow_uses_the_cwd_project() {
+        let mut model = Model::initial();
+        model.default_project = Some("uruk".into());
         let (_, cmds) = start_create_flow(model);
-        assert_eq!(cmds.len(), 1);
         match &cmds[0] {
             Cmd::SpawnEditor {
                 parent_id, project, ..
             } => {
                 assert!(parent_id.is_none());
-                assert!(project.is_none());
+                assert_eq!(project.as_deref(), Some("uruk"));
             }
             other => panic!("expected SpawnEditor, got {other:?}"),
         }
     }
 
-    fn make_detail_model(ticket_id: &str, project: &str) -> TicketDetailModel {
-        use ur_rpc::proto::ticket::{GetTicketResponse, Ticket};
-        TicketDetailModel {
-            ticket_id: ticket_id.to_string(),
+    #[test]
+    fn start_create_child_flow_uses_the_parents_project() {
+        let mut model = Model::initial();
+        model.ticket_detail = Some(TicketDetailModel {
+            ticket_id: "ur-abc".into(),
             data: LoadState::Loaded(TicketDetailData {
-                detail: GetTicketResponse {
-                    ticket: Some(Ticket {
-                        id: ticket_id.to_string(),
-                        title: "Parent".to_string(),
-                        body: String::new(),
-                        created_at: String::new(),
-                        updated_at: String::new(),
-                        project: project.to_string(),
-                        status: "open".to_string(),
-                        priority: 0,
-                        parent_id: String::new(),
-                        ticket_type: "task".to_string(),
-                        children_completed: 0,
-                        children_total: 0,
-                        depth: 0,
-                        branch: String::new(),
-                        dispatch_status: String::new(),
-                        blocked: false,
-                    }),
-                    activities: vec![],
-                    metadata: vec![],
-                    edges: vec![],
-                },
+                detail: crate::test_support::detail("ur-abc", "ur"),
             }),
             activities: LoadState::NotLoaded,
             children_table: TicketTableModel::empty(),
             show_closed: false,
-        }
-    }
-
-    #[test]
-    fn start_create_child_flow_with_project() {
-        let mut model = Model::initial();
-        model.ticket_detail = Some(make_detail_model("ur-abc", "ur"));
+        });
         let (_, cmds) = start_create_child_flow(model);
-        assert_eq!(cmds.len(), 1);
         match &cmds[0] {
             Cmd::SpawnEditor {
                 parent_id, project, ..
@@ -774,261 +436,7 @@ mod tests {
 
     #[test]
     fn start_create_child_flow_without_detail() {
-        let model = Model::initial();
-        let (_, cmds) = start_create_child_flow(model);
+        let (_, cmds) = start_create_child_flow(Model::initial());
         assert!(cmds.is_empty());
-    }
-
-    // --- Meta block tests ---
-
-    #[test]
-    fn parse_meta_empty_values_are_dropped() {
-        // The default template has `ref:` with no value — should yield empty meta.
-        let content =
-            "title: T\ntype: code\npriority: 0\nbranch: <ticket-id>\nmeta:\n    ref:\n---\nbody\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert!(ticket.meta.is_empty());
-    }
-
-    #[test]
-    fn parse_meta_single_ref() {
-        let content = format!(
-            "title: T\ntype: code\npriority: 0\nbranch: <ticket-id>\nmeta:\n    {}: PROJ-123\n---\nbody\n",
-            ur_rpc::ticket_meta::REF
-        );
-        let ticket = parse_ticket_file(&content).unwrap();
-        assert_eq!(
-            ticket
-                .meta
-                .get(ur_rpc::ticket_meta::REF)
-                .map(|s| s.as_str()),
-            Some("PROJ-123")
-        );
-    }
-
-    #[test]
-    fn parse_meta_ref_with_spaces_in_value() {
-        let content = format!(
-            "title: T\ntype: code\npriority: 0\nbranch: <ticket-id>\nmeta:\n    {}: hello world\n---\nbody\n",
-            ur_rpc::ticket_meta::REF
-        );
-        let ticket = parse_ticket_file(&content).unwrap();
-        assert_eq!(
-            ticket
-                .meta
-                .get(ur_rpc::ticket_meta::REF)
-                .map(|s| s.as_str()),
-            Some("hello world")
-        );
-    }
-
-    #[test]
-    fn parse_meta_ref_with_surrounding_whitespace() {
-        let content = format!(
-            "title: T\ntype: code\npriority: 0\nbranch: <ticket-id>\nmeta:\n    {}:   PROJ-123   \n---\nbody\n",
-            ur_rpc::ticket_meta::REF
-        );
-        let ticket = parse_ticket_file(&content).unwrap();
-        assert_eq!(
-            ticket
-                .meta
-                .get(ur_rpc::ticket_meta::REF)
-                .map(|s| s.as_str()),
-            Some("PROJ-123")
-        );
-    }
-
-    #[test]
-    fn parse_meta_multiple_keys() {
-        let content = "title: T\ntype: code\npriority: 0\nbranch: <ticket-id>\nmeta:\n    alpha: val1\n    beta: val2\n    gamma: val3\n---\nbody\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.meta.get("alpha").map(|s| s.as_str()), Some("val1"));
-        assert_eq!(ticket.meta.get("beta").map(|s| s.as_str()), Some("val2"));
-        assert_eq!(ticket.meta.get("gamma").map(|s| s.as_str()), Some("val3"));
-    }
-
-    #[test]
-    fn serialize_meta_empty_emits_ref_placeholder() {
-        let output = serialize_to_template("ur", "T", "code", 0, None, &Default::default(), "body");
-        assert!(output.contains(&format!("meta:\n    {}:\n", ur_rpc::ticket_meta::REF)));
-    }
-
-    #[test]
-    fn serialize_meta_with_entries_emits_sorted() {
-        let mut meta = BTreeMap::new();
-        meta.insert(ur_rpc::ticket_meta::REF.to_string(), "PROJ-42".to_string());
-        meta.insert("zzz".to_string(), "last".to_string());
-        meta.insert("aaa".to_string(), "first".to_string());
-        let output = serialize_to_template("ur", "T", "code", 0, None, &meta, "body");
-        // BTreeMap sorts alphabetically: aaa, ref, zzz
-        assert!(output.contains("meta:\n    aaa: first\n    ref: PROJ-42\n    zzz: last\n"));
-    }
-
-    #[test]
-    fn round_trip_meta_empty() {
-        let serialized =
-            serialize_to_template("ur", "T", "code", 0, None, &Default::default(), "body");
-        let parsed = parse_ticket_file(&serialized).unwrap();
-        assert!(parsed.meta.is_empty());
-    }
-
-    #[test]
-    fn round_trip_meta_single_ref() {
-        let mut meta = BTreeMap::new();
-        meta.insert(ur_rpc::ticket_meta::REF.to_string(), "JIRA-99".to_string());
-        let serialized = serialize_to_template("ur", "T", "code", 0, None, &meta, "body");
-        let parsed = parse_ticket_file(&serialized).unwrap();
-        assert_eq!(
-            parsed
-                .meta
-                .get(ur_rpc::ticket_meta::REF)
-                .map(|s| s.as_str()),
-            Some("JIRA-99")
-        );
-        assert_eq!(parsed.meta.len(), 1);
-    }
-
-    #[test]
-    fn round_trip_meta_multiple_keys() {
-        let mut meta = BTreeMap::new();
-        meta.insert(ur_rpc::ticket_meta::REF.to_string(), "PROJ-1".to_string());
-        meta.insert("other".to_string(), "value".to_string());
-        let serialized = serialize_to_template("ur", "T", "code", 0, None, &meta, "body");
-        let parsed = parse_ticket_file(&serialized).unwrap();
-        assert_eq!(parsed.meta, meta);
-    }
-
-    #[test]
-    fn unchanged_template_with_meta_returns_none() {
-        // The template with the meta block should still return None for unchanged content.
-        let template = generate_template();
-        assert!(parse_ticket_file(&template).is_none());
-    }
-
-    #[test]
-    fn existing_tests_no_meta_field_still_pass() {
-        // Tickets with no meta block parse fine — meta defaults to empty.
-        let content = "title: Old ticket\ntype: code\npriority: 1\nbranch: feature/x\n---\nbody\n";
-        let ticket = parse_ticket_file(content).unwrap();
-        assert_eq!(ticket.title, "Old ticket");
-        assert!(ticket.meta.is_empty());
-    }
-
-    // --- compute_meta_diff tests ---
-
-    fn ref_key() -> String {
-        ur_rpc::ticket_meta::REF.to_owned()
-    }
-
-    /// Case 1: setting a previously-empty `ref` → meta_set entry.
-    #[test]
-    fn meta_diff_set_new_value() {
-        let server: BTreeMap<String, String> = BTreeMap::new();
-        let mut editor = BTreeMap::new();
-        editor.insert(ref_key(), "PROJ-42".to_owned());
-
-        let (meta_set, meta_delete) = compute_meta_diff(&server, &editor);
-        assert_eq!(meta_set, vec![(ref_key(), "PROJ-42".to_owned())]);
-        assert!(meta_delete.is_empty());
-    }
-
-    /// Case 2: changing an existing `ref` → meta_set with new value.
-    #[test]
-    fn meta_diff_change_existing_value() {
-        let mut server = BTreeMap::new();
-        server.insert(ref_key(), "OLD-1".to_owned());
-        let mut editor = BTreeMap::new();
-        editor.insert(ref_key(), "NEW-2".to_owned());
-
-        let (meta_set, meta_delete) = compute_meta_diff(&server, &editor);
-        assert_eq!(meta_set, vec![(ref_key(), "NEW-2".to_owned())]);
-        assert!(meta_delete.is_empty());
-    }
-
-    /// Case 3: clearing an existing `ref` → meta_delete entry.
-    #[test]
-    fn meta_diff_clear_existing_value() {
-        let mut server = BTreeMap::new();
-        server.insert(ref_key(), "JIRA-99".to_owned());
-        let editor: BTreeMap<String, String> = BTreeMap::new();
-
-        let (meta_set, meta_delete) = compute_meta_diff(&server, &editor);
-        assert!(meta_set.is_empty());
-        assert_eq!(meta_delete, vec![ref_key()]);
-    }
-
-    /// Case 4: unchanged `ref` → no diff entries.
-    #[test]
-    fn meta_diff_unchanged_value() {
-        let mut server = BTreeMap::new();
-        server.insert(ref_key(), "SAME-1".to_owned());
-        let mut editor = BTreeMap::new();
-        editor.insert(ref_key(), "SAME-1".to_owned());
-
-        let (meta_set, meta_delete) = compute_meta_diff(&server, &editor);
-        assert!(meta_set.is_empty());
-        assert!(meta_delete.is_empty());
-    }
-
-    /// Both server and editor have no value for `ref` → no diff entries.
-    #[test]
-    fn meta_diff_both_empty() {
-        let server: BTreeMap<String, String> = BTreeMap::new();
-        let editor: BTreeMap<String, String> = BTreeMap::new();
-
-        let (meta_set, meta_delete) = compute_meta_diff(&server, &editor);
-        assert!(meta_set.is_empty());
-        assert!(meta_delete.is_empty());
-    }
-
-    /// Allowlist guard: non-allowlisted keys in editor are NOT included in diff.
-    #[test]
-    fn meta_diff_allowlist_blocks_non_allowlisted_keys() {
-        let server: BTreeMap<String, String> = BTreeMap::new();
-        let mut editor = BTreeMap::new();
-        // These are non-allowlisted keys that must never be touched.
-        editor.insert("autoapprove".to_owned(), "true".to_owned());
-        editor.insert("pr_number".to_owned(), "123".to_owned());
-        editor.insert("gh_repo".to_owned(), "org/repo".to_owned());
-        editor.insert("feedback_mode".to_owned(), "now".to_owned());
-        editor.insert("noverify".to_owned(), "true".to_owned());
-
-        let (meta_set, meta_delete) = compute_meta_diff(&server, &editor);
-        assert!(
-            meta_set.is_empty(),
-            "non-allowlisted keys must not be set via editor diff"
-        );
-        assert!(meta_delete.is_empty());
-    }
-
-    /// Allowlist guard: non-allowlisted key on server side is not deleted even if
-    /// editor omits it.
-    #[test]
-    fn meta_diff_allowlist_does_not_delete_non_allowlisted_keys() {
-        let mut server = BTreeMap::new();
-        server.insert("autoapprove".to_owned(), "true".to_owned());
-        server.insert("pr_number".to_owned(), "42".to_owned());
-        let editor: BTreeMap<String, String> = BTreeMap::new();
-
-        let (meta_set, meta_delete) = compute_meta_diff(&server, &editor);
-        assert!(meta_set.is_empty());
-        assert!(
-            meta_delete.is_empty(),
-            "non-allowlisted keys must not be deleted via editor diff"
-        );
-    }
-
-    /// Mixed: allowlisted key changed, non-allowlisted key added → only allowlisted key in diff.
-    #[test]
-    fn meta_diff_mixed_keys_only_allowlisted_in_diff() {
-        let mut server = BTreeMap::new();
-        server.insert(ref_key(), "OLD".to_owned());
-        let mut editor = BTreeMap::new();
-        editor.insert(ref_key(), "NEW".to_owned());
-        editor.insert("autoapprove".to_owned(), "true".to_owned());
-
-        let (meta_set, meta_delete) = compute_meta_diff(&server, &editor);
-        assert_eq!(meta_set, vec![(ref_key(), "NEW".to_owned())]);
-        assert!(meta_delete.is_empty());
     }
 }

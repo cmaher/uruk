@@ -132,7 +132,8 @@ fn overlay_footer_commands(overlay: &ActiveOverlay) -> Vec<FooterCommand> {
         ActiveOverlay::QueryInput { .. } => text_input::footer_commands(),
         ActiveOverlay::ForceCloseConfirm { .. } => force_close_confirm::footer_commands(),
         ActiveOverlay::CreateActionMenu { .. } => create_action_menu::footer_commands(),
-        ActiveOverlay::ProjectInput { .. } => text_input::footer_commands(),
+        ActiveOverlay::ProjectPicker { .. } => super::components::project_picker::footer_commands(),
+        ActiveOverlay::ActivityInput { .. } => text_input::footer_commands(),
         ActiveOverlay::BranchInput { .. } => text_input::footer_commands(),
         ActiveOverlay::TitleInput { .. } => title_input::footer_commands(),
         ActiveOverlay::Settings { .. } => settings_overlay::footer_commands(),
@@ -203,8 +204,11 @@ fn render_active_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: 
         Some(ActiveOverlay::CreateActionMenu { .. }) => {
             render_create_action_menu(area, buf, ctx, model);
         }
-        Some(ActiveOverlay::ProjectInput { .. }) => {
-            render_text_input(area, buf, ctx, model, " Project ");
+        Some(ActiveOverlay::ProjectPicker { .. }) => {
+            super::components::project_picker::render_project_picker(area, buf, ctx, model);
+        }
+        Some(ActiveOverlay::ActivityInput { .. }) => {
+            render_text_input(area, buf, ctx, model, " Add activity ");
         }
         Some(ActiveOverlay::BranchInput { .. }) => {
             render_text_input(area, buf, ctx, model, " Branch ");
@@ -224,23 +228,10 @@ fn render_active_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::Keymap;
-    use crate::theme::Theme;
     use ratatui::{Terminal, backend::TestBackend};
-    use ur_config::TuiConfig;
 
     fn make_ctx() -> TuiContext {
-        let tui_config = TuiConfig::default();
-        let theme = Theme::resolve(&tui_config);
-        let keymap = Keymap::default();
-        TuiContext {
-            theme,
-            keymap,
-            projects: vec![],
-            tui_config: TuiConfig::default(),
-            config_dir: std::path::PathBuf::from("/tmp/test-urui"),
-            project_filter: None,
-        }
+        TuiContext::default()
     }
 
     #[test]

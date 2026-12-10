@@ -14,14 +14,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 crossterm = "0.28"
 pulldown-cmark = "0.12"
 ratatui = "0.29"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
-toml_edit = "0.22"
-tonic = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "registry"] }
-ur_config = { path = "../../ur/crates/ur_config" }
-ur_rpc = { path = "../../ur/crates/ur_rpc", features = ["retry"] }
 futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
 serde = { version = "1", features = ["derive"] }
@@ -32,12 +28,6 @@ url = "2"
 [lints.clippy]
 too_many_lines = "warn"
 excessive_nesting = "warn"
-# tonic::Status (~176 bytes) is the gRPC error type across the codebase, in
-# generated and hand-written code alike; boxing it would break `?` conversion.
-result_large_err = "allow"
-# Fires on every #[async_trait] expansion (it adds #[must_use] to methods that
-# return an already-#[must_use] boxed future), not on anything we write.
-double_must_use = "allow"
 
 [dev-dependencies]
 tempfile = "3"

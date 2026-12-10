@@ -241,7 +241,7 @@ fn truncate(s: &str, max_chars: usize) -> String {
 pub fn handle_activities_data(
     model: &mut Model,
     ticket_id: String,
-    result: Result<Vec<ur_rpc::proto::ticket::ActivityEntry>, String>,
+    result: Result<Vec<urukui::api::Activity>, String>,
 ) {
     let Some(ref mut activities_model) = model.ticket_activities else {
         return;
@@ -267,7 +267,7 @@ pub fn handle_activities_data(
 
 /// Rebuild the unique author list from activities.
 /// Index 0 is always "all". Authors appear in insertion order.
-fn rebuild_authors(activities: &[ur_rpc::proto::ticket::ActivityEntry]) -> Vec<String> {
+fn rebuild_authors(activities: &[urukui::api::Activity]) -> Vec<String> {
     let mut seen = Vec::new();
     seen.push("all".to_string());
     for entry in activities {
@@ -386,7 +386,7 @@ impl InputHandler for TicketActivitiesHandler {
 mod tests {
     use super::*;
     use crossterm::event::{KeyEventKind, KeyEventState};
-    use ur_rpc::proto::ticket::ActivityEntry;
+    use urukui::api::Activity as ActivityEntry;
 
     fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent {
@@ -399,10 +399,10 @@ mod tests {
 
     fn make_entry(author: &str, timestamp: &str, message: &str) -> ActivityEntry {
         ActivityEntry {
-            id: format!("act-{author}"),
             timestamp: timestamp.to_string(),
             author: author.to_string(),
             message: message.to_string(),
+            meta: Default::default(),
         }
     }
 

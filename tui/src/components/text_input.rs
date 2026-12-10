@@ -12,16 +12,16 @@ use crate::input::FooterCommand;
 use crate::model::{ActiveOverlay, Model};
 use crate::msg::{Msg, OverlayMsg};
 
-/// Handle a key event for the project input overlay.
+/// Handle a key event for the add-activity input overlay.
 ///
 /// All keys are captured (modal). Characters are appended to the buffer,
 /// Backspace deletes, Enter submits, Esc cancels.
 pub fn handle_key(key: KeyEvent) -> Msg {
     match key.code {
-        KeyCode::Esc => Msg::Overlay(OverlayMsg::ProjectInputCancelled),
-        KeyCode::Enter => Msg::Overlay(OverlayMsg::ProjectInputSubmitRequest),
-        KeyCode::Backspace => Msg::Overlay(OverlayMsg::ProjectInputBackspace),
-        KeyCode::Char(c) => Msg::Overlay(OverlayMsg::ProjectInputChar(c)),
+        KeyCode::Esc => Msg::Overlay(OverlayMsg::ActivityInputCancelled),
+        KeyCode::Enter => Msg::Overlay(OverlayMsg::ActivityInputSubmit),
+        KeyCode::Backspace => Msg::Overlay(OverlayMsg::ActivityInputBackspace),
+        KeyCode::Char(c) => Msg::Overlay(OverlayMsg::ActivityInputChar(c)),
         _ => Msg::Overlay(OverlayMsg::Consumed),
     }
 }
@@ -55,7 +55,7 @@ pub fn footer_commands() -> Vec<FooterCommand> {
 
 /// Render a text input overlay from the model state.
 ///
-/// `title` is the overlay border title (e.g. `" Project "`).
+/// `title` is the overlay border title (e.g. `" Activity "`).
 pub fn render_text_input(
     area: Rect,
     buf: &mut Buffer,
@@ -64,7 +64,7 @@ pub fn render_text_input(
     title: &str,
 ) {
     let buffer = match &model.active_overlay {
-        Some(ActiveOverlay::ProjectInput { buffer }) => buffer.as_str(),
+        Some(ActiveOverlay::ActivityInput { buffer, .. }) => buffer.as_str(),
         Some(ActiveOverlay::BranchInput { buffer, .. }) => buffer.as_str(),
         Some(ActiveOverlay::QueryInput { buffer }) => buffer.as_str(),
         _ => return,
@@ -105,7 +105,7 @@ mod tests {
     fn handle_key_esc_cancels() {
         assert!(matches!(
             handle_key(key(KeyCode::Esc)),
-            Msg::Overlay(OverlayMsg::ProjectInputCancelled)
+            Msg::Overlay(OverlayMsg::ActivityInputCancelled)
         ));
     }
 
@@ -113,7 +113,7 @@ mod tests {
     fn handle_key_enter_submits() {
         assert!(matches!(
             handle_key(key(KeyCode::Enter)),
-            Msg::Overlay(OverlayMsg::ProjectInputSubmitRequest)
+            Msg::Overlay(OverlayMsg::ActivityInputSubmit)
         ));
     }
 
@@ -121,7 +121,7 @@ mod tests {
     fn handle_key_backspace() {
         assert!(matches!(
             handle_key(key(KeyCode::Backspace)),
-            Msg::Overlay(OverlayMsg::ProjectInputBackspace)
+            Msg::Overlay(OverlayMsg::ActivityInputBackspace)
         ));
     }
 
@@ -129,7 +129,7 @@ mod tests {
     fn handle_key_char_input() {
         assert!(matches!(
             handle_key(key(KeyCode::Char('u'))),
-            Msg::Overlay(OverlayMsg::ProjectInputChar('u'))
+            Msg::Overlay(OverlayMsg::ActivityInputChar('u'))
         ));
     }
 

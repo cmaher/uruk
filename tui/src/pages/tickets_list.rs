@@ -171,6 +171,11 @@ pub fn select_view(model: &mut Model, view: View) -> Cmd {
     run_query(model, query)
 }
 
+/// Reload the list from its first server page (after a create or edit).
+pub fn refetch_first_page(model: &Model) -> Cmd {
+    list_query_cmd(&model.ticket_list.query, 0)
+}
+
 fn list_query_cmd(q: &str, offset: u32) -> Cmd {
     Cmd::Fetch(FetchCmd::QueryTickets {
         target: QueryTarget::List,
@@ -271,7 +276,7 @@ fn handle_priority(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = model.ticket_list.table.selected_ticket() {
         let msg = Msg::Overlay(OverlayMsg::OpenPriorityPicker {
             ticket_id: ticket.id.clone(),
-            current_priority: i64::from(ticket.priority),
+            current_priority: ticket.priority,
         });
         crate::update::update(model, msg)
     } else {
@@ -284,7 +289,7 @@ fn handle_type(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = model.ticket_list.table.selected_ticket() {
         let msg = Msg::Overlay(OverlayMsg::OpenTypeMenu {
             ticket_id: ticket.id.clone(),
-            current_type: crate::components::type_menu::type_key(ticket.ticket_type).to_string(),
+            current_type: ticket.ticket_type,
         });
         crate::update::update(model, msg)
     } else {
@@ -295,7 +300,7 @@ fn handle_type(model: Model) -> (Model, Vec<Cmd>) {
 /// Close the selected ticket, prompting for force close if it has open children.
 fn handle_close(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = model.ticket_list.table.selected_ticket() {
-        let open_children = (ticket.children_total - ticket.children_closed) as i32;
+        let open_children = ticket.children_total.saturating_sub(ticket.children_closed);
         if open_children > 0 {
             let msg = Msg::Overlay(OverlayMsg::OpenForceCloseConfirm {
                 ticket_id: ticket.id.clone(),
@@ -329,7 +334,7 @@ fn handle_open(model: Model) -> (Model, Vec<Cmd>) {
 fn handle_edit(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = model.ticket_list.table.selected_ticket() {
         let ticket_id = ticket.id.clone();
-        (model, vec![Cmd::EditTicket { ticket_id }])
+        crate::create_ticket::start_edit_flow(model, ticket_id)
     } else {
         (model, vec![])
     }
@@ -338,7 +343,7 @@ fn handle_edit(model: Model) -> (Model, Vec<Cmd>) {
 /// Open the goto menu for the selected ticket.
 fn handle_goto(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = model.ticket_list.table.selected_ticket() {
-        let targets = build_ticket_goto_targets(&ticket.id);
+        let targets = build_ticket_goto_targets(ticket);
         let msg = Msg::Overlay(OverlayMsg::OpenGotoMenu { targets });
         crate::update::update(model, msg)
     } else {
@@ -509,13 +514,21 @@ fn handle_action_key(code: KeyCode) -> Option<Msg> {
     }
 }
 
-/// Build goto targets for the currently selected ticket.
-pub fn build_ticket_goto_targets(ticket_id: &str) -> Vec<GotoTarget> {
-    vec![GotoTarget {
-        label: "Ticket Detail".to_string(),
-        screen: "ticket".to_string(),
-        id: ticket_id.to_string(),
-    }]
+/// Goto targets for the selected ticket: its detail, parent and feature.
+pub fn build_ticket_goto_targets(ticket: &urukui::api::Ticket) -> Vec<GotoTarget> {
+    let target = |label: String, screen: &str, id: &str| GotoTarget {
+        label,
+        screen: screen.to_string(),
+        id: id.to_string(),
+    };
+    let mut targets = vec![target("Ticket Detail".to_string(), "ticket", &ticket.id)];
+    if let Some(parent) = &ticket.parent {
+        targets.push(target(format!("Parent {parent}"), "ticket", parent));
+    }
+    if let Some(feature) = &ticket.feature {
+        targets.push(target(format!("Feature {feature}"), "feature", feature));
+    }
+    targets
 }
 
 #[cfg(test)]
@@ -859,8 +872,14 @@ mod tests {
 
     #[test]
     fn goto_targets_include_standard_options() {
-        let targets = build_ticket_goto_targets("ur-abc");
-        assert_eq!(targets.len(), 1);
-        assert!(targets.iter().any(|t| t.label == "Ticket Detail"));
+        let mut ticket = crate::test_support::ticket("ur-abc", "T");
+        assert_eq!(build_ticket_goto_targets(&ticket).len(), 1);
+        ticket.parent = Some("ur-p".into());
+        ticket.feature = Some("F-1".into());
+        let labels: Vec<_> = build_ticket_goto_targets(&ticket)
+            .into_iter()
+            .map(|t| t.label)
+            .collect();
+        assert_eq!(labels, ["Ticket Detail", "Parent ur-p", "Feature F-1"]);
     }
 }

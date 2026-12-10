@@ -7,10 +7,7 @@ use super::model::{
     BannerModel, LoadState, Model, StatusModel, TicketActivitiesData, TicketDetailData,
     TicketDetailModel, TicketTableModel,
 };
-use super::msg::{
-    DataMsg, Msg, NavMsg, OverlayMsg, QueryTarget, TicketOpMsg, TicketOpResultMsg, UiEventItem,
-};
-use super::navigation::TabId;
+use super::msg::{DataMsg, Msg, NavMsg, OverlayMsg, QueryTarget};
 
 /// Pure update function: given the current model and a message, produces a new
 /// model and a list of commands to execute.
@@ -28,14 +25,13 @@ pub fn update(model: Model, msg: Msg) -> (Model, Vec<Cmd>) {
         Msg::Tick => handle_tick(model),
         Msg::Data(data_msg) => handle_data(model, *data_msg),
         Msg::Nav(nav_msg) => handle_nav(model, nav_msg),
-        Msg::UiEvent(items) => handle_ui_event(model, items),
         Msg::BannerShow { message, variant } => handle_banner_show(model, message, variant),
         Msg::BannerDismiss => handle_banner_dismiss(model),
         Msg::StatusShow(text) => handle_status_show(model, text),
         Msg::StatusClear => handle_status_clear(model),
         Msg::Overlay(overlay_msg) => super::overlay_update::handle_overlay(model, overlay_msg),
-        Msg::TicketOp(op_msg) => handle_ticket_op(model, op_msg),
-        Msg::TicketOpResult(result_msg) => handle_ticket_op_result(model, result_msg),
+        Msg::TicketOp(op_msg) => super::ticket_ops::request(model, op_msg),
+        Msg::TicketOpResult(result) => super::ticket_ops::result(model, *result),
     }
 }
 
@@ -75,7 +71,7 @@ fn handle_key(model: Model, key: crossterm::event::KeyEvent) -> (Model, Vec<Cmd>
 fn dispatch_overlay_key(overlay: &ActiveOverlay, key: crossterm::event::KeyEvent) -> Msg {
     use super::components::{
         create_action_menu, force_close_confirm, goto_menu, help_overlay, priority_picker,
-        settings_overlay, text_input, title_input, type_menu,
+        project_picker, settings_overlay, text_input, title_input, type_menu,
     };
 
     match overlay {
@@ -86,7 +82,8 @@ fn dispatch_overlay_key(overlay: &ActiveOverlay, key: crossterm::event::KeyEvent
         ActiveOverlay::QueryInput { .. } => text_input::handle_query_key(key),
         ActiveOverlay::ForceCloseConfirm { .. } => force_close_confirm::handle_key(key),
         ActiveOverlay::CreateActionMenu { .. } => create_action_menu::handle_key(key),
-        ActiveOverlay::ProjectInput { .. } => text_input::handle_key(key),
+        ActiveOverlay::ProjectPicker { .. } => project_picker::handle_key(key),
+        ActiveOverlay::ActivityInput { .. } => text_input::handle_key(key),
         ActiveOverlay::BranchInput { .. } => {
             use crossterm::event::KeyCode;
             match key.code {
@@ -200,6 +197,8 @@ fn dispatch_page_nav(model: Model, nav_msg: NavMsg) -> Option<(Model, Vec<Cmd>)>
             | NavMsg::TicketDetailCreateChild
             | NavMsg::TicketDetailEdit
             | NavMsg::TicketDetailType
+            | NavMsg::TicketDetailAddActivity
+            | NavMsg::TicketDetailRank { .. }
     ) {
         return Some(super::pages::ticket_detail::handle_ticket_detail_nav(
             model, nav_msg,
@@ -364,102 +363,12 @@ fn handle_body_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
     (model, vec![])
 }
 
-/// Handle a tick: auto-dismiss expired banners and flush dirty tabs.
+/// Handle a tick: auto-dismiss expired banners.
 fn handle_tick(mut model: Model) -> (Model, Vec<Cmd>) {
-    let mut cmds = Vec::new();
-
-    // Check for banner auto-dismiss (success banners expire after timeout).
     if model.banner.as_ref().is_some_and(|b| b.is_expired()) {
         model.banner = None;
     }
-
-    if model.ui_event_throttle.should_flush() {
-        cmds = flush_throttle(&mut model);
-    }
-
-    (model, cmds)
-}
-
-/// Handle a batch of UI events from the server's event stream.
-///
-/// Maps entity types to the tabs whose data needs refreshing and accumulates
-/// them in the throttle. If no cooldown is active, flushes immediately.
-fn handle_ui_event(mut model: Model, items: Vec<UiEventItem>) -> (Model, Vec<Cmd>) {
-    // Filter events by project when a project filter is active. Entity IDs
-    // follow the `{project}-{hash}` convention, so we check the prefix.
-    let items: Vec<UiEventItem> = if let Some(ref project) = model.project_filter {
-        let prefix = format!("{project}-");
-        items
-            .into_iter()
-            .filter(|item| item.entity_id.starts_with(&prefix))
-            .collect()
-    } else {
-        items
-    };
-
-    let dirty_tabs = items
-        .iter()
-        .filter_map(|item| match item.entity_type.as_str() {
-            "ticket" => Some(TabId::Tickets),
-            _ => None,
-        });
-    model.ui_event_throttle.mark_dirty(dirty_tabs);
-
-    let cmds = if model.ui_event_throttle.should_flush() {
-        flush_throttle(&mut model)
-    } else {
-        vec![]
-    };
-    (model, cmds)
-}
-
-/// Flush the throttle: issue re-fetch commands for all dirty tabs.
-///
-/// For the active tab, issues a direct fetch command. For non-active tabs,
-/// the data will be marked stale on the next tab switch (the LoadState is
-/// set back to NotLoaded so it re-fetches when viewed).
-fn flush_throttle(model: &mut Model) -> Vec<Cmd> {
-    let result = model.ui_event_throttle.flush();
-    if result.dirty_tabs.is_empty() {
-        return vec![];
-    }
-
-    let active_tab = model.navigation_model.active_tab;
-    let mut cmds = Vec::new();
-
-    for tab in &result.dirty_tabs {
-        if *tab == active_tab {
-            cmds.push(fetch_cmd_for_tab(*tab, model));
-        } else {
-            invalidate_tab(*tab, model);
-        }
-    }
-    cmds
-}
-
-/// Return the appropriate fetch `Cmd` for a given tab.
-fn fetch_cmd_for_tab(tab: TabId, model: &Model) -> Cmd {
-    match tab {
-        TabId::Tickets => {
-            let list = Cmd::Fetch(FetchCmd::QueryTickets {
-                target: QueryTarget::List,
-                q: model.ticket_list.query.clone(),
-                offset: 0,
-            });
-            // If a ticket detail is open, also re-fetch it.
-            let detail = super::pages::ticket_detail::build_detail_fetch_cmd(model);
-            Cmd::batch(vec![list, detail])
-        }
-        TabId::Help => Cmd::None, // static content, no fetch needed
-    }
-}
-
-/// Set a non-active tab's data back to `NotLoaded` so it re-fetches when viewed.
-fn invalidate_tab(tab: TabId, model: &mut Model) {
-    match tab {
-        TabId::Tickets => model.ticket_list.data = LoadState::NotLoaded,
-        TabId::Help => {} // static content, nothing to invalidate
-    }
+    (model, vec![])
 }
 
 /// Show a banner: set the model's banner state.
@@ -494,97 +403,6 @@ fn handle_status_clear(mut model: Model) -> (Model, Vec<Cmd>) {
     (model, vec![])
 }
 
-/// Handle a ticket operation request: return the Cmd to execute and set a
-/// status message while the operation is in flight.
-fn handle_ticket_op(model: Model, op: TicketOpMsg) -> (Model, Vec<Cmd>) {
-    let status_text = match &op {
-        TicketOpMsg::Close { ticket_id } => format!("Closing {ticket_id}..."),
-        TicketOpMsg::ForceClose { ticket_id } => format!("Force-closing {ticket_id}..."),
-        TicketOpMsg::SetPriority {
-            ticket_id,
-            priority,
-        } => format!("Setting P{priority} on {ticket_id}..."),
-        TicketOpMsg::SetType {
-            ticket_id,
-            ticket_type,
-        } => format!("Setting type to {ticket_type} on {ticket_id}..."),
-        TicketOpMsg::Create { pending } => format!("Creating ticket in {}...", pending.project),
-        TicketOpMsg::Open { ticket_id } => format!("Reopening {ticket_id}..."),
-        TicketOpMsg::SetBranch { ticket_id, branch } => {
-            if branch.is_empty() {
-                format!("Clearing branch on {ticket_id}...")
-            } else {
-                format!("Setting branch to {branch} on {ticket_id}...")
-            }
-        }
-        TicketOpMsg::UpdateFields { ticket_id, .. } => {
-            format!("Updating {ticket_id}...")
-        }
-    };
-
-    // Feed through update to set the status and issue the command.
-    let (model, mut cmds) = update(model, Msg::StatusShow(status_text));
-    cmds.push(Cmd::TicketOp(op));
-    (model, cmds)
-}
-
-/// Handle a ticket operation result: clear status, show banner.
-///
-/// Success results show an auto-dismissing success banner.
-/// Error results show a sticky error banner.
-/// Priority-set success is silent (no banner) since the UI updates via events.
-fn handle_ticket_op_result(model: Model, result_msg: TicketOpResultMsg) -> (Model, Vec<Cmd>) {
-    use super::components::banner::BannerVariant;
-
-    let (model, _) = update(model, Msg::StatusClear);
-
-    let (result, silent_on_success, pending) = match result_msg {
-        TicketOpResultMsg::Closed { result } => (result, false, None),
-        TicketOpResultMsg::ForceClosed { result } => (result, true, None),
-        TicketOpResultMsg::PrioritySet { result } => (result, true, None),
-        TicketOpResultMsg::TypeSet { result } => (result, true, None),
-        TicketOpResultMsg::BranchSet { result } => (result, false, None),
-        TicketOpResultMsg::Created { result, pending } => (result, false, pending),
-        TicketOpResultMsg::Opened { result } => (result, false, None),
-        TicketOpResultMsg::Updated { result } => (result, false, None),
-    };
-
-    match result {
-        Ok(message) => {
-            if silent_on_success {
-                (model, vec![])
-            } else {
-                update(
-                    model,
-                    Msg::BannerShow {
-                        message,
-                        variant: BannerVariant::Success,
-                    },
-                )
-            }
-        }
-        Err(message) => {
-            let (model, mut cmds) = update(
-                model,
-                Msg::BannerShow {
-                    message,
-                    variant: BannerVariant::Error,
-                },
-            );
-            if let Some(pending) = pending {
-                let (model, overlay_cmds) = update(
-                    model,
-                    Msg::Overlay(OverlayMsg::OpenCreateActionMenu { pending }),
-                );
-                cmds.extend(overlay_cmds);
-                (model, cmds)
-            } else {
-                (model, cmds)
-            }
-        }
-    }
-}
-
 /// Handle a data message by updating the appropriate sub-model's `LoadState`.
 fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
     match data_msg {
@@ -609,11 +427,26 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
         }
         DataMsg::DetailLoaded(result) => {
             if let Some(ref mut detail_model) = model.ticket_detail {
-                detail_model.data = match *result {
-                    Ok(detail) => LoadState::Loaded(TicketDetailData { detail }),
+                detail_model.data = match result {
+                    Ok(detail) => LoadState::Loaded(TicketDetailData { detail: *detail }),
                     Err(e) => LoadState::Error(e),
                 };
             }
+        }
+        DataMsg::EditLoaded(Ok(detail)) => return (model, vec![Cmd::EditTicket { detail }]),
+        DataMsg::EditLoaded(Err(e)) | DataMsg::CwdResolved(Err(e)) => {
+            let variant = super::components::banner::BannerVariant::Error;
+            return update(
+                model,
+                Msg::BannerShow {
+                    message: e,
+                    variant,
+                },
+            );
+        }
+        DataMsg::CwdResolved(Ok(project)) => model.default_project = project,
+        DataMsg::ProjectsLoaded(result) => {
+            return (super::overlay_update::apply_projects(model, result), vec![]);
         }
         DataMsg::ActivitiesLoaded { ticket_id, result } => {
             if let Some(ref mut detail_model) = model.ticket_detail
@@ -661,7 +494,6 @@ pub fn start_ticket_detail_fetch(model: &mut Model, ticket_id: String) -> Cmd {
 #[cfg(test)]
 mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
-    use ur_rpc::proto::ticket::GetTicketResponse;
 
     use super::*;
 
@@ -692,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn tick_is_noop_when_no_dirty_tabs() {
+    fn tick_is_noop_without_a_banner() {
         let model = Model::initial();
         let (new_model, cmds) = update(model, Msg::Tick);
         assert!(!new_model.should_quit);
@@ -750,8 +582,8 @@ mod tests {
             children_table: TicketTableModel::empty(),
             show_closed: false,
         });
-        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Box::new(Ok(
-            GetTicketResponse::default(),
+        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Ok(Box::new(
+            crate::test_support::detail("ur-abc", "ur"),
         )))));
         let (new_model, _) = update(model, msg);
         let detail = new_model.ticket_detail.unwrap();
@@ -762,8 +594,8 @@ mod tests {
     fn data_detail_loaded_ignored_when_no_detail_model() {
         let model = Model::initial();
         assert!(model.ticket_detail.is_none());
-        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Box::new(Ok(
-            GetTicketResponse::default(),
+        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Ok(Box::new(
+            crate::test_support::detail("ur-abc", "ur"),
         )))));
         let (new_model, _) = update(model, msg);
         // No detail model to update, so it remains None
@@ -946,105 +778,6 @@ mod tests {
         let (new_model, cmds) = update(model, Msg::Nav(NavMsg::Goto(PageId::TicketList)));
         assert_eq!(new_model.navigation_model.active_stack_depth(), 1);
         assert!(cmds.is_empty());
-    }
-
-    #[test]
-    fn ui_event_ticket_triggers_fetch_for_active_tab() {
-        // Active tab is Tickets by default, so a ticket event should produce a fetch.
-        let model = Model::initial();
-        let msg = Msg::UiEvent(vec![UiEventItem {
-            entity_type: "ticket".to_string(),
-            entity_id: "ur-abc".to_string(),
-        }]);
-        let (new_model, cmds) = update(model, msg);
-        // Throttle should have flushed (no prior cooldown).
-        assert!(new_model.ui_event_throttle.dirty.is_empty());
-        assert!(!cmds.is_empty());
-    }
-
-    #[test]
-    fn ui_event_throttle_accumulates_during_cooldown() {
-        let model = Model::initial();
-        // First event: flushes immediately (no cooldown).
-        let msg = Msg::UiEvent(vec![UiEventItem {
-            entity_type: "ticket".to_string(),
-            entity_id: "ur-1".to_string(),
-        }]);
-        let (model, _) = update(model, msg);
-
-        // Cooldown is now active. Second event should accumulate.
-        let msg2 = Msg::UiEvent(vec![UiEventItem {
-            entity_type: "ticket".to_string(),
-            entity_id: "ur-2".to_string(),
-        }]);
-        let (new_model, cmds) = update(model, msg2);
-        // Tickets tab should be dirty but not flushed (in cooldown).
-        assert!(new_model.ui_event_throttle.dirty.contains(&TabId::Tickets));
-        assert!(cmds.is_empty());
-    }
-
-    #[test]
-    fn tick_flushes_throttle_after_cooldown() {
-        use std::time::{Duration, Instant};
-
-        let mut model = Model::initial();
-        // Simulate dirty tabs with an expired cooldown.
-        model.ui_event_throttle.mark_dirty([TabId::Tickets]);
-        model.ui_event_throttle.cooldown_start = Some(Instant::now() - Duration::from_millis(300));
-
-        let (new_model, cmds) = update(model, Msg::Tick);
-        assert!(new_model.ui_event_throttle.dirty.is_empty());
-        assert!(!cmds.is_empty());
-    }
-
-    #[test]
-    fn tick_does_not_flush_during_cooldown() {
-        use std::time::Instant;
-
-        let mut model = Model::initial();
-        // Simulate dirty tabs with an active cooldown.
-        model.ui_event_throttle.mark_dirty([TabId::Tickets]);
-        model.ui_event_throttle.cooldown_start = Some(Instant::now());
-
-        let (new_model, cmds) = update(model, Msg::Tick);
-        assert!(!new_model.ui_event_throttle.dirty.is_empty());
-        assert!(cmds.is_empty());
-    }
-
-    #[test]
-    fn ui_event_unknown_type_is_noop() {
-        let model = Model::initial();
-        let msg = Msg::UiEvent(vec![UiEventItem {
-            entity_type: "unknown".to_string(),
-            entity_id: "x".to_string(),
-        }]);
-        let (new_model, cmds) = update(model, msg);
-        assert!(new_model.ui_event_throttle.dirty.is_empty());
-        assert!(cmds.is_empty());
-    }
-
-    #[test]
-    fn ui_event_empty_batch_is_noop() {
-        let model = Model::initial();
-        let msg = Msg::UiEvent(vec![]);
-        let (new_model, cmds) = update(model, msg);
-        assert!(new_model.ui_event_throttle.dirty.is_empty());
-        assert!(cmds.is_empty());
-    }
-
-    #[test]
-    fn fetch_cmd_for_tab_includes_detail_refetch() {
-        let mut model = Model::initial();
-        model.ticket_detail = Some(TicketDetailModel {
-            ticket_id: "ur-det".to_string(),
-            data: LoadState::Loading,
-            activities: LoadState::Loading,
-            children_table: TicketTableModel::empty(),
-            show_closed: false,
-        });
-        let cmd = fetch_cmd_for_tab(TabId::Tickets, &model);
-        // Should be a Batch containing ticket list + detail + activities.
-        assert!(matches!(cmd, Cmd::Batch(_)));
     }
 
     #[test]
@@ -1254,315 +987,14 @@ mod tests {
         assert!(new_model.banner.is_none());
     }
 
-    // ── Ticket operation tests ──────────────────────────────────────
-
     #[test]
-    fn ticket_op_close_sets_status_and_produces_cmd() {
-        use crate::msg::TicketOpMsg;
-        let model = Model::initial();
-        let (new_model, cmds) = update(
-            model,
-            Msg::TicketOp(TicketOpMsg::Close {
-                ticket_id: "ur-xyz".into(),
-            }),
-        );
-        assert!(new_model.status.is_some());
-        assert!(new_model.status.as_ref().unwrap().text.contains("Closing"));
-        assert!(cmds.iter().any(|c| matches!(c, Cmd::TicketOp(_))));
-    }
-
-    #[test]
-    fn ticket_op_force_close_sets_status() {
-        use crate::msg::TicketOpMsg;
-        let model = Model::initial();
-        let (new_model, cmds) = update(
-            model,
-            Msg::TicketOp(TicketOpMsg::ForceClose {
-                ticket_id: "ur-fc".into(),
-            }),
-        );
-        assert!(new_model.status.is_some());
-        assert!(
-            new_model
-                .status
-                .as_ref()
-                .unwrap()
-                .text
-                .contains("Force-closing")
-        );
-        assert!(cmds.iter().any(|c| matches!(c, Cmd::TicketOp(_))));
-    }
-
-    #[test]
-    fn ticket_op_set_priority_sets_status() {
-        use crate::msg::TicketOpMsg;
-        let model = Model::initial();
-        let (new_model, cmds) = update(
-            model,
-            Msg::TicketOp(TicketOpMsg::SetPriority {
-                ticket_id: "ur-pri".into(),
-                priority: 2,
-            }),
-        );
-        assert!(new_model.status.is_some());
-        assert!(new_model.status.as_ref().unwrap().text.contains("P2"));
-        assert!(cmds.iter().any(|c| matches!(c, Cmd::TicketOp(_))));
-    }
-
-    #[test]
-    fn ticket_op_create_sets_status() {
-        use crate::msg::{PendingTicket, TicketOpMsg};
-        let model = Model::initial();
-        let (new_model, cmds) = update(
-            model,
-            Msg::TicketOp(TicketOpMsg::Create {
-                pending: PendingTicket {
-                    project: "ur".into(),
-                    title: "Test ticket".into(),
-                    ticket_type: "code".into(),
-                    priority: 0,
-                    body: String::new(),
-                    parent_id: None,
-                    branch: None,
-                    meta: Default::default(),
-                },
-            }),
-        );
-        assert!(new_model.status.is_some());
-        assert!(new_model.status.as_ref().unwrap().text.contains("Creating"));
-        assert!(cmds.iter().any(|c| matches!(c, Cmd::TicketOp(_))));
-    }
-
-    // ── Ticket operation result tests ───────────────────────────────
-
-    #[test]
-    fn ticket_op_result_closed_success_shows_banner() {
-        use super::super::components::banner::BannerVariant;
-        use crate::msg::TicketOpResultMsg;
-        let model = Model::initial();
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::Closed {
-                result: Ok("ur-abc → closed".into()),
-            }),
-        );
-        assert!(new_model.banner.is_some());
-        assert_eq!(
-            new_model.banner.as_ref().unwrap().variant,
-            BannerVariant::Success
-        );
-    }
-
-    #[test]
-    fn ticket_op_result_force_closed_success_is_silent() {
-        use crate::msg::TicketOpResultMsg;
-        let model = Model::initial();
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::ForceClosed {
-                result: Ok("ur-abc → closed (force)".into()),
-            }),
-        );
-        // Force close success is silent (no banner).
-        assert!(new_model.banner.is_none());
-        assert!(new_model.status.is_none());
-    }
-
-    #[test]
-    fn ticket_op_result_force_closed_error_shows_banner() {
-        use super::super::components::banner::BannerVariant;
-        use crate::msg::TicketOpResultMsg;
-        let model = Model::initial();
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::ForceClosed {
-                result: Err("rpc failed".into()),
-            }),
-        );
-        assert!(new_model.banner.is_some());
-        assert_eq!(
-            new_model.banner.as_ref().unwrap().variant,
-            BannerVariant::Error
-        );
-    }
-
-    #[test]
-    fn ticket_op_result_priority_set_success_is_silent() {
-        use crate::msg::TicketOpResultMsg;
-        let model = Model::initial();
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::PrioritySet {
-                result: Ok("Priority set to P2 for ur-abc".into()),
-            }),
-        );
-        // Priority set success is silent.
-        assert!(new_model.banner.is_none());
-    }
-
-    #[test]
-    fn ticket_op_result_priority_set_error_shows_banner() {
-        use super::super::components::banner::BannerVariant;
-        use crate::msg::TicketOpResultMsg;
-        let model = Model::initial();
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::PrioritySet {
-                result: Err("update failed".into()),
-            }),
-        );
-        assert!(new_model.banner.is_some());
-        assert_eq!(
-            new_model.banner.as_ref().unwrap().variant,
-            BannerVariant::Error
-        );
-    }
-
-    #[test]
-    fn ticket_op_result_created_success_shows_banner() {
-        use super::super::components::banner::BannerVariant;
-        use crate::msg::TicketOpResultMsg;
-        let model = Model::initial();
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::Created {
-                result: Ok("Created ur-new".into()),
-                pending: None,
-            }),
-        );
-        assert!(new_model.banner.is_some());
-        assert_eq!(
-            new_model.banner.as_ref().unwrap().variant,
-            BannerVariant::Success
-        );
-    }
-
-    #[test]
-    fn ticket_op_result_created_error_shows_banner_and_action_menu() {
-        use super::super::components::banner::BannerVariant;
-        use crate::model::ActiveOverlay;
-        use crate::msg::{PendingTicket, TicketOpResultMsg};
-        let model = Model::initial();
-        let pending = PendingTicket {
-            project: "ur".into(),
-            title: "Test ticket".into(),
-            ticket_type: "code".into(),
-            priority: 0,
-            body: "Some body".into(),
-            parent_id: None,
-            branch: None,
-            meta: Default::default(),
-        };
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::Created {
-                result: Err("connection refused".into()),
-                pending: Some(pending),
-            }),
-        );
-        // Error banner is shown
-        assert!(new_model.banner.is_some());
-        assert_eq!(
-            new_model.banner.as_ref().unwrap().variant,
-            BannerVariant::Error
-        );
-        // Create action menu is re-opened with the preserved pending ticket
-        assert!(matches!(
-            new_model.active_overlay,
-            Some(ActiveOverlay::CreateActionMenu { .. })
-        ));
-    }
-
-    #[test]
-    fn ticket_op_result_created_error_without_pending_shows_only_banner() {
-        use super::super::components::banner::BannerVariant;
-        use crate::msg::TicketOpResultMsg;
-        let model = Model::initial();
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::Created {
-                result: Err("connection refused".into()),
-                pending: None,
-            }),
-        );
-        assert!(new_model.banner.is_some());
-        assert_eq!(
-            new_model.banner.as_ref().unwrap().variant,
-            BannerVariant::Error
-        );
-        assert!(new_model.active_overlay.is_none());
-    }
-
-    #[test]
-    fn ticket_op_result_clears_status_before_banner() {
-        use crate::msg::TicketOpResultMsg;
-        // Set a status first, then handle a result.
-        let model = Model::initial();
-        let (model, _) = update(model, Msg::StatusShow("In progress...".into()));
-        assert!(model.status.is_some());
-
-        let (new_model, _) = update(
-            model,
-            Msg::TicketOpResult(TicketOpResultMsg::Closed {
-                result: Ok("Done".into()),
-            }),
-        );
-        assert!(new_model.status.is_none());
-    }
-
-    // --- Project filter tests for handle_ui_event ---
-
-    #[test]
-    fn ui_event_project_filter_drops_non_matching_events() {
-        let mut model = Model::initial();
-        model.project_filter = Some("ur".to_string());
-
-        let msg = Msg::UiEvent(vec![UiEventItem {
-            entity_type: "ticket".to_string(),
-            entity_id: "other-abc".to_string(),
-        }]);
-        let (new_model, cmds) = update(model, msg);
-
-        // Filtered event should not mark any tabs dirty.
-        assert!(new_model.ui_event_throttle.dirty.is_empty());
-        assert!(cmds.is_empty());
-    }
-
-    #[test]
-    fn ui_event_project_filter_keeps_matching_events() {
-        let mut model = Model::initial();
-        model.project_filter = Some("ur".to_string());
-
-        let msg = Msg::UiEvent(vec![UiEventItem {
-            entity_type: "ticket".to_string(),
-            entity_id: "ur-abc".to_string(),
-        }]);
-        let (new_model, cmds) = update(model, msg);
-
-        // Matching event should flush (no prior cooldown) and produce fetch cmds.
-        assert!(new_model.ui_event_throttle.dirty.is_empty());
-        assert!(!cmds.is_empty());
-    }
-
-    #[test]
-    fn ui_event_no_project_filter_keeps_all_events() {
-        let model = Model::initial();
-        assert!(model.project_filter.is_none());
-
-        let msg = Msg::UiEvent(vec![
-            UiEventItem {
-                entity_type: "ticket".to_string(),
-                entity_id: "other-abc".to_string(),
-            },
-            UiEventItem {
-                entity_type: "ticket".to_string(),
-                entity_id: "ur-xyz".to_string(),
-            },
-        ]);
-        let (new_model, cmds) = update(model, msg);
-
-        // Both events should pass through; throttle flushed (Tickets tab active).
-        assert!(new_model.ui_event_throttle.dirty.is_empty());
-        assert!(!cmds.is_empty());
+    fn edit_loaded_opens_the_editor_and_cwd_sets_default_project() {
+        let detail = Box::new(crate::test_support::detail("p-1", "p"));
+        let msg = Msg::Data(Box::new(DataMsg::EditLoaded(Ok(detail))));
+        let (model, cmds) = update(Model::initial(), msg);
+        assert!(matches!(cmds[0], Cmd::EditTicket { .. }));
+        let msg = Msg::Data(Box::new(DataMsg::CwdResolved(Ok(Some("p".into())))));
+        let (model, _) = update(model, msg);
+        assert_eq!(model.default_project.as_deref(), Some("p"));
     }
 }

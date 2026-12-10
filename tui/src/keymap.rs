@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ur_config::KeymapOverrides;
 
 /// Tab identifier for tab-switching actions in the keymap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,8 +43,6 @@ pub struct KeyBinding {
 /// Maps raw `KeyEvent`s to semantic `Action`s.
 ///
 /// The default keymap provides vim-style and arrow-key bindings.
-/// When a `KeymapOverrides` config is applied via [`Keymap::from_config`],
-/// all defaults are fully replaced — there is no merging.
 #[derive(Debug, Clone)]
 pub struct Keymap {
     bindings: HashMap<KeyBinding, Action>,
@@ -131,7 +128,6 @@ fn insert_navigation_bindings(bindings: &mut HashMap<KeyBinding, Action>) {
 
 /// Insert Ctrl-F (page forward) and Ctrl-B (page backward) bindings.
 ///
-/// These are always present regardless of user `KeymapOverrides`.
 fn insert_ctrl_page_bindings(bindings: &mut HashMap<KeyBinding, Action>) {
     bindings.insert(
         KeyBinding {
@@ -150,7 +146,6 @@ fn insert_ctrl_page_bindings(bindings: &mut HashMap<KeyBinding, Action>) {
 }
 
 /// Insert fixed action bindings: tabs, refresh, settings.
-/// These are not overridable via KeymapOverrides.
 fn insert_fixed_action_bindings(bindings: &mut HashMap<KeyBinding, Action>) {
     insert_tab_and_ui_bindings(bindings);
     insert_ticket_navigation_bindings(bindings);
@@ -327,56 +322,7 @@ fn insert_ticket_action_bindings(bindings: &mut HashMap<KeyBinding, Action>) {
     );
 }
 
-/// Insert ticket action bindings that are NOT overridable via `KeymapOverrides`.
-/// Select, Back, and Quit are handled via overrides; the rest are always present.
-fn insert_non_overridable_ticket_bindings(bindings: &mut HashMap<KeyBinding, Action>) {
-    for (ch, mods, action) in [
-        ('B', KeyModifiers::SHIFT, Action::SetBranch),
-        ('P', KeyModifiers::SHIFT, Action::SetPriority),
-        ('X', KeyModifiers::SHIFT, Action::CloseTicket),
-        ('O', KeyModifiers::SHIFT, Action::OpenTicket),
-        ('C', KeyModifiers::SHIFT, Action::CreateTicket),
-        ('a', KeyModifiers::NONE, Action::OpenActivities),
-        ('d', KeyModifiers::NONE, Action::OpenDescription),
-        ('g', KeyModifiers::NONE, Action::Goto),
-        ('v', KeyModifiers::NONE, Action::PickView),
-        ('/', KeyModifiers::NONE, Action::EditQuery),
-    ] {
-        bindings.insert(
-            KeyBinding {
-                code: KeyCode::Char(ch),
-                modifiers: mods,
-            },
-            action,
-        );
-    }
-}
-
 impl Keymap {
-    /// Build a keymap from user-supplied config overrides.
-    ///
-    /// This **fully replaces** the default keymap — only bindings explicitly
-    /// specified in the overrides will be present.
-    pub fn from_config(overrides: KeymapOverrides) -> Self {
-        let mut bindings = HashMap::new();
-
-        insert_bindings(&mut bindings, overrides.scroll_up, Action::NavigateUp);
-        insert_bindings(&mut bindings, overrides.scroll_down, Action::NavigateDown);
-        insert_bindings(&mut bindings, overrides.page_up, Action::PageLeft);
-        insert_bindings(&mut bindings, overrides.page_down, Action::PageRight);
-        insert_bindings(&mut bindings, overrides.select, Action::Select);
-        insert_bindings(&mut bindings, overrides.cancel, Action::Back);
-        insert_bindings(&mut bindings, overrides.quit, Action::Quit);
-
-        insert_ctrl_page_bindings(&mut bindings);
-        // Tab switching and UI bindings are not overridable.
-        insert_tab_and_ui_bindings(&mut bindings);
-        // Ticket action bindings that are not part of KeymapOverrides.
-        insert_non_overridable_ticket_bindings(&mut bindings);
-
-        Self { bindings }
-    }
-
     /// Returns a display label for the primary key bound to the given action.
     ///
     /// Prefers short character labels over named keys (arrows, etc.).
@@ -481,155 +427,9 @@ fn key_binding_display(kb: &KeyBinding) -> String {
     base.to_string()
 }
 
-/// Insert parsed key bindings for an action from an optional config field.
-fn insert_bindings(
-    bindings: &mut HashMap<KeyBinding, Action>,
-    keys: Option<Vec<String>>,
-    action: Action,
-) {
-    if let Some(key_strs) = keys {
-        for s in &key_strs {
-            if let Some(kb) = parse_key_binding(s) {
-                bindings.insert(kb, action.clone());
-            }
-        }
-    }
-}
-
-/// Parse a human-readable key binding string into a `KeyBinding`.
-///
-/// Supported formats:
-/// - Single character: `"k"` -> `Char('k')`
-/// - Named keys: `"Up"`, `"Down"`, `"Left"`, `"Right"`, `"Enter"`, `"Space"`,
-///   `"Tab"`, `"Backspace"`, `"Delete"`, `"Esc"`, `"Home"`, `"End"`,
-///   `"PageUp"`, `"PageDown"`
-/// - Modifier prefixes: `"C-c"` -> Ctrl+c, `"S-a"` -> Shift+a
-/// - Function keys: `"F1"` through `"F12"`
-pub fn parse_key_binding(s: &str) -> Option<KeyBinding> {
-    // Check for modifier prefix: "C-..." for Ctrl, "S-..." for Shift
-    if let Some(rest) = s.strip_prefix("C-") {
-        let inner = parse_key_binding(rest)?;
-        return Some(KeyBinding {
-            code: inner.code,
-            modifiers: inner.modifiers | KeyModifiers::CONTROL,
-        });
-    }
-    if let Some(rest) = s.strip_prefix("S-") {
-        let inner = parse_key_binding(rest)?;
-        return Some(KeyBinding {
-            code: inner.code,
-            modifiers: inner.modifiers | KeyModifiers::SHIFT,
-        });
-    }
-
-    // Named keys
-    let (code, modifiers) = match s {
-        "Up" => (KeyCode::Up, KeyModifiers::NONE),
-        "Down" => (KeyCode::Down, KeyModifiers::NONE),
-        "Left" => (KeyCode::Left, KeyModifiers::NONE),
-        "Right" => (KeyCode::Right, KeyModifiers::NONE),
-        "Enter" => (KeyCode::Enter, KeyModifiers::NONE),
-        "Space" => (KeyCode::Char(' '), KeyModifiers::NONE),
-        "Tab" => (KeyCode::Tab, KeyModifiers::NONE),
-        "Backspace" => (KeyCode::Backspace, KeyModifiers::NONE),
-        "Delete" => (KeyCode::Delete, KeyModifiers::NONE),
-        "Esc" => (KeyCode::Esc, KeyModifiers::NONE),
-        "Home" => (KeyCode::Home, KeyModifiers::NONE),
-        "End" => (KeyCode::End, KeyModifiers::NONE),
-        "PageUp" => (KeyCode::PageUp, KeyModifiers::NONE),
-        "PageDown" => (KeyCode::PageDown, KeyModifiers::NONE),
-        "F1" => (KeyCode::F(1), KeyModifiers::NONE),
-        "F2" => (KeyCode::F(2), KeyModifiers::NONE),
-        "F3" => (KeyCode::F(3), KeyModifiers::NONE),
-        "F4" => (KeyCode::F(4), KeyModifiers::NONE),
-        "F5" => (KeyCode::F(5), KeyModifiers::NONE),
-        "F6" => (KeyCode::F(6), KeyModifiers::NONE),
-        "F7" => (KeyCode::F(7), KeyModifiers::NONE),
-        "F8" => (KeyCode::F(8), KeyModifiers::NONE),
-        "F9" => (KeyCode::F(9), KeyModifiers::NONE),
-        "F10" => (KeyCode::F(10), KeyModifiers::NONE),
-        "F11" => (KeyCode::F(11), KeyModifiers::NONE),
-        "F12" => (KeyCode::F(12), KeyModifiers::NONE),
-        other => {
-            // Single character
-            let mut chars = other.chars();
-            let c = chars.next()?;
-            if chars.next().is_some() {
-                // Unknown multi-char string
-                return None;
-            }
-            let mods = if c.is_ascii_uppercase() {
-                KeyModifiers::SHIFT
-            } else {
-                KeyModifiers::NONE
-            };
-            (KeyCode::Char(c), mods)
-        }
-    };
-
-    Some(KeyBinding { code, modifiers })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parse_single_char() {
-        let kb = parse_key_binding("k").unwrap();
-        assert_eq!(kb.code, KeyCode::Char('k'));
-        assert_eq!(kb.modifiers, KeyModifiers::NONE);
-    }
-
-    #[test]
-    fn parse_uppercase_char() {
-        let kb = parse_key_binding("Q").unwrap();
-        assert_eq!(kb.code, KeyCode::Char('Q'));
-        assert_eq!(kb.modifiers, KeyModifiers::SHIFT);
-    }
-
-    #[test]
-    fn parse_named_keys() {
-        assert_eq!(parse_key_binding("Up").unwrap().code, KeyCode::Up);
-        assert_eq!(parse_key_binding("Down").unwrap().code, KeyCode::Down);
-        assert_eq!(parse_key_binding("Left").unwrap().code, KeyCode::Left);
-        assert_eq!(parse_key_binding("Right").unwrap().code, KeyCode::Right);
-        assert_eq!(parse_key_binding("Enter").unwrap().code, KeyCode::Enter);
-        assert_eq!(parse_key_binding("Tab").unwrap().code, KeyCode::Tab);
-        assert_eq!(parse_key_binding("Esc").unwrap().code, KeyCode::Esc);
-    }
-
-    #[test]
-    fn parse_space() {
-        let kb = parse_key_binding("Space").unwrap();
-        assert_eq!(kb.code, KeyCode::Char(' '));
-        assert_eq!(kb.modifiers, KeyModifiers::NONE);
-    }
-
-    #[test]
-    fn parse_ctrl_modifier() {
-        let kb = parse_key_binding("C-c").unwrap();
-        assert_eq!(kb.code, KeyCode::Char('c'));
-        assert_eq!(kb.modifiers, KeyModifiers::CONTROL);
-    }
-
-    #[test]
-    fn parse_shift_modifier() {
-        let kb = parse_key_binding("S-a").unwrap();
-        assert_eq!(kb.code, KeyCode::Char('a'));
-        assert_eq!(kb.modifiers, KeyModifiers::SHIFT);
-    }
-
-    #[test]
-    fn parse_function_key() {
-        let kb = parse_key_binding("F1").unwrap();
-        assert_eq!(kb.code, KeyCode::F(1));
-    }
-
-    #[test]
-    fn parse_unknown_returns_none() {
-        assert!(parse_key_binding("UnknownKey").is_none());
-    }
 
     #[test]
     fn default_keymap_navigate_up() {
@@ -706,62 +506,6 @@ mod tests {
     }
 
     #[test]
-    fn from_config_replaces_defaults() {
-        let overrides = KeymapOverrides {
-            scroll_up: Some(vec!["i".into()]),
-            scroll_down: Some(vec!["s".into()]),
-            quit: Some(vec!["C-c".into()]),
-            ..KeymapOverrides::default()
-        };
-
-        let keymap = Keymap::from_config(overrides);
-
-        // Custom bindings work
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE)),
-            Some(Action::NavigateUp),
-        );
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE)),
-            Some(Action::NavigateDown),
-        );
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
-            Some(Action::Quit),
-        );
-
-        // Default bindings for replaced actions are gone
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE)),
-            None,
-        );
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE)),
-            None,
-        );
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('Q'), KeyModifiers::SHIFT)),
-            None,
-        );
-
-        // Tab bindings preserved as defaults in from_config
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
-            Some(Action::SwitchTab(TabId::Tickets)),
-        );
-
-        // Refresh and SetPriority preserved as defaults
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)),
-            Some(Action::Refresh),
-        );
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('P'), KeyModifiers::SHIFT)),
-            Some(Action::SetPriority),
-        );
-    }
-
-    #[test]
     fn default_keymap_refresh() {
         let keymap = Keymap::default();
         assert_eq!(
@@ -798,21 +542,6 @@ mod tests {
         assert_eq!(
             keymap.resolve(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)),
             Some(Action::EditQuery),
-        );
-    }
-
-    #[test]
-    fn from_config_preserves_tickets_tab_and_create_ticket() {
-        let overrides = KeymapOverrides::default();
-        let keymap = Keymap::from_config(overrides);
-
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
-            Some(Action::SwitchTab(TabId::Tickets)),
-        );
-        assert_eq!(
-            keymap.resolve(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT)),
-            Some(Action::CreateTicket),
         );
     }
 }

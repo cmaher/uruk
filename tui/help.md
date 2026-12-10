@@ -5,7 +5,7 @@ A keyboard-driven terminal UI for uruk tickets.
 ## Tickets
 
 * `Enter`/`Space` opens a ticket; `q`/`Esc` goes back
-* `C` creates a ticket in `$EDITOR`; `E` edits the selected ticket
+* `C` creates a ticket in `$EDITOR` (in the working directory's project, or one you pick); `E` edits the selected ticket
 * `P` sets priority, `T` sets type, `X` closes, `O` reopens
 * `g` opens the goto menu; `r` refreshes
 * `v` picks a saved view; `/` edits the query (Enter runs it)
@@ -16,6 +16,9 @@ A keyboard-driven terminal UI for uruk tickets.
 * `a` shows activities, `d` shows the full description
 * `c` toggles closed children; `C` creates a child ticket
 * `B` sets the branch of the selected child
+* `J`/`K` move the selected child down/up
+* `A` adds an activity; `E` edits this ticket
+* `g` goes to a child, the parent, the feature or a linked ticket
 
 ## Everywhere
 

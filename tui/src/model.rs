@@ -1,19 +1,14 @@
 use std::cell::Cell;
-use std::collections::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use ur_rpc::proto::ticket::{ActivityEntry, GetTicketResponse};
-use urukui::api::{Ticket, TicketListItem, View};
+use urukui::api::{Activity, Ticket, TicketDetail, TicketListItem, View};
 
 use super::components::banner::BannerVariant;
 use super::input::{GlobalHandler, InputStack};
-use super::navigation::{NavigationModel, TabId};
+use super::navigation::NavigationModel;
 
 /// Duration after which success banners auto-dismiss.
 const BANNER_AUTO_DISMISS_SECS: u64 = 5;
-
-/// Cooldown duration between batched UI event fetches.
-const THROTTLE_COOLDOWN: Duration = Duration::from_millis(200);
 
 /// Tracks the loading state of asynchronous data.
 ///
@@ -55,13 +50,13 @@ impl<T> LoadState<T> {
 /// Data loaded for the ticket detail page.
 #[derive(Debug, Clone)]
 pub struct TicketDetailData {
-    pub detail: GetTicketResponse,
+    pub detail: TicketDetail,
 }
 
 /// Data loaded for ticket activities.
 #[derive(Debug, Clone)]
 pub struct TicketActivitiesData {
-    pub activities: Vec<ActivityEntry>,
+    pub activities: Vec<Activity>,
 }
 
 /// Sub-model for the ticket activities page (full-screen activities viewer).
@@ -155,60 +150,6 @@ pub struct TicketBodyModel {
     pub body: String,
     /// Scroll state for the markdown body viewer.
     pub scroll: ScrollableMarkdownModel,
-}
-
-/// The result of flushing the UI event throttle.
-pub struct ThrottleFlushResult {
-    /// Tabs whose data has changed since the last flush.
-    pub dirty_tabs: HashSet<TabId>,
-}
-
-/// Tracks which tabs have dirty data from UI events and manages a cooldown
-/// window so that rapid-fire events are batched into periodic fetches.
-#[derive(Debug, Clone)]
-pub struct UiEventThrottle {
-    /// Tabs whose data has changed since the last flush.
-    pub dirty: HashSet<TabId>,
-    /// When the current cooldown window started, if one is active.
-    pub cooldown_start: Option<Instant>,
-}
-
-impl UiEventThrottle {
-    /// Create a new throttle with no dirty tabs and no active cooldown.
-    pub fn new() -> Self {
-        Self {
-            dirty: HashSet::new(),
-            cooldown_start: None,
-        }
-    }
-
-    /// Mark the given tabs as dirty (their data has changed).
-    pub fn mark_dirty(&mut self, tabs: impl IntoIterator<Item = TabId>) {
-        self.dirty.extend(tabs);
-    }
-
-    /// Returns true if the cooldown has elapsed and there are dirty tabs
-    /// waiting to be flushed.
-    pub fn should_flush(&self) -> bool {
-        if self.dirty.is_empty() {
-            return false;
-        }
-        match self.cooldown_start {
-            None => true,
-            Some(start) => start.elapsed() >= THROTTLE_COOLDOWN,
-        }
-    }
-
-    /// Drain all dirty tabs and restart the cooldown timer.
-    ///
-    /// The caller is responsible for issuing re-fetch commands for those tabs.
-    pub fn flush(&mut self) -> ThrottleFlushResult {
-        let tabs = std::mem::take(&mut self.dirty);
-        if !tabs.is_empty() {
-            self.cooldown_start = Some(Instant::now());
-        }
-        ThrottleFlushResult { dirty_tabs: tabs }
-    }
 }
 
 /// Active banner notification state.
@@ -464,15 +405,21 @@ pub enum ActiveOverlay {
     /// Force-close confirmation overlay.
     ForceCloseConfirm {
         ticket_id: String,
-        open_children: i32,
+        open_children: u32,
     },
     /// Create action menu overlay.
     CreateActionMenu {
         pending: super::msg::PendingTicket,
         cursor: usize,
     },
-    /// Project input text overlay.
-    ProjectInput { buffer: String },
+    /// Project picker for a pending ticket; `projects` loads when it opens.
+    ProjectPicker {
+        pending: super::msg::PendingTicket,
+        projects: LoadState<Vec<String>>,
+        cursor: usize,
+    },
+    /// Add-activity text input for a ticket.
+    ActivityInput { ticket_id: String, buffer: String },
     /// Title input text overlay.
     TitleInput { buffer: String },
     /// Branch input text overlay for a specific ticket.
@@ -517,8 +464,6 @@ pub struct Model {
     pub ticket_list: TicketListModel,
     /// Sub-model for the ticket detail page (set when viewing a ticket).
     pub ticket_detail: Option<TicketDetailModel>,
-    /// Throttle for UI event-driven data refreshes.
-    pub ui_event_throttle: UiEventThrottle,
     /// Active banner notification, if any.
     pub banner: Option<BannerModel>,
     /// Active status message, if any.
@@ -534,11 +479,9 @@ pub struct Model {
     /// When set, the tea loop should swap the theme on ctx before the next render.
     /// Cleared after each swap.
     pub pending_theme_swap: Option<String>,
-    /// Custom theme names from [tui.themes.*] in ur.toml, for the settings overlay.
-    pub custom_theme_names: Vec<String>,
-    /// Project filter scope, if any (e.g. `-p myproject`). Used by `update` to
-    /// filter UI events by project.
-    pub project_filter: Option<String>,
+    /// The project containing the working directory: the default project
+    /// for new top-level tickets.
+    pub default_project: Option<String>,
 }
 
 impl Model {
@@ -558,7 +501,6 @@ impl Model {
                 table: TicketTableModel::empty(),
             },
             ticket_detail: None,
-            ui_event_throttle: UiEventThrottle::new(),
             banner: None,
             status: None,
             active_overlay: None,
@@ -572,8 +514,7 @@ impl Model {
                 },
             },
             pending_theme_swap: None,
-            custom_theme_names: vec![],
-            project_filter: None,
+            default_project: None,
         }
     }
 
@@ -645,86 +586,6 @@ mod tests {
         let model = Model::initial();
         assert!(matches!(model.ticket_list.data, LoadState::NotLoaded));
         assert!(model.ticket_detail.is_none());
-    }
-
-    #[test]
-    fn throttle_new_has_no_dirty_tabs() {
-        let throttle = UiEventThrottle::new();
-        assert!(throttle.dirty.is_empty());
-        assert!(throttle.cooldown_start.is_none());
-    }
-
-    #[test]
-    fn throttle_mark_dirty_adds_tabs() {
-        let mut throttle = UiEventThrottle::new();
-        throttle.mark_dirty([TabId::Tickets, TabId::Help]);
-        assert!(throttle.dirty.contains(&TabId::Tickets));
-        assert!(throttle.dirty.contains(&TabId::Help));
-    }
-
-    #[test]
-    fn throttle_should_flush_when_dirty_no_cooldown() {
-        let mut throttle = UiEventThrottle::new();
-        throttle.mark_dirty([TabId::Tickets]);
-        assert!(throttle.should_flush());
-    }
-
-    #[test]
-    fn throttle_should_not_flush_when_empty() {
-        let throttle = UiEventThrottle::new();
-        assert!(!throttle.should_flush());
-    }
-
-    #[test]
-    fn throttle_should_not_flush_during_cooldown() {
-        let mut throttle = UiEventThrottle::new();
-        throttle.mark_dirty([TabId::Tickets]);
-        throttle.cooldown_start = Some(Instant::now());
-        assert!(!throttle.should_flush());
-    }
-
-    #[test]
-    fn throttle_should_flush_after_cooldown_elapsed() {
-        let mut throttle = UiEventThrottle::new();
-        throttle.mark_dirty([TabId::Tickets]);
-        throttle.cooldown_start = Some(Instant::now() - Duration::from_millis(300));
-        assert!(throttle.should_flush());
-    }
-
-    #[test]
-    fn throttle_flush_returns_dirty_and_clears() {
-        let mut throttle = UiEventThrottle::new();
-        throttle.mark_dirty([TabId::Tickets, TabId::Help]);
-        let result = throttle.flush();
-        assert!(result.dirty_tabs.contains(&TabId::Tickets));
-        assert!(result.dirty_tabs.contains(&TabId::Help));
-        assert!(throttle.dirty.is_empty());
-        assert!(throttle.cooldown_start.is_some());
-    }
-
-    #[test]
-    fn throttle_flush_empty_does_not_start_cooldown() {
-        let mut throttle = UiEventThrottle::new();
-        let result = throttle.flush();
-        assert!(result.dirty_tabs.is_empty());
-        assert!(throttle.cooldown_start.is_none());
-    }
-
-    #[test]
-    fn throttle_accumulates_during_cooldown() {
-        let mut throttle = UiEventThrottle::new();
-        throttle.mark_dirty([TabId::Tickets]);
-        let _ = throttle.flush();
-        throttle.mark_dirty([TabId::Help]);
-        assert!(!throttle.should_flush());
-        assert!(throttle.dirty.contains(&TabId::Help));
-    }
-
-    #[test]
-    fn initial_model_has_empty_throttle() {
-        let model = Model::initial();
-        assert!(model.ui_event_throttle.dirty.is_empty());
-        assert!(model.ui_event_throttle.cooldown_start.is_none());
     }
 
     // --- ScrollableMarkdownModel tests ---

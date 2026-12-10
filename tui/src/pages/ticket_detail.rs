@@ -1,226 +1,14 @@
-use crate::markdown::{MarkdownColors, render_markdown};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Widget};
+use urukui::api::{Rank, Ticket};
 
 use crate::cmd::{Cmd, FetchCmd};
 use crate::components::banner::BannerVariant;
-use crate::components::ticket_table::render_ticket_table;
-use crate::context::TuiContext;
 use crate::input::{FooterCommand, InputHandler, InputResult};
-use crate::model::{LoadState, Model, TicketDetailData, TicketDetailModel};
+use crate::model::{LoadState, Model, TicketDetailModel};
 use crate::msg::{GotoTarget, Msg, NavMsg, OverlayMsg, QueryPage, QueryTarget, TicketOpMsg};
 use crate::navigation::PageId;
-use ur_rpc::ticket_meta;
 
-/// Render the ticket detail page into the given content area.
-///
-/// Layout: header (1 line) + body preview (5 lines) + children table (fill).
-pub fn render_ticket_detail(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
-    let Some(ref detail_model) = model.ticket_detail else {
-        render_message(area, buf, ctx, "No ticket selected");
-        return;
-    };
-
-    match &detail_model.data {
-        LoadState::NotLoaded | LoadState::Loading => {
-            render_message(area, buf, ctx, "Loading...");
-        }
-        LoadState::Error(msg) => {
-            render_message(area, buf, ctx, &format!("Error: {msg}"));
-        }
-        LoadState::Loaded(data) => {
-            render_loaded_detail(area, buf, ctx, model, data);
-        }
-    }
-}
-
-/// Render a loaded ticket detail with header, body preview, and children table.
-fn render_loaded_detail(
-    area: Rect,
-    buf: &mut Buffer,
-    ctx: &TuiContext,
-    model: &Model,
-    data: &TicketDetailData,
-) {
-    let ref_value = data
-        .detail
-        .metadata
-        .iter()
-        .find(|m| m.key == ticket_meta::REF)
-        .filter(|m| !m.value.is_empty())
-        .map(|m| m.value.as_str());
-
-    let chunks = if ref_value.is_some() {
-        Layout::vertical([
-            Constraint::Length(1), // header line
-            Constraint::Length(1), // ref metadata row
-            Constraint::Length(5), // body preview (4 lines + 1 for "...")
-            Constraint::Min(3),    // children table
-        ])
-        .split(area)
-    } else {
-        Layout::vertical([
-            Constraint::Length(1), // header line
-            Constraint::Length(0), // ref metadata row (hidden)
-            Constraint::Length(5), // body preview (4 lines + 1 for "...")
-            Constraint::Min(3),    // children table
-        ])
-        .split(area)
-    };
-
-    if let Some(ticket) = &data.detail.ticket {
-        render_ticket_header(ticket, chunks[0], buf, ctx);
-        if let Some(value) = ref_value {
-            render_ref_row(value, chunks[1], buf, ctx);
-        }
-        render_body_preview(&ticket.body, chunks[2], buf, ctx);
-    } else {
-        let ticket_id = &model
-            .ticket_detail
-            .as_ref()
-            .map_or("unknown", |d| &d.ticket_id);
-        render_message(chunks[0], buf, ctx, ticket_id);
-    }
-
-    // Render children table using the TicketTable component
-    if let Some(ref detail_model) = model.ticket_detail {
-        if detail_model.children_table.tickets.is_empty()
-            && !detail_model.data.is_loading()
-            && detail_model.data.is_loaded()
-        {
-            render_message(chunks[3], buf, ctx, "No children");
-        } else {
-            render_ticket_table(&detail_model.children_table, chunks[3], buf, ctx);
-        }
-    }
-}
-
-/// Render the `ref` metadata row: `ref: <value>` styled consistently with adjacent metadata.
-fn render_ref_row(value: &str, area: Rect, buf: &mut Buffer, ctx: &TuiContext) {
-    let key_style = Style::default().fg(ctx.theme.neutral_content);
-    let value_style = Style::default().fg(ctx.theme.base_content);
-    let line = Line::from(vec![
-        Span::styled("ref: ", key_style),
-        Span::styled(value.to_string(), value_style),
-    ]);
-    Paragraph::new(line).render(area, buf);
-}
-
-/// Render the ticket header: ID, title (truncated), status, and branch.
-fn render_ticket_header(
-    ticket: &ur_rpc::proto::ticket::Ticket,
-    area: Rect,
-    buf: &mut Buffer,
-    ctx: &TuiContext,
-) {
-    let id_style = Style::default().fg(ctx.theme.accent);
-    let title_style = Style::default().fg(ctx.theme.base_content);
-    let status_style = Style::default().fg(ctx.theme.neutral_content);
-
-    let status_label = if ticket.status == "closed" {
-        "● Closed"
-    } else {
-        "○ Open"
-    };
-
-    let header_text_width = area.width;
-
-    let id_part = format!("{} ", ticket.id);
-    let status_part = format!(" [{}]", status_label);
-    let branch_part = if ticket.branch.is_empty() {
-        String::new()
-    } else {
-        format!(" ⌥ {}", ticket.branch)
-    };
-    let branch_style = Style::default().fg(ctx.theme.neutral_content);
-    let title_budget = (header_text_width as usize)
-        .saturating_sub(id_part.len() + status_part.len() + branch_part.len())
-        .max(1);
-    let title_truncated = truncate_title(&ticket.title, title_budget);
-
-    let mut spans = vec![
-        Span::styled(id_part, id_style),
-        Span::styled(title_truncated, title_style),
-        Span::styled(status_part, status_style),
-    ];
-    if !branch_part.is_empty() {
-        spans.push(Span::styled(branch_part, branch_style));
-    }
-    let line = Line::from(spans);
-
-    let text_area = Rect {
-        x: area.x,
-        y: area.y,
-        width: header_text_width,
-        height: 1,
-    };
-    Paragraph::new(line).render(text_area, buf);
-}
-
-/// Truncate a title to fit within the given budget.
-fn truncate_title(title: &str, budget: usize) -> String {
-    if title.chars().count() > budget {
-        let s: String = title.chars().take(budget.saturating_sub(1)).collect();
-        format!("{s}\u{2026}")
-    } else {
-        title.to_string()
-    }
-}
-
-/// Render the body preview: up to 4 rendered markdown lines, with "..." if truncated.
-fn render_body_preview(body: &str, area: Rect, buf: &mut Buffer, ctx: &TuiContext) {
-    const MAX_LINES: usize = 4;
-
-    let colors = markdown_colors(ctx);
-    let all_lines = render_markdown(body, area.width as usize, &colors);
-    let truncated = all_lines.len() > MAX_LINES;
-    let preview_lines: Vec<Line<'static>> = all_lines.into_iter().take(MAX_LINES).collect();
-
-    let style = Style::default()
-        .fg(ctx.theme.base_content)
-        .bg(ctx.theme.base_100);
-    Paragraph::new(preview_lines).style(style).render(area, buf);
-
-    if truncated && area.height > MAX_LINES as u16 {
-        let dots_y = area.y + MAX_LINES as u16;
-        let dots_style = Style::default()
-            .fg(ctx.theme.neutral_content)
-            .bg(ctx.theme.base_100);
-        Paragraph::new(Line::raw("...")).style(dots_style).render(
-            Rect {
-                x: area.x,
-                y: dots_y,
-                width: area.width,
-                height: 1,
-            },
-            buf,
-        );
-    }
-}
-
-/// Build `MarkdownColors` from the TUI theme.
-fn markdown_colors(ctx: &TuiContext) -> MarkdownColors {
-    MarkdownColors {
-        text: ctx.theme.base_content,
-        heading: ctx.theme.accent,
-        code: ctx.theme.warning,
-        dim: ctx.theme.secondary,
-    }
-}
-
-/// Render a centered message for loading/error/empty states.
-fn render_message(area: Rect, buf: &mut Buffer, ctx: &TuiContext, msg: &str) {
-    let style = Style::default()
-        .fg(ctx.theme.base_content)
-        .bg(ctx.theme.base_100);
-    Paragraph::new(Line::raw(msg))
-        .style(style)
-        .render(area, buf);
-}
+pub use super::ticket_detail_render::render_ticket_detail;
 
 /// Handle ticket detail navigation messages.
 ///
@@ -274,6 +62,8 @@ pub fn handle_ticket_detail_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Ve
         NavMsg::TicketDetailCreateChild => handle_create_child(model),
         NavMsg::TicketDetailEdit => handle_edit_parent(model),
         NavMsg::TicketDetailBranch => handle_detail_branch(model),
+        NavMsg::TicketDetailAddActivity => handle_add_activity(model),
+        NavMsg::TicketDetailRank { delta } => handle_rank(model, delta),
         _ => (model, vec![]),
     }
 }
@@ -373,7 +163,7 @@ fn handle_detail_priority(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
         let msg = Msg::Overlay(OverlayMsg::OpenPriorityPicker {
             ticket_id: ticket.id.clone(),
-            current_priority: i64::from(ticket.priority),
+            current_priority: ticket.priority,
         });
         crate::update::update(model, msg)
     } else {
@@ -386,7 +176,7 @@ fn handle_detail_type(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
         let msg = Msg::Overlay(OverlayMsg::OpenTypeMenu {
             ticket_id: ticket.id.clone(),
-            current_type: crate::components::type_menu::type_key(ticket.ticket_type).to_string(),
+            current_type: ticket.ticket_type,
         });
         crate::update::update(model, msg)
     } else {
@@ -397,7 +187,7 @@ fn handle_detail_type(model: Model) -> (Model, Vec<Cmd>) {
 /// Close the selected child, prompting for force close if it has open children.
 fn handle_detail_close(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
-        let open_children = (ticket.children_total - ticket.children_closed) as i32;
+        let open_children = ticket.children_total.saturating_sub(ticket.children_closed);
         if open_children > 0 {
             let msg = Msg::Overlay(OverlayMsg::OpenForceCloseConfirm {
                 ticket_id: ticket.id.clone(),
@@ -418,24 +208,24 @@ fn handle_detail_close(model: Model) -> (Model, Vec<Cmd>) {
 /// Reopen the selected child.
 fn handle_detail_open(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
-        let ticket_id = ticket.id.clone();
-        let msg = Msg::StatusShow(format!("Reopening {ticket_id}..."));
-        let (model, _) = crate::update::update(model, msg);
-        (model, vec![Cmd::TicketOp(TicketOpMsg::Close { ticket_id })])
+        let msg = Msg::TicketOp(TicketOpMsg::Open {
+            ticket_id: ticket.id.clone(),
+        });
+        crate::update::update(model, msg)
     } else {
         (model, vec![])
     }
 }
 
-/// Open the goto menu for the selected child.
+/// Open the goto menu: the selected child, and this ticket's parent,
+/// feature and edges.
 fn handle_detail_goto(model: Model) -> (Model, Vec<Cmd>) {
-    if let Some(ticket) = selected_child(&model) {
-        let targets = build_child_goto_targets(&ticket.id);
-        let msg = Msg::Overlay(OverlayMsg::OpenGotoMenu { targets });
-        crate::update::update(model, msg)
-    } else {
-        (model, vec![])
+    let targets = detail_goto_targets(&model);
+    if targets.is_empty() {
+        return (model, vec![]);
     }
+    let msg = Msg::Overlay(OverlayMsg::OpenGotoMenu { targets });
+    crate::update::update(model, msg)
 }
 
 /// Toggle show/hide closed children filter.
@@ -453,12 +243,13 @@ fn handle_toggle_closed(mut model: Model) -> (Model, Vec<Cmd>) {
 /// Open the description (body) of the parent ticket.
 fn handle_open_description(mut model: Model) -> (Model, Vec<Cmd>) {
     let page = model.ticket_detail.as_ref().and_then(|d| {
-        d.data.data().and_then(|data| {
-            data.detail.ticket.as_ref().map(|t| PageId::TicketBody {
+        d.data.data().map(|data| {
+            let t = &data.detail.ticket;
+            PageId::TicketBody {
                 ticket_id: t.id.clone(),
                 title: t.title.clone(),
                 body: t.body.clone(),
-            })
+            }
         })
     });
 
@@ -478,14 +269,9 @@ fn handle_open_description(mut model: Model) -> (Model, Vec<Cmd>) {
 /// Open the activities page for the parent ticket.
 fn handle_open_activities(mut model: Model) -> (Model, Vec<Cmd>) {
     let page = model.ticket_detail.as_ref().and_then(|d| {
-        d.data.data().and_then(|data| {
-            data.detail
-                .ticket
-                .as_ref()
-                .map(|t| PageId::TicketActivities {
-                    ticket_id: t.id.clone(),
-                    ticket_title: t.title.clone(),
-                })
+        d.data.data().map(|data| PageId::TicketActivities {
+            ticket_id: data.detail.ticket.id.clone(),
+            ticket_title: data.detail.ticket.title.clone(),
         })
     });
 
@@ -502,16 +288,57 @@ fn handle_open_activities(mut model: Model) -> (Model, Vec<Cmd>) {
     }
 }
 
-/// Edit the parent ticket in $EDITOR.
+/// Edit this ticket in $EDITOR.
 fn handle_edit_parent(model: Model) -> (Model, Vec<Cmd>) {
     let Some(ref detail) = model.ticket_detail else {
         return (model, vec![]);
     };
     let ticket_id = detail.ticket_id.clone();
-    (model, vec![Cmd::EditTicket { ticket_id }])
+    crate::create_ticket::start_edit_flow(model, ticket_id)
 }
 
-/// Open the project input overlay for creating a child ticket.
+/// Add an activity to this ticket.
+fn handle_add_activity(model: Model) -> (Model, Vec<Cmd>) {
+    let Some(ref detail) = model.ticket_detail else {
+        return (model, vec![]);
+    };
+    let ticket_id = detail.ticket_id.clone();
+    crate::update::update(
+        model,
+        Msg::Overlay(OverlayMsg::OpenActivityInput { ticket_id }),
+    )
+}
+
+/// Move the selected child one place up (`delta < 0`) or down, ranking it
+/// before or after its neighbour.
+fn handle_rank(model: Model, delta: i32) -> (Model, Vec<Cmd>) {
+    let Some(detail) = model.ticket_detail.as_ref() else {
+        return (model, vec![]);
+    };
+    let table = &detail.children_table;
+    let i = table.selected_index();
+    if i >= table.tickets.len() {
+        return (model, vec![]);
+    }
+    let neighbour = if delta < 0 {
+        i.checked_sub(1)
+    } else {
+        Some(i + 1)
+    };
+    let Some(other) = neighbour.and_then(|j| table.tickets.get(j)) else {
+        return (model, vec![]);
+    };
+    let other = other.ticket.id.clone();
+    let rank = if delta < 0 {
+        Rank::Before(other)
+    } else {
+        Rank::After(other)
+    };
+    let ticket_id = table.tickets[i].ticket.id.clone();
+    crate::update::update(model, Msg::TicketOp(TicketOpMsg::Rank { ticket_id, rank }))
+}
+
+/// Create a child ticket of this one.
 fn handle_create_child(model: Model) -> (Model, Vec<Cmd>) {
     crate::create_ticket::start_create_child_flow(model)
 }
@@ -530,27 +357,51 @@ fn handle_detail_branch(model: Model) -> (Model, Vec<Cmd>) {
 }
 
 /// Get the currently selected child ticket, if any.
-fn selected_child(model: &Model) -> Option<urukui::api::Ticket> {
+fn selected_child(model: &Model) -> Option<Ticket> {
     model
         .ticket_detail
         .as_ref()
         .and_then(|d| d.children_table.selected_ticket().cloned())
 }
 
-/// Build goto targets for a child ticket.
-fn build_child_goto_targets(ticket_id: &str) -> Vec<GotoTarget> {
-    vec![GotoTarget {
-        label: "Ticket Detail".to_string(),
-        screen: "ticket".to_string(),
-        id: ticket_id.to_string(),
-    }]
+fn goto(label: String, screen: &str, id: &str) -> GotoTarget {
+    GotoTarget {
+        label,
+        screen: screen.to_string(),
+        id: id.to_string(),
+    }
+}
+
+/// Goto targets on the detail page: the selected child, then this ticket's
+/// parent, feature and edges.
+fn detail_goto_targets(model: &Model) -> Vec<GotoTarget> {
+    let mut targets = Vec::new();
+    if let Some(child) = selected_child(model) {
+        targets.push(goto(format!("Child {}", child.id), "ticket", &child.id));
+    }
+    let Some(data) = model.ticket_detail.as_ref().and_then(|d| d.data.data()) else {
+        return targets;
+    };
+    let t = &data.detail.ticket;
+    if let Some(parent) = &t.parent {
+        targets.push(goto(format!("Parent {parent}"), "ticket", parent));
+    }
+    if let Some(feature) = &t.feature {
+        targets.push(goto(format!("Feature {feature}"), "feature", feature));
+    }
+    for e in &data.detail.edges {
+        let label = super::ticket_detail_render::edge_label(e.kind, e.direction);
+        targets.push(goto(format!("{label} {}", e.other), "ticket", &e.other));
+    }
+    targets
 }
 
 /// Input handler for the ticket detail page.
 ///
 /// Handles ticket-specific actions on children: Branch (B), Create child (C),
-/// Edit (E), Open/reopen (O), Priority (P), Type (T),
-/// Close (X), activities (a), toggle-closed (c), description (d), goto (g),
+/// Open/reopen (O), Priority (P), Type (T), Close (X), reorder (J/K); on this
+/// ticket: add activity (A), edit (E), activities (a), description (d); plus
+/// toggle-closed (c), goto (g),
 /// refresh (r), plus children table navigation (j/k/h/l/Enter).
 ///
 /// This is a root page handler dispatched directly from `dispatch_root_page_key`.
@@ -583,6 +434,11 @@ impl InputHandler for TicketDetailHandler {
     fn footer_commands(&self) -> Vec<FooterCommand> {
         vec![
             FooterCommand {
+                key_label: "A".to_string(),
+                description: "Add activity".to_string(),
+                common: false,
+            },
+            FooterCommand {
                 key_label: "B".to_string(),
                 description: "Branch".to_string(),
                 common: false,
@@ -595,6 +451,11 @@ impl InputHandler for TicketDetailHandler {
             FooterCommand {
                 key_label: "E".to_string(),
                 description: "Edit".to_string(),
+                common: false,
+            },
+            FooterCommand {
+                key_label: "J/K".to_string(),
+                description: "Reorder".to_string(),
                 common: false,
             },
             FooterCommand {
@@ -689,7 +550,10 @@ fn handle_detail_operation_key(key: KeyEvent) -> Option<Msg> {
     match key.code {
         KeyCode::Char('B') => Some(Msg::Nav(NavMsg::TicketDetailBranch)),
         KeyCode::Char('C') => Some(Msg::Nav(NavMsg::TicketDetailCreateChild)),
+        KeyCode::Char('A') => Some(Msg::Nav(NavMsg::TicketDetailAddActivity)),
         KeyCode::Char('E') => Some(Msg::Nav(NavMsg::TicketDetailEdit)),
+        KeyCode::Char('J') => Some(Msg::Nav(NavMsg::TicketDetailRank { delta: 1 })),
+        KeyCode::Char('K') => Some(Msg::Nav(NavMsg::TicketDetailRank { delta: -1 })),
         KeyCode::Char('O') => Some(Msg::Nav(NavMsg::TicketDetailOpen)),
         KeyCode::Char('P') => Some(Msg::Nav(NavMsg::TicketDetailPriority)),
         KeyCode::Char('T') => Some(Msg::Nav(NavMsg::TicketDetailType)),
@@ -714,7 +578,6 @@ fn handle_detail_action_key(code: KeyCode) -> Option<Msg> {
 mod tests {
     use super::*;
     use crossterm::event::{KeyEventKind, KeyEventState};
-    use ur_rpc::proto::ticket::{GetTicketResponse, Ticket};
 
     fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent {
@@ -729,29 +592,8 @@ mod tests {
         make_key(code, KeyModifiers::NONE)
     }
 
-    fn make_ticket(id: &str, title: &str) -> Ticket {
-        Ticket {
-            id: id.to_string(),
-            ticket_type: "task".to_string(),
-            status: "open".to_string(),
-            priority: 2,
-            parent_id: String::new(),
-            title: title.to_string(),
-            body: String::new(),
-            created_at: String::new(),
-            updated_at: String::new(),
-            project: "test".to_string(),
-            branch: String::new(),
-            depth: 0,
-            children_total: 0,
-            children_completed: 0,
-            dispatch_status: String::new(),
-            blocked: false,
-        }
-    }
-
     fn model_with_detail() -> Model {
-        use crate::model::{TicketDetailData, TicketDetailModel, TicketTableModel};
+        use crate::model::{TicketDetailData, TicketTableModel};
 
         let children = vec![
             crate::test_support::row("ur-child-1", "Child 1"),
@@ -765,10 +607,7 @@ mod tests {
         model.ticket_detail = Some(TicketDetailModel {
             ticket_id: "ur-parent".to_string(),
             data: LoadState::Loaded(TicketDetailData {
-                detail: GetTicketResponse {
-                    ticket: Some(make_ticket("ur-parent", "Parent ticket")),
-                    ..Default::default()
-                },
+                detail: crate::test_support::detail("ur-parent", "ur"),
             }),
             activities: LoadState::NotLoaded,
             children_table: table,
@@ -1019,82 +858,113 @@ mod tests {
         assert_eq!(model.ticket_detail.unwrap().children_table.tickets.len(), 5);
     }
 
-    // ── Truncate title tests ─────────────────────────────────────────
-
-    #[test]
-    fn truncate_title_short_unchanged() {
-        assert_eq!(truncate_title("Hello", 10), "Hello");
+    fn sent_op(cmds: &[Cmd]) -> Option<&TicketOpMsg> {
+        cmds.iter().find_map(|c| match c {
+            Cmd::TicketOp { op, .. } => Some(op),
+            _ => None,
+        })
     }
 
     #[test]
-    fn truncate_title_long_gets_ellipsis() {
-        let result = truncate_title("Very long title here", 10);
-        assert!(result.ends_with('\u{2026}'));
-        assert!(result.chars().count() <= 10);
-    }
-
-    // ── Goto targets tests ───────────────────────────────────────────
-
-    #[test]
-    fn child_goto_targets_include_standard_options() {
-        let targets = build_child_goto_targets("ur-abc");
-        assert_eq!(targets.len(), 1);
-        assert!(targets.iter().any(|t| t.label == "Ticket Detail"));
-    }
-
-    // ── Ref metadata extraction tests ────────────────────────────────
-
-    #[test]
-    fn ref_value_found_when_set() {
-        use ur_rpc::proto::ticket::MetadataEntry;
-
-        let metadata = [
-            MetadataEntry {
-                key: ticket_meta::REF.to_string(),
-                value: "JIRA-123".to_string(),
-            },
-            MetadataEntry {
-                key: "other".to_string(),
-                value: "ignored".to_string(),
-            },
-        ];
-        let found = metadata
-            .iter()
-            .find(|m| m.key == ticket_meta::REF)
-            .filter(|m| !m.value.is_empty())
-            .map(|m| m.value.as_str());
-        assert_eq!(found, Some("JIRA-123"));
+    fn uppercase_j_k_reorder_and_a_adds_activity() {
+        let handler = TicketDetailHandler;
+        assert!(matches!(
+            handler.handle_key(plain_key(KeyCode::Char('J'))),
+            InputResult::Capture(Msg::Nav(NavMsg::TicketDetailRank { delta: 1 }))
+        ));
+        assert!(matches!(
+            handler.handle_key(plain_key(KeyCode::Char('K'))),
+            InputResult::Capture(Msg::Nav(NavMsg::TicketDetailRank { delta: -1 }))
+        ));
+        assert!(matches!(
+            handler.handle_key(plain_key(KeyCode::Char('A'))),
+            InputResult::Capture(Msg::Nav(NavMsg::TicketDetailAddActivity))
+        ));
     }
 
     #[test]
-    fn ref_value_absent_when_not_in_metadata() {
-        use ur_rpc::proto::ticket::MetadataEntry;
-
-        let metadata: Vec<MetadataEntry> = vec![MetadataEntry {
-            key: "other".to_string(),
-            value: "some_value".to_string(),
-        }];
-        let found = metadata
-            .iter()
-            .find(|m| m.key == ticket_meta::REF)
-            .filter(|m| !m.value.is_empty())
-            .map(|m| m.value.as_str());
-        assert_eq!(found, None);
+    fn rank_down_goes_after_the_next_child_and_up_stops_at_the_top() {
+        let (model, cmds) =
+            handle_ticket_detail_nav(model_with_detail(), NavMsg::TicketDetailRank { delta: 1 });
+        assert!(matches!(
+            sent_op(&cmds),
+            Some(TicketOpMsg::Rank { ticket_id, rank: Rank::After(other) })
+                if ticket_id == "ur-child-1" && other == "ur-child-2"
+        ));
+        let table = &model.ticket_detail.as_ref().unwrap().children_table;
+        assert_eq!(table.tickets[1].ticket.id, "ur-child-1", "moved at once");
+        assert_eq!(table.selected_row, 1, "selection follows");
+        let (_, cmds) =
+            handle_ticket_detail_nav(model_with_detail(), NavMsg::TicketDetailRank { delta: -1 });
+        assert!(sent_op(&cmds).is_none());
     }
 
     #[test]
-    fn ref_value_absent_when_empty() {
-        use ur_rpc::proto::ticket::MetadataEntry;
+    fn open_reopens_the_selected_child() {
+        let (_, cmds) = handle_ticket_detail_nav(model_with_detail(), NavMsg::TicketDetailOpen);
+        assert!(matches!(
+            sent_op(&cmds),
+            Some(TicketOpMsg::Open { ticket_id }) if ticket_id == "ur-child-1"
+        ));
+    }
 
-        let metadata = [MetadataEntry {
-            key: ticket_meta::REF.to_string(),
-            value: String::new(),
-        }];
-        let found = metadata
-            .iter()
-            .find(|m| m.key == ticket_meta::REF)
-            .filter(|m| !m.value.is_empty())
-            .map(|m| m.value.as_str());
-        assert_eq!(found, None);
+    #[test]
+    fn close_with_open_children_asks_first() {
+        let mut model = model_with_detail();
+        let child = &mut model.ticket_detail.as_mut().unwrap().children_table.tickets[0];
+        child.ticket.children_total = 2;
+        let (model, cmds) = handle_ticket_detail_nav(model, NavMsg::TicketDetailClose);
+        assert!(sent_op(&cmds).is_none());
+        assert!(matches!(
+            model.active_overlay,
+            Some(crate::model::ActiveOverlay::ForceCloseConfirm {
+                open_children: 2,
+                ..
+            })
+        ));
+        let (_, cmds) = handle_ticket_detail_nav(model_with_detail(), NavMsg::TicketDetailClose);
+        assert!(matches!(sent_op(&cmds), Some(TicketOpMsg::Close { .. })));
+    }
+
+    #[test]
+    fn edit_fetches_the_ticket_then_add_activity_opens_input() {
+        let (_, cmds) = handle_ticket_detail_nav(model_with_detail(), NavMsg::TicketDetailEdit);
+        assert!(matches!(
+            &cmds[0],
+            Cmd::Fetch(FetchCmd::TicketForEdit { ticket_id }) if ticket_id == "ur-parent"
+        ));
+        let (model, _) =
+            handle_ticket_detail_nav(model_with_detail(), NavMsg::TicketDetailAddActivity);
+        assert!(matches!(
+            model.active_overlay,
+            Some(crate::model::ActiveOverlay::ActivityInput { ref ticket_id, .. }) if ticket_id == "ur-parent"
+        ));
+    }
+
+    #[test]
+    fn goto_offers_child_parent_feature_and_edges() {
+        let mut model = model_with_detail();
+        if let LoadState::Loaded(data) = &mut model.ticket_detail.as_mut().unwrap().data {
+            data.detail.ticket.parent = Some("ur-top".into());
+            data.detail.ticket.feature = Some("F-1".into());
+            data.detail.edges.push(urukui::api::Edge {
+                kind: urukui::api::EdgeKind::Blocks,
+                direction: urukui::api::EdgeDirection::Outgoing,
+                other: "ur-x".into(),
+            });
+        }
+        let labels: Vec<_> = detail_goto_targets(&model)
+            .into_iter()
+            .map(|t| (t.label, t.screen))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                ("Child ur-child-1".to_string(), "ticket".to_string()),
+                ("Parent ur-top".to_string(), "ticket".to_string()),
+                ("Feature F-1".to_string(), "feature".to_string()),
+                ("blocks ur-x".to_string(), "ticket".to_string()),
+            ]
+        );
     }
 }

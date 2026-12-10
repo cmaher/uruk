@@ -49,3 +49,15 @@ pub fn view(id: &str, name: &str, query: &str, rank: &str) -> View {
         rank: rank.to_string(),
     }
 }
+
+/// A ticket detail with no meta, edges or activities.
+pub fn detail(id: &str, project: &str) -> urukui::api::TicketDetail {
+    let mut ticket = ticket(id, "Parent");
+    ticket.project = project.to_string();
+    urukui::api::TicketDetail {
+        ticket,
+        meta: Default::default(),
+        edges: vec![],
+        activities: vec![],
+    }
+}

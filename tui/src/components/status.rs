@@ -28,22 +28,9 @@ pub fn render_status(area: Rect, buf: &mut Buffer, ctx: &TuiContext, status: &St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::Keymap;
-    use crate::theme::Theme;
-    use ur_config::TuiConfig;
 
     fn make_ctx() -> TuiContext {
-        let tui_config = TuiConfig::default();
-        let theme = Theme::resolve(&tui_config);
-        let keymap = Keymap::default();
-        TuiContext {
-            theme,
-            keymap,
-            projects: vec![],
-            tui_config: TuiConfig::default(),
-            config_dir: std::path::PathBuf::from("/tmp/test-urui"),
-            project_filter: None,
-        }
+        TuiContext::default()
     }
 
     #[test]

@@ -40,7 +40,7 @@ pub fn render_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, nav: &Navig
     let bg_style = Style::default().bg(theme.base_200).fg(theme.base_content);
     buf.set_style(area, bg_style);
 
-    let mut spans: Vec<Span> = TabId::all()
+    let spans: Vec<Span> = TabId::all()
         .iter()
         .map(|&tab| {
             let text = tab_display_text(tab);
@@ -53,22 +53,6 @@ pub fn render_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, nav: &Navig
         })
         .collect();
 
-    // If a project filter is active, right-align it.
-    if let Some(ref proj) = ctx.project_filter {
-        let label = format!(" [{proj}] ");
-        let tabs_width: usize = spans.iter().map(|s| s.width()).sum();
-        let label_width = label.len();
-        let total_width = area.width as usize;
-        let gap = total_width.saturating_sub(tabs_width + label_width);
-        spans.push(Span::raw(" ".repeat(gap)));
-        spans.push(Span::styled(
-            label,
-            Style::default()
-                .bg(theme.secondary)
-                .fg(theme.secondary_content),
-        ));
-    }
-
     let line = Line::from(spans);
     line.render(area, buf);
 }
@@ -76,22 +60,9 @@ pub fn render_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, nav: &Navig
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::Keymap;
-    use crate::theme::Theme;
-    use ur_config::TuiConfig;
 
     fn make_ctx() -> TuiContext {
-        let tui_config = TuiConfig::default();
-        let theme = Theme::resolve(&tui_config);
-        let keymap = Keymap::default();
-        TuiContext {
-            theme,
-            keymap,
-            projects: vec![],
-            tui_config: TuiConfig::default(),
-            config_dir: std::path::PathBuf::from("/tmp/test-urui"),
-            project_filter: None,
-        }
+        TuiContext::default()
     }
 
     #[test]
@@ -156,28 +127,6 @@ mod tests {
             cell.bg, ctx.theme.base_200,
             "inactive tab should use base_200 bg"
         );
-    }
-
-    #[test]
-    fn render_header_with_project_filter() {
-        let mut ctx = make_ctx();
-        ctx.project_filter = Some("ur".to_string());
-        let nav = NavigationModel::initial();
-        let area = Rect::new(0, 0, 80, 1);
-        let mut buf = Buffer::empty(area);
-        render_header(area, &mut buf, &ctx, &nav);
-
-        let rendered: String = (0..area.width)
-            .map(|x| {
-                buf.cell((x, 0))
-                    .unwrap()
-                    .symbol()
-                    .chars()
-                    .next()
-                    .unwrap_or(' ')
-            })
-            .collect();
-        assert!(rendered.contains("[ur]"), "should show project filter");
     }
 
     #[test]

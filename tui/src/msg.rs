@@ -1,14 +1,14 @@
-use std::collections::BTreeMap;
-
 use crossterm::event::KeyEvent;
-use ur_rpc::proto::ticket::{ActivityEntry, GetTicketResponse};
-use urukui::api::{TicketListItem, View};
+use urukui::api::{
+    Activity, Rank, Ticket, TicketDetail, TicketListItem, TicketType, UpdateTicket, View,
+};
+use urukui::client::ClientError;
 
 use super::components::banner::BannerVariant;
 use super::navigation::{PageId, TabId};
 
 /// Result type for a ticket detail fetch.
-pub type DetailLoadResult = Result<GetTicketResponse, String>;
+pub type DetailLoadResult = Result<Box<TicketDetail>, String>;
 
 /// Messages that drive the TEA update loop.
 ///
@@ -26,9 +26,6 @@ pub enum Msg {
     Data(Box<DataMsg>),
     /// Navigation messages for tab switching and page stack manipulation.
     Nav(NavMsg),
-    /// A batch of UI events received from the server's event stream.
-    /// Each item describes an entity that changed (e.g. a ticket).
-    UiEvent(Vec<UiEventItem>),
     /// Show a banner notification with the given message and variant.
     BannerShow {
         message: String,
@@ -44,8 +41,8 @@ pub enum Msg {
     Overlay(OverlayMsg),
     /// A ticket operation request (user action → Cmd + status message).
     TicketOp(TicketOpMsg),
-    /// A ticket operation result (gRPC completed → banner).
-    TicketOpResult(TicketOpResultMsg),
+    /// A ticket operation result (call completed → banner, rollback on error).
+    TicketOpResult(Box<TicketOpResult>),
 }
 
 /// Messages produced by overlay components.
@@ -58,16 +55,16 @@ pub enum OverlayMsg {
     /// the ticket's current priority.
     OpenPriorityPicker {
         ticket_id: String,
-        current_priority: i64,
+        current_priority: u8,
     },
     /// The user selected a priority in the picker.
-    PrioritySelected { ticket_id: String, priority: i64 },
+    PrioritySelected { ticket_id: String, priority: u8 },
     /// Navigate the priority picker cursor by delta (+1 down, -1 up).
     PriorityPickerNavigate { delta: i32 },
     /// Confirm the currently highlighted priority.
     PriorityPickerConfirm,
     /// Quick-select a priority by digit (0-4).
-    PriorityPickerQuickSelect { digit: i64 },
+    PriorityPickerQuickSelect { digit: u8 },
     /// The user cancelled the priority picker.
     PriorityCancelled,
 
@@ -75,12 +72,12 @@ pub enum OverlayMsg {
     /// the ticket's current type.
     OpenTypeMenu {
         ticket_id: String,
-        current_type: String,
+        current_type: TicketType,
     },
     /// The user selected a type in the menu.
     TypeSelected {
         ticket_id: String,
-        ticket_type: String,
+        ticket_type: TicketType,
     },
     /// Navigate the type menu cursor by delta (+1 down, -1 up).
     TypeMenuNavigate { delta: i32 },
@@ -129,7 +126,8 @@ pub enum OverlayMsg {
     /// Open the force-close confirmation overlay.
     OpenForceCloseConfirm {
         ticket_id: String,
-        open_children: i32,
+        /// Open children, when known (0: unknown).
+        open_children: u32,
     },
     /// The user pressed y/1 to confirm force close (internal, resolves to ForceCloseConfirmed).
     ForceCloseConfirmYes,
@@ -149,18 +147,25 @@ pub enum OverlayMsg {
     /// The user selected a create action.
     CreateActionSelected(CreateAction),
 
-    /// Open the project input overlay.
-    OpenProjectInput,
-    /// A character was typed into the project input.
-    ProjectInputChar(char),
-    /// Backspace in the project input.
-    ProjectInputBackspace,
-    /// The user pressed Enter in the project input (resolved by update to ProjectInputSubmitted).
-    ProjectInputSubmitRequest,
-    /// The user submitted project input text.
-    ProjectInputSubmitted(String),
-    /// The user cancelled project input.
-    ProjectInputCancelled,
+    /// Ask which project a pending ticket goes in (its frontmatter named none).
+    OpenProjectPicker { pending: PendingTicket },
+    /// Navigate the project picker cursor.
+    ProjectPickerNavigate { delta: i32 },
+    /// Pick the highlighted project.
+    ProjectPickerConfirm,
+    /// The user cancelled the project picker (the pending ticket is dropped).
+    ProjectPickerCancelled,
+
+    /// Open the add-activity input for a ticket.
+    OpenActivityInput { ticket_id: String },
+    /// A character was typed into the activity input.
+    ActivityInputChar(char),
+    /// Backspace in the activity input.
+    ActivityInputBackspace,
+    /// Enter in the activity input: add the activity.
+    ActivityInputSubmit,
+    /// The user cancelled the activity input.
+    ActivityInputCancelled,
 
     /// Open the branch input overlay for a specific ticket, pre-filled with current branch.
     OpenBranchInput {
@@ -197,7 +202,7 @@ pub enum OverlayMsg {
     HelpClosed,
 
     /// Open the settings overlay.
-    OpenSettings { custom_theme_names: Vec<String> },
+    OpenSettings,
     /// Esc was pressed in the settings overlay (back or close depending on level).
     SettingsEsc,
     /// Navigate within the settings overlay.
@@ -238,29 +243,20 @@ pub enum SettingsDirection {
     Right,
 }
 
-/// Summary of a ticket pending creation.
-#[derive(Debug, Clone)]
+/// A ticket written in `$EDITOR`, pending creation.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingTicket {
+    /// Project key; empty until resolved (frontmatter, parent, cwd or picker).
     pub project: String,
     pub title: String,
-    pub ticket_type: String,
-    pub priority: i64,
+    pub ticket_type: TicketType,
+    pub priority: u8,
     pub body: String,
-    /// Optional parent ticket ID for child ticket creation.
-    pub parent_id: Option<String>,
-    /// Optional branch override. `None` means no branch override (server default).
+    /// Parent ticket ID for child ticket creation.
+    pub parent: Option<String>,
+    /// Feature ID (`F-3`).
+    pub feature: Option<String>,
     pub branch: Option<String>,
-    /// Arbitrary metadata key-value pairs (e.g. `ref`).
-    pub meta: BTreeMap<String, String>,
-}
-
-/// A single UI event received from the server's event stream.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct UiEventItem {
-    /// The entity type (e.g. "ticket").
-    pub entity_type: String,
-    /// The entity identifier (e.g. ticket ID).
-    pub entity_id: String,
 }
 
 /// Navigation messages for controlling tabs and page stacks.
@@ -340,6 +336,10 @@ pub enum NavMsg {
     TicketDetailEdit,
     /// Set the branch on the selected child ticket.
     TicketDetailBranch,
+    /// Add an activity to the ticket on the detail page.
+    TicketDetailAddActivity,
+    /// Move the selected child up (-1) or down (+1) in rank order.
+    TicketDetailRank { delta: i32 },
 
     // ── Ticket activities page messages ──────────────────────────────
     /// Navigate within the activities table by delta (+1 down, -1 up).
@@ -393,78 +393,88 @@ pub enum DataMsg {
         result: Result<QueryPage, String>,
     },
     /// Ticket detail fetched.
-    DetailLoaded(Box<DetailLoadResult>),
+    DetailLoaded(DetailLoadResult),
     /// Activities for a specific ticket fetched.
     ActivitiesLoaded {
         ticket_id: String,
-        result: Result<Vec<ActivityEntry>, String>,
+        result: Result<Vec<Activity>, String>,
     },
+    /// A ticket fetched to open in `$EDITOR`.
+    EditLoaded(Result<Box<TicketDetail>, String>),
+    /// The project containing the working directory (`None`: no project).
+    CwdResolved(Result<Option<String>, String>),
+    /// Project keys for the project picker.
+    ProjectsLoaded(Result<Vec<String>, String>),
 }
 
 /// Ticket operation request messages. Each variant carries the parameters needed
-/// to initiate the operation. The update function returns a `Cmd::TicketOp` and
-/// sets a status message while the operation is in flight.
+/// to initiate the operation. The update function applies the change to the
+/// model at once (optimistically), returns a `Cmd::TicketOp`, and sets a
+/// status message while the call is in flight.
 #[derive(Debug, Clone)]
 pub enum TicketOpMsg {
-    /// Close a ticket by setting its status to "closed".
-    Close { ticket_id: String },
-    /// Force-close a ticket and all its open children.
-    ForceClose { ticket_id: String },
-    /// Set a ticket's priority.
-    SetPriority { ticket_id: String, priority: i64 },
-    /// Set a ticket's type.
+    /// Close a ticket; the server refuses when it has open children.
+    Close {
+        ticket_id: String,
+    },
+    /// Close a ticket that has open children (`force: true`).
+    ForceClose {
+        ticket_id: String,
+    },
+    /// Reopen a ticket.
+    Open {
+        ticket_id: String,
+    },
+    SetPriority {
+        ticket_id: String,
+        priority: u8,
+    },
     SetType {
         ticket_id: String,
-        ticket_type: String,
+        ticket_type: TicketType,
     },
-    /// Create a new ticket from a pending ticket template.
-    Create { pending: PendingTicket },
-    /// Open (reopen) a ticket by setting its status to "open".
-    Open { ticket_id: String },
-    /// Set a ticket's branch. Empty string clears the branch.
-    SetBranch { ticket_id: String, branch: String },
-    /// Update a ticket's editable fields (title, priority, body, project, type, branch).
+    /// Set a ticket's branch; an empty string clears it.
+    SetBranch {
+        ticket_id: String,
+        branch: String,
+    },
+    /// Create a ticket from the editor.
+    Create {
+        pending: PendingTicket,
+    },
+    /// Apply the fields changed in the editor.
     UpdateFields {
         ticket_id: String,
-        project: String,
-        title: String,
-        ticket_type: String,
-        priority: i64,
-        body: String,
-        /// Optional branch override. `Some(value)` sets the branch (or `None` clears
-        /// it via the server's branch field semantics). When the editor caller
-        /// supplies `None`, the server treats it as no change.
-        branch: Option<String>,
-        /// Metadata keys to set (key-value pairs). Applied after the field update.
-        meta_set: Vec<(String, String)>,
-        /// Metadata keys to delete. Applied after the field update.
-        meta_delete: Vec<String>,
+        update: Box<UpdateTicket>,
+    },
+    AddActivity {
+        ticket_id: String,
+        message: String,
+    },
+    /// Move a ticket directly before or after a sibling.
+    Rank {
+        ticket_id: String,
+        rank: Rank,
     },
 }
 
-/// Ticket operation result messages. Each variant carries the outcome of a
-/// completed gRPC call. The update function clears the status and shows a banner.
+/// How to undo an optimistic change when its call fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rollback {
+    /// Put this copy of the ticket back wherever it is shown.
+    Ticket(Box<Ticket>),
+    /// Swap these two rows of the children table back.
+    Swap { a: String, b: String },
+}
+
+/// The outcome of a ticket operation.
 #[derive(Debug, Clone)]
-pub enum TicketOpResultMsg {
-    /// Close completed.
-    Closed { result: Result<String, String> },
-    /// Force-close completed.
-    ForceClosed { result: Result<String, String> },
-    /// Priority set completed.
-    PrioritySet { result: Result<String, String> },
-    /// Type set completed.
-    TypeSet { result: Result<String, String> },
-    /// Ticket created. On error, the PendingTicket is preserved for retry.
-    Created {
-        result: Result<String, String>,
-        pending: Option<PendingTicket>,
-    },
-    /// Open/reopen completed.
-    Opened { result: Result<String, String> },
-    /// Branch set completed.
-    BranchSet { result: Result<String, String> },
-    /// Ticket fields updated.
-    Updated { result: Result<String, String> },
+pub struct TicketOpResult {
+    pub op: TicketOpMsg,
+    /// The success message, or the client's error.
+    pub result: Result<String, ClientError>,
+    /// Undoes the optimistic change on error.
+    pub rollback: Option<Rollback>,
 }
 
 #[cfg(test)]
@@ -504,25 +514,6 @@ mod tests {
     #[test]
     fn msg_nav_variant() {
         let msg = Msg::Nav(NavMsg::Push(PageId::TicketList));
-        let _ = format!("{msg:?}");
-    }
-
-    #[test]
-    fn ui_event_item_is_debug_clone() {
-        let item = UiEventItem {
-            entity_type: "ticket".to_string(),
-            entity_id: "ur-abc".to_string(),
-        };
-        let _ = format!("{item:?}");
-        let _ = item.clone();
-    }
-
-    #[test]
-    fn msg_ui_event_variant() {
-        let msg = Msg::UiEvent(vec![UiEventItem {
-            entity_type: "ticket".to_string(),
-            entity_id: "ur-xyz".to_string(),
-        }]);
         let _ = format!("{msg:?}");
     }
 }

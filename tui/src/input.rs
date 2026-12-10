@@ -215,9 +215,7 @@ impl InputHandler for GlobalHandler {
                     return InputResult::Capture(Msg::Nav(NavMsg::TabSwitch(TabId::Help)));
                 }
                 KeyCode::Char(',') => {
-                    return InputResult::Capture(Msg::Overlay(OverlayMsg::OpenSettings {
-                        custom_theme_names: vec![],
-                    }));
+                    return InputResult::Capture(Msg::Overlay(OverlayMsg::OpenSettings));
                 }
                 KeyCode::Char('?') => {
                     return InputResult::Capture(Msg::Overlay(OverlayMsg::OpenHelp));

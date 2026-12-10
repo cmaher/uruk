@@ -5,6 +5,8 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
+use urukui::api::TicketType;
+
 use crate::context::TuiContext;
 
 use super::overlay::render_overlay;
@@ -13,10 +15,10 @@ use crate::model::{ActiveOverlay, Model};
 use crate::msg::{Msg, OverlayMsg};
 
 /// Ticket type definitions with labels.
-const TICKET_TYPES: &[(&str, &str)] = &[
-    ("code", "Code"),
-    ("design", "Design"),
-    ("reminder", "Reminder"),
+const TICKET_TYPES: &[(TicketType, &str)] = &[
+    (TicketType::Task, "Task"),
+    (TicketType::Design, "Design"),
+    (TicketType::Reminder, "Reminder"),
 ];
 
 /// Handle a key event for the type menu overlay.
@@ -98,26 +100,28 @@ pub fn render_type_menu(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &
     }
 }
 
-/// Map a current ticket_type string to a cursor index into TICKET_TYPES.
-pub fn type_to_cursor(current_type: &str) -> usize {
+/// Map a ticket type to a cursor index into TICKET_TYPES.
+pub fn type_to_cursor(current_type: TicketType) -> usize {
     TICKET_TYPES
         .iter()
         .position(|(t, _)| *t == current_type)
         .unwrap_or(0)
 }
 
-/// Map a cursor index to the ticket_type string.
-pub fn cursor_to_type(cursor: usize) -> &'static str {
-    TICKET_TYPES.get(cursor).map(|(t, _)| *t).unwrap_or("code")
+/// Map a cursor index to the ticket type.
+pub fn cursor_to_type(cursor: usize) -> TicketType {
+    TICKET_TYPES
+        .get(cursor)
+        .map_or(TicketType::Task, |(t, _)| *t)
 }
 
-/// The type menu key for a ticket type.
-pub fn type_key(ticket_type: urukui::api::TicketType) -> &'static str {
-    use urukui::api::TicketType;
+/// The wire name of a ticket type (as the server and the editor spell it).
+pub fn type_name(ticket_type: TicketType) -> &'static str {
     match ticket_type {
+        TicketType::Task => "task",
         TicketType::Design => "design",
         TicketType::Reminder => "reminder",
-        TicketType::Task | TicketType::Unknown => "code",
+        TicketType::Unknown => "unknown",
     }
 }
 
@@ -201,26 +205,18 @@ mod tests {
 
     #[test]
     fn type_to_cursor_maps_correctly() {
-        assert_eq!(type_to_cursor("code"), 0);
-        assert_eq!(type_to_cursor("design"), 1);
-        assert_eq!(type_to_cursor("reminder"), 2);
-    }
-
-    #[test]
-    fn type_to_cursor_defaults_for_invalid() {
-        assert_eq!(type_to_cursor("unknown"), 0);
+        assert_eq!(type_to_cursor(TicketType::Task), 0);
+        assert_eq!(type_to_cursor(TicketType::Design), 1);
+        assert_eq!(type_to_cursor(TicketType::Reminder), 2);
+        assert_eq!(type_to_cursor(TicketType::Unknown), 0);
     }
 
     #[test]
     fn cursor_to_type_maps_correctly() {
-        assert_eq!(cursor_to_type(0), "code");
-        assert_eq!(cursor_to_type(1), "design");
-        assert_eq!(cursor_to_type(2), "reminder");
-    }
-
-    #[test]
-    fn cursor_to_type_defaults_for_out_of_range() {
-        assert_eq!(cursor_to_type(99), "code");
+        assert_eq!(cursor_to_type(0), TicketType::Task);
+        assert_eq!(cursor_to_type(1), TicketType::Design);
+        assert_eq!(cursor_to_type(2), TicketType::Reminder);
+        assert_eq!(cursor_to_type(99), TicketType::Task);
     }
 
     #[test]

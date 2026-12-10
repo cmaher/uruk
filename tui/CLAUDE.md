@@ -1,6 +1,6 @@
 # urukui (Terminal UI)
 
-Standalone Rust crate (not a pnpm package; own `Cargo.lock`) building the `urukui` binary: a keyboard-driven terminal UI for browsing and triaging uruk tickets. Forked from ur's `crates/urui` and cut down to what uruk has. It still talks to ur's gRPC server through the `ur_rpc`/`ur_config` path dependencies until the I/O layer is rewritten onto uruk's HTTP API (`remote.rs`, `api.rs`, `client.rs`).
+Standalone Rust crate (not a pnpm package; own `Cargo.lock`) building the `urukui` binary: a keyboard-driven terminal UI for browsing and triaging uruk tickets. Forked from ur's `crates/urui` and cut down to what uruk has. It talks to `uruk-server` over its HTTP API (`remote.rs`, `api.rs`, `client.rs`); query parsing is the server's job, never the TUI's.
 
 ## Architecture: TEA (The Elm Architecture)
 
@@ -26,21 +26,23 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 
 ## Module Layout
 
-- `main.rs` — Entry point: CLI parsing, terminal setup/teardown, TEA loop, editor flow handling
-- `model.rs` — `Model` (all application state), sub-models, `LoadState<T>`, `UiEventThrottle`
+- `main.rs` — Entry point: startup check (unreachable server → message, exit 1), terminal setup/teardown, TEA loop
+- `editor.rs` — `$EDITOR` hand-off for `SpawnEditor` / `EditTicket` (no network calls)
+- `ticket_ops.rs` — Ticket operations: optimistic model change, rollback on error, refetch on success, force-close retry
+- `model.rs` — `Model` (all application state), sub-models, `LoadState<T>`
 - `update.rs` — Pure update function: `update(Model, Msg) -> (Model, Vec<Cmd>)`
 - `view.rs` — Pure view function: renders model to ratatui frame
-- `cmd.rs` — `Cmd` enum (side effects) and `FetchCmd` (gRPC fetch variants)
+- `cmd.rs` — `Cmd` enum (side effects) and `FetchCmd` (one variant per server read)
 - `cmd_runner.rs` — Executes `Cmd` values, spawns async tasks, sends results as `Msg`
 - `msg.rs` — `Msg` enum, `NavMsg`, `OverlayMsg`, `DataMsg`, operation request/result enums
 - `input.rs` — `InputStack` and `InputHandler` trait (focus stack for key event dispatch)
 - `navigation.rs` — `NavigationModel`, `TabId`, `PageId` (tab switching, page stack)
-- `context.rs` — `TuiContext` (theme, keymap, project list, config — read-only rendering context)
+- `context.rs` — `TuiContext` (theme, keymap — read-only rendering context)
 - `terminal.rs` — Terminal setup (alternate screen, raw mode) and restore helpers
 - `theme.rs` — `Theme` struct with ratatui `Color` fields, built-in theme loading from `build.rs`
-- `keymap.rs` — `Action` enum and key-to-action resolution from config
+- `keymap.rs` — `Action` enum and the default key bindings
 - `overlay_update.rs` — Overlay state update logic (priority picker, goto, settings, etc.)
-- `create_ticket.rs` — Ticket creation/edit editor flow: template generation, frontmatter parsing
+- `create_ticket.rs` — Editor front matter (title, project, type, priority, parent, feature, branch) to and from `PendingTicket`, and the field diff for edits
 - `markdown/` — Markdown-to-ratatui renderer (copied from ur's `ur_markdown` crate)
 
 ### uruk I/O (`lib.rs`)
@@ -56,7 +58,8 @@ The library target holds the uruk-server I/O layer, so the binary and `tests/` s
 Each page implements the `Component` trait and handles a specific view:
 
 - `tickets_list.rs` — Ticket list with pagination
-- `ticket_detail.rs` — Single ticket view with children table, activities, and body
+- `ticket_detail.rs` — Single ticket view: actions on children, reorder (J/K), goto parent/feature/edges
+- `ticket_detail_render.rs` — Rendering of the detail page: fields, meta, edges, latest activity, body preview, children
 - `ticket_activities.rs` — Full-screen activities viewer with author filtering
 - `ticket_body.rs` — Full-screen markdown body viewer with scrolling
 - `help_page.rs` — Static help (`tui/help.md`, embedded at compile time)
@@ -77,17 +80,19 @@ Reusable rendering components (not navigation pages):
 - `goto_menu.rs` — Cross-entity navigation overlay
 - `force_close_confirm.rs` — Confirmation dialog for force-closing tickets with open children
 - `create_action_menu.rs` — Post-editor action menu (create, edit, abandon)
-- `text_input.rs` — Generic text input overlay (parameterized title, reused for project key and branch input)
+- `text_input.rs` — Generic text input overlay (parameterized title: query, add activity, branch)
+- `project_picker.rs` — Project picker for a new ticket whose front matter names no project
+- `view_picker.rs` — Saved-view picker for the ticket list
 - `title_input.rs` — Text input overlay for ticket title
 - `settings_overlay.rs` — Settings overlay with theme picker
 
 ## Key Conventions
 
 - Terminal setup (alternate screen, raw mode) and teardown happen in `main.rs` to guarantee cleanup even on panic.
-- All gRPC data fetching is async, executed by `CmdRunner`, and results arrive as `Msg::Data` variants.
+- Every server call is async, executed by `CmdRunner` (never inline in `update`), and results arrive as `Msg` variants. Server errors show in the banner as `code: message`.
+- Edits apply to the model at once; the `Cmd::TicketOp` carries a `Rollback` that undoes them if the call fails.
 - Theme colors are generated at compile time from `themes/themes.css` via `build.rs` (oklch to sRGB conversion).
-- Config is loaded from `ur_config::Config` which reads `~/.ur/ur.toml`.
-- UI event throttling: server push events mark tabs dirty; a cooldown window batches rapid-fire events into periodic re-fetches.
+- There is no config file: theme and keymap are built-in defaults; a theme picked in settings lasts for the session.
 
 ## Footer Command Ordering
 
@@ -103,13 +108,10 @@ The right side (`common: true`) contains navigation/system commands and is not s
 ## Dependencies
 
 - `ratatui` + `crossterm` for terminal rendering
-- `tokio` for async runtime (rt-multi-thread, macros, time)
-- `ur_config` for configuration loading (theme name, keymap, server port)
-- `ur_rpc` with `retry` feature for gRPC server connection
+- `tokio` for async runtime (rt-multi-thread, macros, time, process)
 - `pulldown-cmark` for markdown parsing (`markdown/`)
 - `clap` for CLI argument parsing
 - `chrono` for timestamp formatting
-- `toml_edit` for persisting theme selection to `ur.toml`
 - `reqwest` (rustls, Unix sockets), `serde`/`serde_json`, `toml`, `url` for the uruk HTTP client
 
 ## Checks

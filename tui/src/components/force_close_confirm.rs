@@ -62,7 +62,11 @@ pub fn render_force_close_confirm(area: Rect, buf: &mut Buffer, ctx: &TuiContext
     // Prompt line
     if inner.height > 0 {
         let row = Rect::new(inner.x, inner.y, inner.width, 1);
-        let prompt = format!(" Force Close {} and {} children?", ticket_id, open_children);
+        let prompt = if open_children > 0 {
+            format!(" Force Close {ticket_id} and {open_children} children?")
+        } else {
+            format!(" Force Close {ticket_id} and its open children?")
+        };
         let line = Line::from(Span::raw(prompt)).style(style);
         line.render(row, buf);
     }

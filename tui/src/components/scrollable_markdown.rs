@@ -62,21 +62,9 @@ mod tests {
 
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
-    use ur_config::TuiConfig;
-
-    use crate::keymap::Keymap;
-    use crate::theme::Theme;
 
     fn test_ctx() -> TuiContext {
-        let tui_config = TuiConfig::default();
-        TuiContext {
-            theme: Theme::resolve(&tui_config),
-            keymap: Keymap::default(),
-            projects: Vec::new(),
-            tui_config,
-            config_dir: std::path::PathBuf::new(),
-            project_filter: None,
-        }
+        TuiContext::default()
     }
 
     fn make_scroll(offset: usize) -> ScrollableMarkdownModel {

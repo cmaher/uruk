@@ -1,4 +1,6 @@
-use super::msg::QueryTarget;
+use urukui::api::TicketDetail;
+
+use super::msg::{QueryTarget, Rollback, TicketOpMsg};
 
 /// Commands returned by the update function to be executed by the command runner.
 ///
@@ -14,17 +16,14 @@ pub enum Cmd {
     Batch(Vec<Cmd>),
     /// Request the application to quit.
     Quit,
-    /// Fetch data from the server via gRPC.
+    /// Fetch data from the server.
     Fetch(FetchCmd),
-    /// Subscribe to the UI event stream from the server.
-    /// Spawns a long-lived background task that forwards server events as `Msg::UiEvent`.
-    SubscribeUiEvents,
-    /// Execute a ticket operation (close, priority, create, etc.).
-    TicketOp(super::msg::TicketOpMsg),
-    /// Persist the selected theme name to ur.toml (async I/O).
-    /// The CmdRunner uses its own project_filter to determine whether to
-    /// save per-project or globally.
-    PersistTheme { theme_name: String },
+    /// Execute a ticket operation (close, priority, create, etc.); on error
+    /// the result carries `rollback` so update can undo the optimistic change.
+    TicketOp {
+        op: TicketOpMsg,
+        rollback: Option<Rollback>,
+    },
     /// Break out of the TEA loop and spawn $EDITOR for ticket creation.
     /// After the editor exits, the TEA loop re-enters with the parsed result.
     ///
@@ -35,10 +34,10 @@ pub enum Cmd {
         project: Option<String>,
         content: Option<String>,
     },
-    /// Break out of the TEA loop and spawn $EDITOR for editing an existing ticket.
-    /// The editor opens with the ticket's current fields pre-populated as frontmatter.
-    /// After saving, the update is submitted directly via gRPC (no action menu).
-    EditTicket { ticket_id: String },
+    /// Break out of the TEA loop and spawn $EDITOR for editing an existing
+    /// ticket (already fetched), its fields pre-populated as frontmatter.
+    /// After saving, the changed fields are submitted (no action menu).
+    EditTicket { detail: Box<TicketDetail> },
 }
 
 /// Data-fetching commands.
@@ -63,6 +62,12 @@ pub enum FetchCmd {
         ticket_id: String,
         author_filter: Option<String>,
     },
+    /// Fetch a ticket to open in `$EDITOR`.
+    TicketForEdit { ticket_id: String },
+    /// Resolve the project containing `cwd`.
+    ResolveCwd { cwd: String },
+    /// Fetch the project keys.
+    Projects,
 }
 
 impl Cmd {

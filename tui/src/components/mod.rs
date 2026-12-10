@@ -8,6 +8,7 @@ pub mod help_overlay;
 pub mod hyperlink;
 pub mod overlay;
 pub mod priority_picker;
+pub mod project_picker;
 pub mod scrollable_markdown;
 pub mod settings_overlay;
 pub mod status;

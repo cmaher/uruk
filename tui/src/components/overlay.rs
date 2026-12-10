@@ -59,21 +59,9 @@ pub fn render_overlay(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::Keymap;
-    use crate::theme::Theme;
-    use ur_config::TuiConfig;
 
     fn make_ctx() -> TuiContext {
-        let tui_config = TuiConfig::default();
-        let theme = Theme::resolve(&tui_config);
-        TuiContext {
-            theme,
-            keymap: Keymap::default(),
-            projects: vec![],
-            tui_config,
-            config_dir: std::path::PathBuf::from("/tmp/test"),
-            project_filter: None,
-        }
+        TuiContext::default()
     }
 
     #[test]
