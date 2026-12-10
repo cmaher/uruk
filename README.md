@@ -26,9 +26,9 @@ Project knowledge lives in a git brain repo, by default `~/.uruk/brain` (`$URUK_
 ## Development
 
 ```sh
-mise install   # node 24 + pnpm
+mise install   # node 24 + pnpm + rust
 pnpm install   # also installs the pre-push hook
 pnpm check     # typecheck, lint, test, audit
 ```
 
-The pre-push hook also runs `cargo fmt --check`, `cargo clippy` and `cargo test` in `tui/` (needs a Rust toolchain).
+The pre-push hook also runs `cargo fmt --check`, `cargo clippy` and `cargo test` in `tui/` (Rust comes from `mise install`).
