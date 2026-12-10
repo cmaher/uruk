@@ -13,7 +13,7 @@ use crate::components::ticket_table::render_ticket_table;
 use crate::context::TuiContext;
 use crate::input::{FooterCommand, InputHandler, InputResult};
 use crate::model::RequestedQuery;
-use crate::model::{LoadState, Model};
+use crate::model::{InputPurpose, LoadState, Model};
 use crate::msg::{GotoTarget, Msg, NavMsg, OverlayMsg, QueryPage, QueryTarget, TicketOpMsg};
 use crate::navigation::PageId;
 
@@ -119,7 +119,11 @@ pub fn handle_ticket_table_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec
             crate::update::update(model, Msg::Overlay(OverlayMsg::OpenViewPicker))
         }
         NavMsg::TicketListEditQuery => {
-            crate::update::update(model, Msg::Overlay(OverlayMsg::OpenQueryInput))
+            let msg = OverlayMsg::OpenTextInput {
+                purpose: InputPurpose::Query,
+                buffer: model.ticket_list.query.clone(),
+            };
+            crate::update::update(model, Msg::Overlay(msg))
         }
         NavMsg::TicketTableSelect => handle_select(model),
         NavMsg::TicketListPriority => handle_priority(model),

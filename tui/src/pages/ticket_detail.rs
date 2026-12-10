@@ -5,7 +5,7 @@ use urukui::api::{Rank, Ticket};
 use crate::cmd::{Cmd, FetchCmd};
 use crate::components::banner::BannerVariant;
 use crate::input::{FooterCommand, InputHandler, InputResult};
-use crate::model::{LoadState, Model, TicketDetailModel};
+use crate::model::{InputPurpose, LoadState, Model, TicketDetailModel};
 use crate::msg::{GotoTarget, Msg, NavMsg, OverlayMsg, QueryPage, QueryTarget, TicketOpMsg};
 use crate::navigation::PageId;
 
@@ -304,10 +304,11 @@ fn handle_add_activity(model: Model) -> (Model, Vec<Cmd>) {
         return (model, vec![]);
     };
     let ticket_id = detail.ticket_id.clone();
-    crate::update::update(
-        model,
-        Msg::Overlay(OverlayMsg::OpenActivityInput { ticket_id }),
-    )
+    let msg = OverlayMsg::OpenTextInput {
+        purpose: InputPurpose::Activity { ticket_id },
+        buffer: String::new(),
+    };
+    crate::update::update(model, Msg::Overlay(msg))
 }
 
 /// Move the selected child one place up (`delta < 0`) or down, ranking it
@@ -347,9 +348,11 @@ fn handle_create_child(model: Model) -> (Model, Vec<Cmd>) {
 /// Open the branch input overlay for the selected child ticket.
 fn handle_detail_branch(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
-        let msg = Msg::Overlay(OverlayMsg::OpenBranchInput {
-            ticket_id: ticket.id.clone(),
-            current_branch: ticket.branch.clone().unwrap_or_default(),
+        let msg = Msg::Overlay(OverlayMsg::OpenTextInput {
+            purpose: InputPurpose::Branch {
+                ticket_id: ticket.id.clone(),
+            },
+            buffer: ticket.branch.clone().unwrap_or_default(),
         });
         crate::update::update(model, msg)
     } else {
@@ -925,7 +928,10 @@ mod tests {
             handle_ticket_detail_nav(model_with_detail(), NavMsg::TicketDetailAddActivity);
         assert!(matches!(
             model.active_overlay,
-            Some(crate::model::ActiveOverlay::ActivityInput { ref ticket_id, .. }) if ticket_id == "ur-parent"
+            Some(crate::model::ActiveOverlay::TextInput {
+                purpose: InputPurpose::Activity { ref ticket_id },
+                ..
+            }) if ticket_id == "ur-parent"
         ));
     }
 

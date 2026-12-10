@@ -89,7 +89,7 @@ Reusable rendering components (not navigation pages):
 - `goto_menu.rs` — Cross-entity navigation overlay
 - `force_close_confirm.rs` — Confirmation dialog for force-closing tickets with open children
 - `create_action_menu.rs` — Post-editor action menu (create, edit, abandon)
-- `text_input.rs` — Generic text input overlay (parameterized title: query, add activity, branch)
+- `text_input.rs` — The one text input overlay: an `InputPurpose` (query, add activity, branch) says its title and what Enter does
 - `project_picker.rs` — Project picker for a new ticket whose front matter names no project
 - `view_picker.rs` — Saved-view picker for the ticket list
 - `status_picker.rs` — Status picker overlay for features and roadmaps (plan statuses; `S`)

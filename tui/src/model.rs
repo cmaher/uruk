@@ -477,8 +477,11 @@ pub enum ActiveOverlay {
     },
     /// Saved-view picker; the items are the loaded views.
     ViewPicker { cursor: usize },
-    /// Query text input.
-    QueryInput { buffer: String },
+    /// One-line text input; `purpose` says what Enter does with the text.
+    TextInput {
+        purpose: InputPurpose,
+        buffer: String,
+    },
     /// Force-close confirmation overlay.
     ForceCloseConfirm {
         ticket_id: String,
@@ -495,10 +498,6 @@ pub enum ActiveOverlay {
         projects: LoadState<Vec<String>>,
         cursor: usize,
     },
-    /// Add-activity text input for a ticket.
-    ActivityInput { ticket_id: String, buffer: String },
-    /// Branch input text overlay for a specific ticket.
-    BranchInput { buffer: String, ticket_id: String },
     /// Settings overlay.
     Settings {
         level: SettingsLevel,
@@ -516,6 +515,17 @@ pub enum ActiveOverlay {
         id: String,
         cursor: usize,
     },
+}
+
+/// What a text input's text is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputPurpose {
+    /// The ticket list query (Enter runs it, trimmed).
+    Query,
+    /// A new activity on a ticket (trimmed; a blank one is not sent).
+    Activity { ticket_id: String },
+    /// A ticket's branch, sent as typed (empty clears it).
+    Branch { ticket_id: String },
 }
 
 /// The state of the `/api/events` stream, shown in the header.

@@ -7,7 +7,7 @@ use super::model::{
     BannerModel, LoadState, Model, StatusModel, TicketActivitiesData, TicketDetailData,
     TicketDetailModel, TicketTableModel,
 };
-use super::msg::{DataMsg, Msg, NavMsg, OverlayMsg, QueryTarget};
+use super::msg::{DataMsg, Msg, NavMsg, QueryTarget};
 
 /// Pure update function: given the current model and a message, produces a new
 /// model and a list of commands to execute.
@@ -89,21 +89,10 @@ fn dispatch_overlay_key(overlay: &ActiveOverlay, key: crossterm::event::KeyEvent
         ActiveOverlay::TypeMenu { .. } => type_menu::handle_key(key),
         ActiveOverlay::GotoMenu { .. } => goto_menu::handle_key(key),
         ActiveOverlay::ViewPicker { .. } => super::components::view_picker::handle_key(key),
-        ActiveOverlay::QueryInput { .. } => text_input::handle_query_key(key),
+        ActiveOverlay::TextInput { .. } => text_input::handle_key(key),
         ActiveOverlay::ForceCloseConfirm { .. } => force_close_confirm::handle_key(key),
         ActiveOverlay::CreateActionMenu { .. } => create_action_menu::handle_key(key),
         ActiveOverlay::ProjectPicker { .. } => project_picker::handle_key(key),
-        ActiveOverlay::ActivityInput { .. } => text_input::handle_key(key),
-        ActiveOverlay::BranchInput { .. } => {
-            use crossterm::event::KeyCode;
-            match key.code {
-                KeyCode::Esc => Msg::Overlay(OverlayMsg::BranchInputCancelled),
-                KeyCode::Enter => Msg::Overlay(OverlayMsg::BranchInputSubmitRequest),
-                KeyCode::Backspace => Msg::Overlay(OverlayMsg::BranchInputBackspace),
-                KeyCode::Char(c) => Msg::Overlay(OverlayMsg::BranchInputChar(c)),
-                _ => Msg::Overlay(OverlayMsg::Consumed),
-            }
-        }
         ActiveOverlay::Settings { .. } => settings_overlay::handle_key(key),
         ActiveOverlay::Help => help_overlay::handle_key(key),
         ActiveOverlay::StatusPicker { .. } => super::components::status_picker::handle_key(key),
@@ -575,6 +564,7 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use super::*;
+    use crate::msg::OverlayMsg;
 
     #[test]
     fn quit_message_sets_should_quit() {
@@ -809,12 +799,12 @@ mod tests {
     #[test]
     fn query_submit_runs_the_typed_query() {
         let model = Model::initial();
-        let (model, _) = update(model, Msg::Overlay(OverlayMsg::OpenQueryInput));
+        let (model, _) = update(model, Msg::Nav(NavMsg::TicketListEditQuery));
         let mut model = model;
         for c in "is:ready".chars() {
-            model = update(model, Msg::Overlay(OverlayMsg::QueryInputChar(c))).0;
+            model = update(model, Msg::Overlay(OverlayMsg::TextInputChar(c))).0;
         }
-        let (model, cmds) = update(model, Msg::Overlay(OverlayMsg::QueryInputSubmit));
+        let (model, cmds) = update(model, Msg::Overlay(OverlayMsg::TextInputSubmit));
         assert!(model.active_overlay.is_none());
         assert!(matches!(
             cmds[0],

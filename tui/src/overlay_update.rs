@@ -50,12 +50,14 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
         | OverlayMsg::ViewPickerQuickSelect { .. }
         | OverlayMsg::ViewPickerCancelled => handle_view_picker_overlay(model, msg),
 
-        // === Query Input ===
-        OverlayMsg::OpenQueryInput
-        | OverlayMsg::QueryInputChar(_)
-        | OverlayMsg::QueryInputBackspace
-        | OverlayMsg::QueryInputSubmit
-        | OverlayMsg::QueryInputCancelled => handle_query_input_overlay(model, msg),
+        // === Text Input (query, activity, branch) ===
+        OverlayMsg::OpenTextInput { .. }
+        | OverlayMsg::TextInputChar(_)
+        | OverlayMsg::TextInputBackspace
+        | OverlayMsg::TextInputSubmit
+        | OverlayMsg::TextInputCancelled => {
+            super::components::text_input::handle_overlay(model, msg)
+        }
 
         // === Force Close Confirm ===
         OverlayMsg::OpenForceCloseConfirm { .. }
@@ -76,20 +78,6 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
         | OverlayMsg::ProjectPickerNavigate { .. }
         | OverlayMsg::ProjectPickerConfirm
         | OverlayMsg::ProjectPickerCancelled => handle_project_picker_overlay(model, msg),
-
-        // === Activity Input ===
-        OverlayMsg::OpenActivityInput { .. }
-        | OverlayMsg::ActivityInputChar(_)
-        | OverlayMsg::ActivityInputBackspace
-        | OverlayMsg::ActivityInputSubmit
-        | OverlayMsg::ActivityInputCancelled => handle_activity_input_overlay(model, msg),
-
-        // === Branch Input ===
-        OverlayMsg::OpenBranchInput { .. }
-        | OverlayMsg::BranchInputChar(_)
-        | OverlayMsg::BranchInputBackspace
-        | OverlayMsg::BranchInputSubmitRequest
-        | OverlayMsg::BranchInputCancelled => handle_branch_input_overlay(model, msg),
 
         // === Settings Overlay ===
         OverlayMsg::OpenSettings
@@ -386,43 +374,6 @@ fn handle_view_picker_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<
     }
 }
 
-/// Handle query input overlay messages. Enter runs the typed query.
-fn handle_query_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
-    match msg {
-        OverlayMsg::OpenQueryInput => {
-            let buffer = model.ticket_list.query.clone();
-            model.open_overlay(ActiveOverlay::QueryInput { buffer });
-            (model, vec![])
-        }
-        OverlayMsg::QueryInputChar(c) => {
-            if let Some(ActiveOverlay::QueryInput { ref mut buffer }) = model.active_overlay {
-                buffer.push(c);
-            }
-            (model, vec![])
-        }
-        OverlayMsg::QueryInputBackspace => {
-            if let Some(ActiveOverlay::QueryInput { ref mut buffer }) = model.active_overlay {
-                buffer.pop();
-            }
-            (model, vec![])
-        }
-        OverlayMsg::QueryInputSubmit => {
-            let Some(ActiveOverlay::QueryInput { ref buffer }) = model.active_overlay else {
-                return (model, vec![]);
-            };
-            let query = buffer.trim().to_string();
-            model.close_overlay();
-            let cmd = super::pages::tickets_list::run_query(&mut model, query);
-            (model, vec![cmd])
-        }
-        OverlayMsg::QueryInputCancelled => {
-            model.close_overlay();
-            (model, vec![])
-        }
-        _ => (model, vec![]),
-    }
-}
-
 /// Handle force close confirm overlay messages.
 fn handle_force_close_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
@@ -576,55 +527,6 @@ pub fn apply_projects(mut model: Model, result: Result<Vec<String>, String>) -> 
     model
 }
 
-/// Handle add-activity input messages. Enter adds a non-blank message.
-fn handle_activity_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
-    match msg {
-        OverlayMsg::OpenActivityInput { ticket_id } => {
-            model.open_overlay(ActiveOverlay::ActivityInput {
-                ticket_id,
-                buffer: String::new(),
-            });
-            (model, vec![])
-        }
-        OverlayMsg::ActivityInputChar(c) => {
-            if let Some(ActiveOverlay::ActivityInput { ref mut buffer, .. }) = model.active_overlay
-            {
-                buffer.push(c);
-            }
-            (model, vec![])
-        }
-        OverlayMsg::ActivityInputBackspace => {
-            if let Some(ActiveOverlay::ActivityInput { ref mut buffer, .. }) = model.active_overlay
-            {
-                buffer.pop();
-            }
-            (model, vec![])
-        }
-        OverlayMsg::ActivityInputSubmit => {
-            let Some(ActiveOverlay::ActivityInput {
-                ref ticket_id,
-                ref buffer,
-            }) = model.active_overlay
-            else {
-                return (model, vec![]);
-            };
-            let message = buffer.trim().to_string();
-            let ticket_id = ticket_id.clone();
-            model.close_overlay();
-            if message.is_empty() {
-                return (model, vec![]);
-            }
-            let op = super::msg::TicketOpMsg::AddActivity { ticket_id, message };
-            super::update::update(model, super::msg::Msg::TicketOp(op))
-        }
-        OverlayMsg::ActivityInputCancelled => {
-            model.close_overlay();
-            (model, vec![])
-        }
-        _ => (model, vec![]),
-    }
-}
-
 /// Handle settings overlay messages.
 fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
@@ -639,56 +541,6 @@ fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd
         }
         OverlayMsg::SettingsActivate => handle_settings_activate(model),
         OverlayMsg::ThemeSelected(name) => super::live::pick_theme(model, name),
-        _ => (model, vec![]),
-    }
-}
-
-/// Handle branch input overlay messages.
-///
-/// Opens a text input pre-filled with the current branch. On submit, fires
-/// a SetBranch ticket operation (empty string clears the branch).
-fn handle_branch_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
-    match msg {
-        OverlayMsg::OpenBranchInput {
-            ticket_id,
-            current_branch,
-        } => {
-            model.open_overlay(ActiveOverlay::BranchInput {
-                buffer: current_branch,
-                ticket_id,
-            });
-            (model, vec![])
-        }
-        OverlayMsg::BranchInputChar(c) => {
-            if let Some(ActiveOverlay::BranchInput { ref mut buffer, .. }) = model.active_overlay {
-                buffer.push(c);
-            }
-            (model, vec![])
-        }
-        OverlayMsg::BranchInputBackspace => {
-            if let Some(ActiveOverlay::BranchInput { ref mut buffer, .. }) = model.active_overlay {
-                buffer.pop();
-            }
-            (model, vec![])
-        }
-        OverlayMsg::BranchInputSubmitRequest => {
-            if let Some(ActiveOverlay::BranchInput {
-                ref buffer,
-                ref ticket_id,
-            }) = model.active_overlay
-            {
-                let ticket_id = ticket_id.clone();
-                let branch = buffer.clone();
-                model.close_overlay();
-                let op = super::msg::TicketOpMsg::SetBranch { ticket_id, branch };
-                return super::update::update(model, super::msg::Msg::TicketOp(op));
-            }
-            (model, vec![])
-        }
-        OverlayMsg::BranchInputCancelled => {
-            model.close_overlay();
-            (model, vec![])
-        }
         _ => (model, vec![]),
     }
 }
@@ -1132,15 +984,18 @@ mod tests {
     fn activity_input_submits_trimmed_message() {
         let (model, _) = handle_overlay(
             Model::initial(),
-            OverlayMsg::OpenActivityInput {
-                ticket_id: "x-1".into(),
+            OverlayMsg::OpenTextInput {
+                purpose: crate::model::InputPurpose::Activity {
+                    ticket_id: "x-1".into(),
+                },
+                buffer: String::new(),
             },
         );
         let mut model = model;
         for c in " hi ".chars() {
-            model = handle_overlay(model, OverlayMsg::ActivityInputChar(c)).0;
+            model = handle_overlay(model, OverlayMsg::TextInputChar(c)).0;
         }
-        let (model, cmds) = handle_overlay(model, OverlayMsg::ActivityInputSubmit);
+        let (model, cmds) = handle_overlay(model, OverlayMsg::TextInputSubmit);
         assert!(model.active_overlay.is_none());
         assert!(cmds.iter().any(|c| matches!(
             c,
@@ -1153,11 +1008,50 @@ mod tests {
     fn blank_activity_is_not_sent() {
         let (model, _) = handle_overlay(
             Model::initial(),
-            OverlayMsg::OpenActivityInput {
-                ticket_id: "x-1".into(),
+            OverlayMsg::OpenTextInput {
+                purpose: crate::model::InputPurpose::Activity {
+                    ticket_id: "x-1".into(),
+                },
+                buffer: String::new(),
             },
         );
-        let (_, cmds) = handle_overlay(model, OverlayMsg::ActivityInputSubmit);
+        let (_, cmds) = handle_overlay(model, OverlayMsg::TextInputSubmit);
+        assert!(cmds.is_empty());
+    }
+
+    #[test]
+    fn branch_input_edits_the_current_branch_and_sends_it_untrimmed() {
+        let (mut model, _) = handle_overlay(
+            Model::initial(),
+            OverlayMsg::OpenTextInput {
+                purpose: crate::model::InputPurpose::Branch {
+                    ticket_id: "x-1".into(),
+                },
+                buffer: "main".into(),
+            },
+        );
+        model = handle_overlay(model, OverlayMsg::TextInputBackspace).0;
+        model = handle_overlay(model, OverlayMsg::TextInputChar(' ')).0;
+        let (model, cmds) = handle_overlay(model, OverlayMsg::TextInputSubmit);
+        assert!(model.active_overlay.is_none());
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            Cmd::TicketOp { op: crate::msg::TicketOpMsg::SetBranch { ticket_id, branch }, .. }
+                if ticket_id == "x-1" && branch == "mai "
+        )));
+    }
+
+    #[test]
+    fn cancelled_text_input_sends_nothing() {
+        let (model, _) = handle_overlay(
+            Model::initial(),
+            OverlayMsg::OpenTextInput {
+                purpose: crate::model::InputPurpose::Query,
+                buffer: "p:0".into(),
+            },
+        );
+        let (model, cmds) = handle_overlay(model, OverlayMsg::TextInputCancelled);
+        assert!(model.active_overlay.is_none());
         assert!(cmds.is_empty());
     }
 

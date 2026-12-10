@@ -133,12 +133,10 @@ fn overlay_footer_commands(overlay: &ActiveOverlay) -> Vec<FooterCommand> {
         ActiveOverlay::TypeMenu { .. } => type_menu::footer_commands(),
         ActiveOverlay::GotoMenu { .. } => goto_menu::footer_commands(),
         ActiveOverlay::ViewPicker { .. } => super::components::view_picker::footer_commands(),
-        ActiveOverlay::QueryInput { .. } => text_input::footer_commands(),
+        ActiveOverlay::TextInput { .. } => text_input::footer_commands(),
         ActiveOverlay::ForceCloseConfirm { .. } => force_close_confirm::footer_commands(),
         ActiveOverlay::CreateActionMenu { .. } => create_action_menu::footer_commands(),
         ActiveOverlay::ProjectPicker { .. } => super::components::project_picker::footer_commands(),
-        ActiveOverlay::ActivityInput { .. } => text_input::footer_commands(),
-        ActiveOverlay::BranchInput { .. } => text_input::footer_commands(),
         ActiveOverlay::Settings { .. } => settings_overlay::footer_commands(),
         ActiveOverlay::Help => help_overlay::footer_commands(),
         ActiveOverlay::StatusPicker { .. } => super::components::status_picker::footer_commands(),
@@ -207,8 +205,8 @@ fn render_active_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: 
         Some(ActiveOverlay::ViewPicker { .. }) => {
             super::components::view_picker::render_view_picker(area, buf, ctx, model);
         }
-        Some(ActiveOverlay::QueryInput { .. }) => {
-            render_text_input(area, buf, ctx, model, " Query ");
+        Some(ActiveOverlay::TextInput { purpose, buffer }) => {
+            render_text_input(area, buf, ctx, purpose, buffer);
         }
         Some(ActiveOverlay::ForceCloseConfirm { .. }) => {
             render_force_close_confirm(area, buf, ctx, model);
@@ -218,12 +216,6 @@ fn render_active_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: 
         }
         Some(ActiveOverlay::ProjectPicker { .. }) => {
             super::components::project_picker::render_project_picker(area, buf, ctx, model);
-        }
-        Some(ActiveOverlay::ActivityInput { .. }) => {
-            render_text_input(area, buf, ctx, model, " Add activity ");
-        }
-        Some(ActiveOverlay::BranchInput { .. }) => {
-            render_text_input(area, buf, ctx, model, " Branch ");
         }
         Some(ActiveOverlay::Settings { .. }) => {
             render_settings_overlay(area, buf, ctx, model);

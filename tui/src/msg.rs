@@ -7,7 +7,7 @@ use urukui::api::{
 use urukui::client::ClientError;
 
 use super::components::banner::BannerVariant;
-use super::model::LiveStatus;
+use super::model::{InputPurpose, LiveStatus};
 use super::navigation::{PageId, TabId};
 use super::plan::{PlanKind, PlanNav};
 
@@ -133,16 +133,19 @@ pub enum OverlayMsg {
     /// The user cancelled the view picker.
     ViewPickerCancelled,
 
-    /// Open the query input prefilled with the working query.
-    OpenQueryInput,
-    /// A character was typed into the query input.
-    QueryInputChar(char),
-    /// Backspace in the query input.
-    QueryInputBackspace,
-    /// Enter in the query input: run the query.
-    QueryInputSubmit,
-    /// The user cancelled the query input.
-    QueryInputCancelled,
+    /// Open a text input for `purpose`, prefilled with `buffer`.
+    OpenTextInput {
+        purpose: InputPurpose,
+        buffer: String,
+    },
+    /// A character was typed into the text input.
+    TextInputChar(char),
+    /// Backspace in the text input.
+    TextInputBackspace,
+    /// Enter in the text input: act on the text for its purpose.
+    TextInputSubmit,
+    /// The user cancelled the text input.
+    TextInputCancelled,
 
     /// Open the force-close confirmation overlay.
     OpenForceCloseConfirm {
@@ -179,31 +182,6 @@ pub enum OverlayMsg {
     ProjectPickerConfirm,
     /// The user cancelled the project picker (the pending ticket is dropped).
     ProjectPickerCancelled,
-
-    /// Open the add-activity input for a ticket.
-    OpenActivityInput { ticket_id: String },
-    /// A character was typed into the activity input.
-    ActivityInputChar(char),
-    /// Backspace in the activity input.
-    ActivityInputBackspace,
-    /// Enter in the activity input: add the activity.
-    ActivityInputSubmit,
-    /// The user cancelled the activity input.
-    ActivityInputCancelled,
-
-    /// Open the branch input overlay for a specific ticket, pre-filled with current branch.
-    OpenBranchInput {
-        ticket_id: String,
-        current_branch: String,
-    },
-    /// A character was typed into the branch input.
-    BranchInputChar(char),
-    /// Backspace in the branch input.
-    BranchInputBackspace,
-    /// The user pressed Enter in the branch input (update sends the branch).
-    BranchInputSubmitRequest,
-    /// The user cancelled branch input.
-    BranchInputCancelled,
 
     /// Open the help (commands) overlay.
     OpenHelp,
