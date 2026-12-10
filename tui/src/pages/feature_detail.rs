@@ -8,7 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 use urukui::api::Feature;
 
-use super::features_list::{counts_cell, message, push, show_error, status_picker};
+use super::plan_list::{counts_cell, message, push, show_error, status_picker};
 use crate::cmd::{Cmd, FetchCmd};
 use crate::components::scrollable_markdown::render_scrollable_markdown;
 use crate::components::ticket_table::render_ticket_table;
@@ -274,10 +274,7 @@ mod tests {
         let area = Rect::new(0, 0, 90, 16);
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &TuiContext::default(), &loaded());
-        let text: String = (0..area.height)
-            .flat_map(|y| (0..area.width).map(move |x| (x, y)))
-            .map(|p| buf[p].symbol().to_string())
-            .collect();
+        let text = super::super::plan_list::buffer_text(&buf);
         for needle in [
             "F-1 Feature F-1 [backlog]",
             "roadmap: R-2",

@@ -78,10 +78,14 @@ pub enum FetchCmd {
     ResolveCwd { cwd: String },
     /// Fetch the project keys.
     Projects,
-    /// Fetch every feature, in rank order.
-    Features,
+    /// Fetch features in rank order: all, or one roadmap's.
+    Features { roadmap: Option<String> },
     /// Fetch one feature.
     Feature { id: String },
+    /// Fetch roadmaps in rank order: all, or one roadmap's children.
+    Roadmaps { parent: Option<String> },
+    /// Fetch one roadmap.
+    Roadmap { id: String },
 }
 
 impl Cmd {

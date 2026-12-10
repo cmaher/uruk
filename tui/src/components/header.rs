@@ -18,8 +18,11 @@ use crate::navigation::{NavigationModel, TabId};
 /// Most tabs use their first letter as the shortcut (e.g. "(t)ickets").
 /// The Help tab uses "~" as its shortcut: "(~) help".
 fn tab_display_text(tab: TabId) -> String {
-    if tab == TabId::Help {
-        return " (~) help  ".to_string();
+    match tab {
+        TabId::Help => return " (~) help  ".to_string(),
+        // `r` is refresh, so roadmaps switch on `m`.
+        TabId::Roadmaps => return " road(m)aps  ".to_string(),
+        _ => {}
     }
     let label = tab.label();
     let shortcut = label

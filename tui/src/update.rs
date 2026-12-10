@@ -120,6 +120,10 @@ fn dispatch_root_page_key(model: Model, key: crossterm::event::KeyEvent) -> (Mod
             super::navigation::PageId::FeatureDetail { .. } => {
                 Some(&super::pages::feature_detail::HANDLER)
             }
+            super::navigation::PageId::RoadmapList => Some(&super::pages::roadmaps_list::HANDLER),
+            super::navigation::PageId::RoadmapDetail { .. } => {
+                Some(&super::pages::roadmap_detail::HANDLER)
+            }
             _ => None,
         };
 
@@ -226,6 +230,8 @@ fn handle_plan_nav(model: Model, nav: super::plan::PlanNav) -> (Model, Vec<Cmd>)
     match model.navigation_model.current_page() {
         PageId::FeatureList => features_list::handle_nav(model, nav),
         PageId::FeatureDetail { .. } => feature_detail::handle_nav(model, nav),
+        PageId::RoadmapList => super::pages::roadmaps_list::handle_nav(model, nav),
+        PageId::RoadmapDetail { .. } => super::pages::roadmap_detail::handle_nav(model, nav),
         _ => (model, vec![]),
     }
 }
@@ -455,12 +461,10 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
         } => {
             return super::pages::feature_detail::apply_tickets(model, &feature_id, offset, result);
         }
-        DataMsg::FeaturesLoaded(result) => {
-            return super::pages::features_list::apply(model, result);
-        }
-        DataMsg::FeatureLoaded { id, result } => {
-            return super::pages::feature_detail::apply_feature(model, &id, result);
-        }
+        msg @ (DataMsg::FeaturesLoaded { .. }
+        | DataMsg::FeatureLoaded { .. }
+        | DataMsg::RoadmapsLoaded { .. }
+        | DataMsg::RoadmapLoaded { .. }) => return handle_plan_data(model, msg),
         DataMsg::DetailLoaded(result) => {
             if let Some(ref mut detail_model) = model.ticket_detail {
                 match result {
@@ -514,6 +518,32 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
         }
     }
     (model, vec![])
+}
+
+/// Route fetched features and roadmaps to the list or detail page they fill.
+fn handle_plan_data(model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
+    use super::pages::{feature_detail, features_list, roadmap_detail, roadmaps_list};
+    match data_msg {
+        DataMsg::FeaturesLoaded {
+            roadmap: None,
+            result,
+        } => features_list::apply(model, result),
+        DataMsg::FeaturesLoaded {
+            roadmap: Some(id),
+            result,
+        } => roadmap_detail::apply_features(model, &id, result),
+        DataMsg::RoadmapsLoaded {
+            parent: None,
+            result,
+        } => roadmaps_list::apply(model, result),
+        DataMsg::RoadmapsLoaded {
+            parent: Some(id),
+            result,
+        } => roadmap_detail::apply_children(model, &id, result),
+        DataMsg::RoadmapLoaded { id, result } => roadmap_detail::apply_roadmap(model, &id, result),
+        DataMsg::FeatureLoaded { id, result } => feature_detail::apply_feature(model, &id, result),
+        _ => (model, vec![]),
+    }
 }
 
 /// Set a sub-model to `Loading` and return the corresponding fetch command

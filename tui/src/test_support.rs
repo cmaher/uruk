@@ -74,3 +74,17 @@ pub fn feature(id: &str, roadmap: Option<&str>) -> urukui::api::Feature {
         ticket_counts: Default::default(),
     }
 }
+
+/// A backlog roadmap with no features.
+pub fn roadmap(id: &str, parent: Option<&str>) -> urukui::api::Roadmap {
+    urukui::api::Roadmap {
+        id: id.to_string(),
+        title: format!("Roadmap {id}"),
+        body: String::new(),
+        status: urukui::api::PlanStatus::Backlog,
+        rank: String::new(),
+        parent: parent.map(str::to_string),
+        feature_counts: Default::default(),
+        ticket_counts: Default::default(),
+    }
+}

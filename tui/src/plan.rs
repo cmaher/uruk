@@ -12,11 +12,13 @@ use crate::msg::{Msg, NavMsg};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanKind {
     Feature,
+    Roadmap,
 }
 
 /// A feature or roadmap, as the shared list and rank code sees it.
 pub trait PlanItem {
     fn id(&self) -> &str;
+    fn title(&self) -> &str;
     fn status(&self) -> PlanStatus;
     fn set_status(&mut self, status: PlanStatus);
     /// The rank scope: items with equal values here are siblings (a
@@ -27,6 +29,9 @@ pub trait PlanItem {
 impl PlanItem for Feature {
     fn id(&self) -> &str {
         &self.id
+    }
+    fn title(&self) -> &str {
+        &self.title
     }
     fn status(&self) -> PlanStatus {
         self.status
@@ -42,6 +47,9 @@ impl PlanItem for Feature {
 impl PlanItem for Roadmap {
     fn id(&self) -> &str {
         &self.id
+    }
+    fn title(&self) -> &str {
+        &self.title
     }
     fn status(&self) -> PlanStatus {
         self.status

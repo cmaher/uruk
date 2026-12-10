@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::time::Instant;
 
-use urukui::api::{Activity, Feature, Ticket, TicketDetail, TicketListItem, View};
+use urukui::api::{Activity, Feature, Roadmap, Ticket, TicketDetail, TicketListItem, View};
 
 use super::components::banner::BannerVariant;
 use super::input::{GlobalHandler, InputStack};
@@ -401,6 +401,40 @@ pub struct FeatureDetailModel {
     pub tickets: TicketTableModel,
 }
 
+/// State for a roadmap's detail page: the roadmap, its child roadmaps and
+/// its features, shown as one table (children first) with one selection.
+#[derive(Debug, Clone)]
+pub struct RoadmapDetailModel {
+    pub roadmap_id: String,
+    pub data: LoadState<Roadmap>,
+    pub children: Vec<Roadmap>,
+    pub features: Vec<Feature>,
+    /// Row index over `children` then `features`.
+    pub selected: usize,
+}
+
+/// The selected row of a roadmap's detail page.
+pub enum RoadmapRow<'a> {
+    Roadmap(&'a Roadmap),
+    Feature(&'a Feature),
+}
+
+impl RoadmapDetailModel {
+    pub fn row_count(&self) -> usize {
+        self.children.len() + self.features.len()
+    }
+
+    pub fn selected_row(&self) -> Option<RoadmapRow<'_>> {
+        match self.children.get(self.selected) {
+            Some(r) => Some(RoadmapRow::Roadmap(r)),
+            None => self
+                .features
+                .get(self.selected - self.children.len())
+                .map(RoadmapRow::Feature),
+        }
+    }
+}
+
 /// Sub-model for the help page (static markdown content viewer).
 #[derive(Debug, Clone)]
 pub struct HelpPageModel {
@@ -496,6 +530,10 @@ pub struct Model {
     pub feature_list: PlanListModel<Feature>,
     /// Sub-model for the feature detail page (set when viewing a feature).
     pub feature_detail: Option<FeatureDetailModel>,
+    /// The Roadmaps tab's list.
+    pub roadmap_list: PlanListModel<Roadmap>,
+    /// Sub-model for the roadmap detail page (set when viewing a roadmap).
+    pub roadmap_detail: Option<RoadmapDetailModel>,
     /// Active banner notification, if any.
     pub banner: Option<BannerModel>,
     /// Active status message, if any.
@@ -536,6 +574,8 @@ impl Model {
             ticket_detail: None,
             feature_list: PlanListModel::empty(),
             feature_detail: None,
+            roadmap_list: PlanListModel::empty(),
+            roadmap_detail: None,
             banner: None,
             status: None,
             active_overlay: None,

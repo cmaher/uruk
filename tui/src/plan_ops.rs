@@ -1,7 +1,7 @@
 //! Feature and roadmap operations: optimistic model changes, the rollback
 //! that undoes them, and refetching the page once the server answers.
 
-use urukui::api::{Feature, PlanStatus};
+use urukui::api::{Feature, PlanStatus, Rank, Roadmap};
 
 use crate::cmd::Cmd;
 use crate::components::banner::BannerVariant;
@@ -51,6 +51,8 @@ pub fn page_refresh(model: &Model) -> Cmd {
     match model.navigation_model.current_page() {
         PageId::FeatureList => crate::pages::features_list::fetch_cmd(),
         PageId::FeatureDetail { .. } => crate::pages::feature_detail::fetch_cmd(model),
+        PageId::RoadmapList => crate::pages::roadmaps_list::fetch_cmd(),
+        PageId::RoadmapDetail { .. } => crate::pages::roadmap_detail::fetch_cmd(model),
         _ => Cmd::None,
     }
 }
@@ -60,6 +62,7 @@ fn apply_optimistic(model: &mut Model, op: &PlanOpMsg) -> Option<PlanRollback> {
         PlanOpMsg::SetStatus { kind, id, status } => {
             let previous = match kind {
                 PlanKind::Feature => set_status(feature_copies(model), id, *status),
+                PlanKind::Roadmap => set_status(roadmap_copies(model), id, *status),
             }?;
             Some(PlanRollback::Status {
                 kind: *kind,
@@ -68,11 +71,10 @@ fn apply_optimistic(model: &mut Model, op: &PlanOpMsg) -> Option<PlanRollback> {
             })
         }
         PlanOpMsg::Rank { kind, id, rank } => {
-            let (items, selected, offset) = match kind {
-                PlanKind::Feature => feature_order(model)?,
-            };
-            let order = ids(items);
-            *selected = offset + move_item(items, id, rank)?;
+            let order = match kind {
+                PlanKind::Feature => reorder(feature_order(model)?, id, rank),
+                PlanKind::Roadmap => reorder(roadmap_order(model)?, id, rank),
+            }?;
             Some(PlanRollback::Order {
                 kind: *kind,
                 id: id.clone(),
@@ -84,17 +86,15 @@ fn apply_optimistic(model: &mut Model, op: &PlanOpMsg) -> Option<PlanRollback> {
 
 fn undo(model: &mut Model, rollback: PlanRollback) {
     match rollback {
-        PlanRollback::Status { kind, id, status } => match kind {
-            PlanKind::Feature => {
-                set_status(feature_copies(model), &id, status);
-            }
-        },
+        PlanRollback::Status { kind, id, status } => {
+            match kind {
+                PlanKind::Feature => set_status(feature_copies(model), &id, status),
+                PlanKind::Roadmap => set_status(roadmap_copies(model), &id, status),
+            };
+        }
         PlanRollback::Order { kind, id, order } => match kind {
-            PlanKind::Feature => {
-                if let Some(list) = feature_order(model) {
-                    restore(list, &id, &order);
-                }
-            }
+            PlanKind::Feature => restore(feature_order(model), &id, &order),
+            PlanKind::Roadmap => restore(roadmap_order(model), &id, &order),
         },
     }
 }
@@ -117,8 +117,20 @@ fn set_status<T: PlanItem>(
 /// and the offset of the rows within the selection.
 type Ordered<'a, T> = (&'a mut Vec<T>, &'a mut usize, usize);
 
-fn restore<T: PlanItem>((items, selected, offset): Ordered<'_, T>, id: &str, order: &[String]) {
-    if restore_order(items, order)
+/// Move `id` next to its anchor, the selection following; returns the old order.
+fn reorder<T: PlanItem>(
+    (items, selected, offset): Ordered<'_, T>,
+    id: &str,
+    rank: &Rank,
+) -> Option<Vec<String>> {
+    let order = ids(items);
+    *selected = offset + move_item(items, id, rank)?;
+    Some(order)
+}
+
+fn restore<T: PlanItem>(list: Option<Ordered<'_, T>>, id: &str, order: &[String]) {
+    if let Some((items, selected, offset)) = list
+        && restore_order(items, order)
         && let Some(i) = position(items, id)
     {
         *selected = offset + i;
@@ -133,6 +145,21 @@ fn feature_copies(model: &mut Model) -> Vec<&mut Feature> {
     {
         copies.push(f);
     }
+    if let Some(detail) = model.roadmap_detail.as_mut() {
+        copies.extend(detail.features.iter_mut());
+    }
+    copies
+}
+
+/// Every roadmap shown anywhere.
+fn roadmap_copies(model: &mut Model) -> Vec<&mut Roadmap> {
+    let mut copies: Vec<&mut Roadmap> = model.roadmap_list.items.iter_mut().collect();
+    if let Some(detail) = model.roadmap_detail.as_mut() {
+        if let LoadState::Loaded(r) = &mut detail.data {
+            copies.push(r);
+        }
+        copies.extend(detail.children.iter_mut());
+    }
     copies
 }
 
@@ -143,6 +170,25 @@ fn feature_order(model: &mut Model) -> Option<Ordered<'_, Feature>> {
             let list = &mut model.feature_list;
             Some((&mut list.items, &mut list.selected, 0))
         }
+        PageId::RoadmapDetail { .. } => model.roadmap_detail.as_mut().map(|d| {
+            let offset = d.children.len();
+            (&mut d.features, &mut d.selected, offset)
+        }),
+        _ => None,
+    }
+}
+
+/// The rank-ordered roadmap list on the current page.
+fn roadmap_order(model: &mut Model) -> Option<Ordered<'_, Roadmap>> {
+    match model.navigation_model.current_page() {
+        PageId::RoadmapList => {
+            let list = &mut model.roadmap_list;
+            Some((&mut list.items, &mut list.selected, 0))
+        }
+        PageId::RoadmapDetail { .. } => model
+            .roadmap_detail
+            .as_mut()
+            .map(|d| (&mut d.children, &mut d.selected, 0)),
         _ => None,
     }
 }
@@ -153,7 +199,6 @@ mod tests {
     use crate::cmd::FetchCmd;
     use crate::navigation::TabId;
     use crate::test_support::feature;
-    use urukui::api::Rank;
     use urukui::client::{ApiError, ClientError};
 
     fn on_features() -> Model {
@@ -200,7 +245,7 @@ mod tests {
 
     fn refetches(cmds: &[Cmd]) -> bool {
         cmds.iter()
-            .any(|c| matches!(c, Cmd::Fetch(FetchCmd::Features)))
+            .any(|c| matches!(c, Cmd::Fetch(FetchCmd::Features { roadmap: None })))
     }
 
     #[test]
@@ -249,5 +294,33 @@ mod tests {
         assert_eq!(model.feature_list.selected, 0);
         assert!(model.banner.is_some());
         assert!(refetches(&cmds));
+    }
+
+    #[test]
+    fn roadmap_status_reaches_every_copy_and_rolls_back() {
+        use crate::test_support::roadmap;
+        let mut model = Model::initial();
+        model
+            .roadmap_list
+            .apply(vec![roadmap("R-1", None), roadmap("R-2", Some("R-1"))]);
+        model.roadmap_detail = Some(crate::model::RoadmapDetailModel {
+            roadmap_id: "R-1".into(),
+            data: LoadState::Loaded(roadmap("R-1", None)),
+            children: vec![roadmap("R-2", Some("R-1"))],
+            features: vec![],
+            selected: 0,
+        });
+        let op = PlanOpMsg::SetStatus {
+            kind: PlanKind::Roadmap,
+            id: "R-2".into(),
+            status: PlanStatus::Canceled,
+        };
+        let (model, cmds) = update(model, Msg::PlanOp(op));
+        let child = |m: &Model| m.roadmap_detail.as_ref().unwrap().children[0].status;
+        assert_eq!(child(&model), PlanStatus::Canceled);
+        assert_eq!(model.roadmap_list.items[1].status, PlanStatus::Canceled);
+        let (model, _) = finish(model, cmds, false);
+        assert_eq!(child(&model), PlanStatus::Backlog);
+        assert_eq!(model.roadmap_list.items[1].status, PlanStatus::Backlog);
     }
 }

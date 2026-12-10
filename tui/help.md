@@ -25,7 +25,12 @@ A keyboard-driven terminal UI for uruk tickets.
 * `Enter` opens a feature (its tickets; `Enter` on one opens it); `d` shows the full description
 * `S` sets the status; `J`/`K` move the selected feature down/up among its roadmap's features
 
+## Roadmaps
+
+* `Enter` opens a roadmap: its child roadmaps, then its features (`Enter` opens either)
+* `S` sets the roadmap's status; `J`/`K` move the selected roadmap or feature among its siblings
+
 ## Everywhere
 
-* `t` switches to Tickets, `f` to Features, `~` to this help, `Tab` to the next tab
+* `t` switches to Tickets, `f` to Features, `m` to Roadmaps, `~` to this help, `Tab` to the next tab
 * `,` opens settings (theme), `?` lists commands, `Q` quits

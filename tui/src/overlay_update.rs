@@ -334,7 +334,7 @@ fn handle_goto_selected(mut model: Model, target: GotoTarget) -> (Model, Vec<Cmd
             let page = PageId::FeatureDetail {
                 feature_id: target.id,
             };
-            super::pages::features_list::push(model, page)
+            super::pages::plan_list::push(model, page)
         }
         "ticket" => {
             let page = PageId::TicketDetail {

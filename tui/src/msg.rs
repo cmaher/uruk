@@ -1,7 +1,7 @@
 use crate::draft::Draft;
 use crossterm::event::KeyEvent;
 use urukui::api::{
-    Activity, Feature, PlanStatus, Rank, Ticket, TicketDetail, TicketListItem, TicketType,
+    Activity, Feature, PlanStatus, Rank, Roadmap, Ticket, TicketDetail, TicketListItem, TicketType,
     UpdateTicket, View,
 };
 use urukui::client::ClientError;
@@ -435,8 +435,21 @@ pub enum DataMsg {
     CwdResolved(Result<Option<String>, String>),
     /// Project keys for the project picker.
     ProjectsLoaded(Result<Vec<String>, String>),
-    /// All features, in rank order.
-    FeaturesLoaded(Result<Vec<Feature>, String>),
+    /// Features in rank order: all, or one roadmap's.
+    FeaturesLoaded {
+        roadmap: Option<String>,
+        result: Result<Vec<Feature>, String>,
+    },
+    /// Roadmaps in rank order: all, or one roadmap's children.
+    RoadmapsLoaded {
+        parent: Option<String>,
+        result: Result<Vec<Roadmap>, String>,
+    },
+    /// One roadmap, for its detail page.
+    RoadmapLoaded {
+        id: String,
+        result: Result<Roadmap, String>,
+    },
     /// One feature, for its detail page.
     FeatureLoaded {
         id: String,

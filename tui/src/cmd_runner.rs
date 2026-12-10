@@ -153,8 +153,23 @@ async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
             });
             DataMsg::ProjectsLoaded(result.map_err(text))
         }
-        FetchCmd::Features => {
-            DataMsg::FeaturesLoaded(client.list_features(None).await.map_err(text))
+        FetchCmd::Features { roadmap } => {
+            let result = client.list_features(roadmap.as_deref()).await;
+            DataMsg::FeaturesLoaded {
+                roadmap,
+                result: result.map_err(text),
+            }
+        }
+        FetchCmd::Roadmaps { parent } => {
+            let result = client.list_roadmaps(parent.as_deref()).await;
+            DataMsg::RoadmapsLoaded {
+                parent,
+                result: result.map_err(text),
+            }
+        }
+        FetchCmd::Roadmap { id } => {
+            let result = client.get_roadmap(&id).await.map_err(text);
+            DataMsg::RoadmapLoaded { id, result }
         }
         FetchCmd::Feature { id } => {
             let result = client.get_feature(&id).await.map_err(text);
@@ -173,12 +188,14 @@ async fn run_plan_op(client: &UrukClient, op: &PlanOpMsg) -> Result<String, Clie
             };
             match kind {
                 PlanKind::Feature => client.update_feature(id, &req).await.map(drop)?,
+                PlanKind::Roadmap => client.update_roadmap(id, &req).await.map(drop)?,
             }
             Ok(format!("{id} → {}", status_name(*status)))
         }
         PlanOpMsg::Rank { kind, id, rank } => {
             match kind {
                 PlanKind::Feature => client.rank_feature(id, rank).await.map(drop)?,
+                PlanKind::Roadmap => client.rank_roadmap(id, rank).await.map(drop)?,
             }
             Ok(format!("Moved {id}"))
         }
