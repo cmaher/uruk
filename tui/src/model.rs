@@ -537,7 +537,7 @@ pub type ChangeBatch = HashMap<ChangeKind, HashSet<String>>;
 pub enum SettingsLevel {
     /// Top-level settings menu.
     TopLevel,
-    /// Theme picker with three columns.
+    /// Theme picker with two columns (light, dark).
     ThemePicker,
 }
 

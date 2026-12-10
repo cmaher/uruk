@@ -200,7 +200,7 @@ pub enum OverlayMsg {
     BranchInputChar(char),
     /// Backspace in the branch input.
     BranchInputBackspace,
-    /// The user pressed Enter in the branch input (resolved by update to BranchInputSubmitted).
+    /// The user pressed Enter in the branch input (update sends the branch).
     BranchInputSubmitRequest,
     /// The user cancelled branch input.
     BranchInputCancelled,

@@ -643,7 +643,6 @@ fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd
     }
 }
 
-/// Handle help overlay messages.
 /// Handle branch input overlay messages.
 ///
 /// Opens a text input pre-filled with the current branch. On submit, fires
@@ -694,6 +693,7 @@ fn handle_branch_input_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec
     }
 }
 
+/// Handle help overlay messages.
 fn handle_help_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
         OverlayMsg::OpenHelp => {

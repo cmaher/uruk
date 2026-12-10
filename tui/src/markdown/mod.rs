@@ -1,8 +1,7 @@
 //! Terminal markdown rendering using pulldown-cmark.
 //!
-//! Converts markdown text into `Vec<ratatui::text::Line>` with styled spans.
-//! Takes a [`MarkdownColors`] struct instead of a full theme to avoid circular
-//! dependency with urui.
+//! Converts markdown text into `Vec<ratatui::text::Line>` with styled spans,
+//! coloured by a [`MarkdownColors`] rather than the whole theme.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Color, Modifier, Style};
@@ -10,8 +9,8 @@ use ratatui::text::{Line, Span};
 
 /// Color configuration for markdown rendering.
 ///
-/// Contains the minimum set of colors needed to render markdown without
-/// depending on the full urui `Theme` type.
+/// The few colors markdown rendering needs, picked from the theme by the
+/// caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarkdownColors {
     /// Color for normal body text.
