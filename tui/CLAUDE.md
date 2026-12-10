@@ -1,6 +1,6 @@
 # urukui (Terminal UI)
 
-Standalone Rust crate (not a pnpm package; own `Cargo.lock`) building the `urukui` binary: a keyboard-driven terminal UI for browsing and triaging uruk tickets. Forked from ur's `crates/urui` and cut down to what uruk has. It talks to `uruk-server` over its HTTP API (`remote.rs`, `api.rs`, `client.rs`); query parsing is the server's job, never the TUI's.
+Standalone Rust crate (not a pnpm package; own `Cargo.lock`) building the `urukui` binary: a keyboard-driven terminal UI for uruk tickets, plus features and roadmaps: snappy and deliberately simple. Forked from ur's `crates/urui` and cut down to what uruk has: no flows, workers, notifications, dispatch or other ur concepts. `help.md` (shown in-app on the `~` tab) is the key reference; do not duplicate the keys here. It talks to `uruk-server` over its HTTP API (`remote.rs`, `api.rs`, `client.rs`); query parsing is the server's job, never the TUI's.
 
 ## Architecture: TEA (The Elm Architecture)
 
@@ -43,9 +43,12 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `terminal.rs` — Terminal setup (alternate screen, raw mode) and restore helpers
 - `theme.rs` — `Theme` struct with ratatui `Color` fields, built-in theme loading from `build.rs`, `setting_name` (the `theme` setting → a built-in name; `null` or unknown → the default)
 - `keymap.rs` — `Action` enum and the default key bindings
+- `plan.rs` — What features and roadmaps share: status names, list model, page key map, sibling-aware J/K reordering
+- `plan_ops.rs` — Feature and roadmap operations (status, reorder): optimistic change, rollback, refetch
 - `overlay_update.rs` — Overlay state update logic (priority picker, goto, settings, etc.)
 - `create_ticket.rs` — Editor front matter (title, project, type, priority, parent, feature, branch) to and from `PendingTicket`, and the field diff for edits
 - `markdown/` — Markdown-to-ratatui renderer (copied from ur's `ur_markdown` crate)
+- `test_support.rs` — Fixtures shared by unit tests (test-only)
 
 ### uruk I/O (`lib.rs`)
 
@@ -60,11 +63,15 @@ The library target holds the uruk-server I/O layer, so the binary and `tests/` s
 
 Each page implements the `Component` trait and handles a specific view:
 
-- `tickets_list.rs` — Ticket list with pagination
+- `tickets_list.rs` — Ticket list: saved views, `/` query, paging (`h`/`l`, further pages load on demand)
 - `ticket_detail.rs` — Single ticket view: actions on children, reorder (J/K), goto parent/feature/edges
 - `ticket_detail_render.rs` — Rendering of the detail page: fields, meta, edges, latest activity, body preview, children
 - `ticket_activities.rs` — Full-screen activities viewer with author filtering
 - `ticket_body.rs` — Full-screen markdown body viewer with scrolling
+- `features_list.rs` / `roadmaps_list.rs` — The Features and Roadmaps tabs: every item in rank order with rollups
+- `feature_detail.rs` — A feature: fields, body, its tickets (`feature:<id> status:all`)
+- `roadmap_detail.rs` — A roadmap: fields, body, then child roadmaps followed by its features
+- `plan_list.rs` — Loading, keys and render helpers shared by the list and detail plan pages
 - `help_page.rs` — Static help (`tui/help.md`, embedded at compile time)
 
 ### Components (`components/`)
@@ -87,6 +94,8 @@ Reusable rendering components (not navigation pages):
 - `project_picker.rs` — Project picker for a new ticket whose front matter names no project
 - `view_picker.rs` — Saved-view picker for the ticket list
 - `title_input.rs` — Text input overlay for ticket title
+- `help_overlay.rs` — `?` command list
+- `hyperlink.rs` — OSC 8 terminal hyperlinks (override with `URUI_HYPERLINKS=on|off`; the variable keeps its urui name)
 - `settings_overlay.rs` — Settings overlay with the theme picker (built-in themes, light and dark columns)
 
 ## Key Conventions
@@ -94,6 +103,8 @@ Reusable rendering components (not navigation pages):
 - Terminal setup (alternate screen, raw mode) and teardown happen in `main.rs` to guarantee cleanup even on panic.
 - Every server call is async, executed by `CmdRunner` (never inline in `update`), and results arrive as `Msg` variants. Server errors show in the banner as `code: message`.
 - Edits apply to the model at once; the `Cmd::TicketOp` carries a `Rollback` that undoes them if the call fails.
+- Tabs are Tickets (`t`), Features (`f`), Roadmaps (`m`) and Help (`~`); `J`/`K` reorder only among siblings (a roadmap's children, a feature within its roadmap, a ticket's children).
+- Live updates: the `/api/events` stream is dropped and reconnected after 60 s of silence (`STREAM_IDLE_TIMEOUT` in `cmd_runner.rs`), and a `reset` refetches everything.
 - Theme colors are generated at compile time from `themes/themes.css` via `build.rs` (oklch to sRGB conversion).
 - There is no config file: the keymap is built in; the theme is the web UI's `theme` setting (`/api/settings`), loaded at startup, followed live, and saved from the settings overlay.
 
@@ -117,8 +128,10 @@ The right side (`common: true`) contains navigation/system commands and is not s
 - `chrono` for timestamp formatting
 - `reqwest` (rustls, Unix sockets), `serde`/`serde_json`, `toml`, `url` for the uruk HTTP client
 
-## Checks
+## Testing and Checks
 
-Run in `tui/`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. Lints and `clippy.toml` are copied from ur's workspace.
+Unit tests sit next to the code (`#[cfg(test)]`, fixtures in `test_support.rs`); `update` is pure, so most behavior is tested as `update(model, msg)` assertions. `tests/contract.rs` is the contract test below.
+
+Run in `tui/`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` (what `hooks/pre-push` runs after `pnpm check`; `make build` also builds the release binary, `make install` links it as `urukui`). Lints and `clippy.toml` are copied from ur's workspace.
 
 `tests/contract.rs` starts the workspace `node packages/cli/dist/main.js server` on a temp `URUK_HOME` with a free `http_port` and calls every client method over the socket and TCP. It needs `packages/cli/dist` (`pnpm typecheck` in the repo root) and `node` on `PATH`. When a route the TUI uses changes in `packages/contract`, update `api.rs`/`client.rs` and this test together.

@@ -15,6 +15,10 @@ uruk has no authentication: anyone who can reach the port can use the API. Expos
 
 Other machines can use the CLI against it with `URUK_URL=https://<machine>.<tailnet>.ts.net:<port>` (or `[remote] url = "…"` in their `~/.uruk/config.toml`).
 
+## Terminal UI
+
+`urukui` is a keyboard-driven terminal UI for tickets, features and roadmaps. `make install` builds it (`cargo build --release` in `tui/`) and links it next to `uruk`; run `urukui`. It finds the server the way the CLI does: `URUK_URL`, else `[remote] url` in `~/.uruk/config.toml`, else the Unix socket. If the server is unreachable it prints why and exits 1. It has no config file; the theme is the same `theme` setting the web UI uses. Press `~` in the app for the key reference (`tui/help.md`) and `?` for commands.
+
 ## Brain
 
 Project knowledge lives in a git brain repo, by default `~/.uruk/brain` (`$URUK_HOME/brain`): `uruk brain clone main --remote <url>` or `uruk brain add main` registers it there; each project is a section `projects/<key>/`.
@@ -26,3 +30,5 @@ mise install   # node 24 + pnpm
 pnpm install   # also installs the pre-push hook
 pnpm check     # typecheck, lint, test, audit
 ```
+
+The pre-push hook also runs `cargo fmt --check`, `cargo clippy` and `cargo test` in `tui/` (needs a Rust toolchain).

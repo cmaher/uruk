@@ -140,6 +140,7 @@ Brains are git repos of markdown (one, `main`, holds every project): top `CLAUDE
 | `make -C ~/projects/uruk service-uninstall` | Unload and remove the agent |
 | `uruk server` | Run the server in the foreground instead (Ctrl-C stops it) |
 | `uruk web [--open]` | Web UI URL (needs `http_port` in `~/.uruk/config.toml`); `make -C ~/projects/uruk tailnet` also serves it on the tailnet |
+| `urukui` | Terminal UI for tickets, features and roadmaps (finds the server like `uruk`; `~` in-app for keys; installed by `make install`) |
 
 - **Log:** `~/.uruk/server.log`.
 - **Remote:** `URUK_URL=https://<machine>.<tailnet>.ts.net:<port>` (or `[remote] url` in config.toml) points the CLI at another machine's server; commands that touch local files (`web`, `dream`, `brain clone/sections/sync/import-ur`, `project init`) refuse there. uruk has no authentication — no tokens or logins.
