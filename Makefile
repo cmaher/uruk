@@ -1,5 +1,6 @@
 PREFIX ?= $(HOME)/.local
 BIN := $(PREFIX)/bin/uruk
+UI_BIN := $(PREFIX)/bin/urukui
 # The installed copy: a standalone deploy of the CLI (real node_modules, the
 # web build) plus the node it was built with, so it depends on neither this
 # working tree nor the node on PATH.
@@ -20,6 +21,7 @@ build:
 	pnpm install --frozen-lockfile
 	pnpm typecheck
 	pnpm --filter @uruk/web build
+	cargo build --release --locked --manifest-path tui/Cargo.toml
 
 check:
 	pnpm check
@@ -35,16 +37,18 @@ install: build
 	rm -rf $(DEST).deploy
 	mkdir -p $(DEST).new/bin
 	cp "$$(node -p process.execPath)" $(DEST).new/bin/node
+	cp tui/target/release/urukui $(DEST).new/bin/urukui
 	$(DEST).new/bin/node $(DEST).new/dist/main.js --help > /dev/null
 	rm -rf $(DEST)
 	mv $(DEST).new $(DEST)
 	mkdir -p $(dir $(BIN))
 	printf '#!/bin/sh\nexec "%s" "%s" "$$@"\n' "$(NODE)" "$(CLI)" > $(BIN)
 	chmod 755 $(BIN)
-	@echo "installed $(BIN) -> $(DEST)"
+	ln -sfn $(DEST)/bin/urukui $(UI_BIN)
+	@echo "installed $(BIN) and $(UI_BIN) -> $(DEST)"
 
 uninstall:
-	rm -rf $(BIN) $(DEST)
+	rm -rf $(BIN) $(UI_BIN) $(DEST)
 
 # Install (or reinstall) the LaunchAgent and start it now; it also starts at login.
 service: install

@@ -2,3 +2,8 @@
 # CI runs here, not in GitHub Actions. Installed by `pnpm install` (prepare sets core.hooksPath).
 set -e
 pnpm check
+# Rust TUI; its contract test runs against packages/cli/dist, which pnpm check builds.
+cd tui
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
