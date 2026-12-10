@@ -30,7 +30,7 @@ Each package and `tui/` has its own `CLAUDE.md`.
 
 ## Development
 
-- Toolchain: Node 24, pnpm and Rust stable (for `tui/`, edition 2024), pinned in `mise.toml`.
+- Toolchain: Node 24 and pnpm pinned in `mise.toml`, Rust from its `stable` channel (edition 2024, for `tui/`).
 - `pnpm check` runs typecheck (`tsc -b`), lint (`biome check`), tests (`vitest run`) and `pnpm audit --audit-level high`. `pnpm lint:fix` applies Biome fixes and formatting.
 - **CI is the git pre-push hook** (`hooks/pre-push`, installed by `pnpm install` via `core.hooksPath`), not GitHub Actions. After `pnpm check` it runs `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` in `tui/`. Never push with `--no-verify`; fix failures, including pre-existing ones.
 - Tests live next to sources as `*.test.ts` and run against workspace sources (vitest aliases `@uruk/*` to `packages/*/src`). Never skip tests to make them pass.

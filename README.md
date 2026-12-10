@@ -31,4 +31,4 @@ pnpm install   # also installs the pre-push hook
 pnpm check     # typecheck, lint, test, audit
 ```
 
-The pre-push hook also runs `cargo fmt --check`, `cargo clippy` and `cargo test` in `tui/` (Rust comes from `mise install`).
+The pre-push hook also runs `cargo fmt --check`, `cargo clippy` and `cargo test` in `tui/` (Rust comes from `mise install`, on its `stable` channel).

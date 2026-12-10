@@ -94,6 +94,8 @@ Reusable rendering components (not navigation pages):
 - `project_picker.rs` — Project picker for a new ticket whose front matter names no project
 - `view_picker.rs` — Saved-view picker for the ticket list
 - `title_input.rs` — Text input overlay for ticket title
+- `status_picker.rs` — Status picker overlay for features and roadmaps (plan statuses; `S`)
+- `scrollable_markdown.rs` — Shared scrolling markdown render, used by the help page and the ticket body page
 - `help_overlay.rs` — `?` command list
 - `hyperlink.rs` — OSC 8 terminal hyperlinks (override with `URUI_HYPERLINKS=on|off`; the variable keeps its urui name)
 - `settings_overlay.rs` — Settings overlay with the theme picker (built-in themes, light and dark columns)
