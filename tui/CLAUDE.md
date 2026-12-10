@@ -43,6 +43,14 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `create_ticket.rs` — Ticket creation/edit editor flow: template generation, frontmatter parsing
 - `markdown/` — Markdown-to-ratatui renderer (copied from ur's `ur_markdown` crate)
 
+### uruk I/O (`lib.rs`)
+
+The library target holds the uruk-server I/O layer, so the binary and `tests/` share it:
+
+- `remote.rs` — `Target` resolution, same rules and messages as `packages/cli/src/remote.ts`: `URUK_URL`, then `[remote] url` in `$URUK_HOME/config.toml`, else the socket
+- `api.rs` — serde wire types mirroring `packages/contract` (only fields the TUI reads; enums have an `Unknown` catch-all)
+- `client.rs` — `UrukClient` (reqwest over the Unix socket or http(s)): one method per route, `{data}` → `Ok`, error envelope → `ClientError::Api(ApiError)`, the CLI's unreachable messages, `events()` as raw SSE bytes
+
 ### Pages (`pages/`)
 
 Each page implements the `Component` trait and handles a specific view:
@@ -102,7 +110,10 @@ The right side (`common: true`) contains navigation/system commands and is not s
 - `clap` for CLI argument parsing
 - `chrono` for timestamp formatting
 - `toml_edit` for persisting theme selection to `ur.toml`
+- `reqwest` (rustls, Unix sockets), `serde`/`serde_json`, `toml`, `url` for the uruk HTTP client
 
 ## Checks
 
 Run in `tui/`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. Lints and `clippy.toml` are copied from ur's workspace.
+
+`tests/contract.rs` starts the workspace `node packages/cli/dist/main.js server` on a temp `URUK_HOME` with a free `http_port` and calls every client method over the socket and TCP. It needs `packages/cli/dist` (`pnpm typecheck` in the repo root) and `node` on `PATH`. When a route the TUI uses changes in `packages/contract`, update `api.rs`/`client.rs` and this test together.
