@@ -3,6 +3,7 @@ mod cmd_runner;
 pub mod components;
 mod context;
 mod create_ticket;
+mod draft;
 mod editor;
 pub mod input;
 #[allow(dead_code)]
@@ -48,10 +49,14 @@ const CROSSTERM_POLL_TIMEOUT: Duration = Duration::from_millis(50);
 /// Tick interval for periodic UI housekeeping.
 const TICK_INTERVAL: Duration = Duration::from_secs(5);
 
-/// Terminal UI for uruk tickets. Reaches the server as the `uruk` CLI does
-/// (`URUK_SOCKET`, `URUK_REMOTE`, `URUK_URL`).
+/// Terminal UI for uruk tickets.
 #[derive(Parser)]
-#[command(name = "urukui")]
+#[command(
+    name = "urukui",
+    after_help = "Finds the server as the uruk CLI does: URUK_URL if set; else `[remote] url` \
+in $URUK_HOME/config.toml; else the Unix socket `socket_path` from that file, \
+default $URUK_HOME/server.sock. URUK_HOME defaults to ~/.uruk."
+)]
 struct Cli {}
 
 #[tokio::main]
@@ -213,4 +218,26 @@ async fn tea_loop(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    #[test]
+    fn help_names_only_the_real_server_inputs() {
+        let help = super::Cli::command().render_help().to_string();
+        for input in [
+            "URUK_URL",
+            "URUK_HOME",
+            "[remote] url",
+            "socket_path",
+            "server.sock",
+        ] {
+            assert!(help.contains(input), "{input} missing from help");
+        }
+        for gone in ["URUK_SOCKET", "URUK_REMOTE"] {
+            assert!(!help.contains(gone), "{gone} is not a real input");
+        }
+    }
 }

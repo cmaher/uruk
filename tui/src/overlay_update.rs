@@ -64,6 +64,7 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
         | OverlayMsg::ForceCloseCancelled => handle_force_close_overlay(model, msg),
 
         // === Create Action Menu ===
+        OverlayMsg::DraftRejected { draft, error } => crate::draft::reject(model, draft, error),
         OverlayMsg::OpenCreateActionMenu { .. }
         | OverlayMsg::CreateActionNavigate { .. }
         | OverlayMsg::CreateActionConfirm
@@ -463,10 +464,7 @@ fn handle_force_close_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<
 /// Handle create action menu overlay messages.
 fn handle_create_action_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
-        OverlayMsg::OpenCreateActionMenu { pending } => {
-            model.open_overlay(ActiveOverlay::CreateActionMenu { pending, cursor: 0 });
-            (model, vec![])
-        }
+        OverlayMsg::OpenCreateActionMenu { draft } => crate::draft::open_menu(model, draft),
         OverlayMsg::CreateActionNavigate { delta } => {
             if let Some(ActiveOverlay::CreateActionMenu { ref mut cursor, .. }) =
                 model.active_overlay
@@ -481,25 +479,23 @@ fn handle_create_action_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Ve
             (model, vec![])
         }
         OverlayMsg::CreateActionConfirm => {
-            if let Some(ActiveOverlay::CreateActionMenu {
-                cursor,
-                ref pending,
-            }) = model.active_overlay
+            if let Some(ActiveOverlay::CreateActionMenu { cursor, ref draft }) =
+                model.active_overlay
                 && let Some(action) = action_at(cursor)
             {
-                let pending = pending.clone();
+                let draft = draft.clone();
                 model.close_overlay();
-                return handle_create_action(model, action, pending);
+                return handle_create_action(model, action, draft);
             }
             (model, vec![])
         }
         OverlayMsg::CreateActionQuickSelect { index } => {
-            if let Some(ActiveOverlay::CreateActionMenu { ref pending, .. }) = model.active_overlay
+            if let Some(ActiveOverlay::CreateActionMenu { ref draft, .. }) = model.active_overlay
                 && let Some(action) = action_at(index)
             {
-                let pending = pending.clone();
+                let draft = draft.clone();
                 model.close_overlay();
-                return handle_create_action(model, action, pending);
+                return handle_create_action(model, action, draft);
             }
             (model, vec![])
         }
@@ -558,7 +554,8 @@ fn handle_project_picker_overlay(mut model: Model, msg: OverlayMsg) -> (Model, V
             let mut pending = pending.clone();
             pending.project = project;
             model.close_overlay();
-            handle_overlay(model, OverlayMsg::OpenCreateActionMenu { pending })
+            let draft = crate::draft::Draft::create(&pending);
+            handle_overlay(model, OverlayMsg::OpenCreateActionMenu { draft })
         }
         OverlayMsg::ProjectPickerCancelled => {
             model.close_overlay();
@@ -875,34 +872,23 @@ fn handle_settings_activate(mut model: Model) -> (Model, Vec<Cmd>) {
     (model, vec![])
 }
 
-/// Handle a create action selection with the pending ticket data.
-///
-/// Maps each `CreateAction` variant to the corresponding `TicketOpMsg`.
-/// The `Abandon` action is a no-op (the ticket is simply discarded).
+/// Handle a create action on a draft: submit it, go back to the editor, or
+/// drop it.
 fn handle_create_action(
     model: Model,
     action: super::msg::CreateAction,
-    pending: super::msg::PendingTicket,
+    draft: crate::draft::Draft,
 ) -> (Model, Vec<Cmd>) {
-    use super::msg::{CreateAction, TicketOpMsg};
+    use super::msg::CreateAction;
 
-    let op = match action {
-        CreateAction::Create => TicketOpMsg::Create { pending },
-        CreateAction::Edit => {
-            let content = crate::create_ticket::serialize_pending(&pending);
-            return (
-                model,
-                vec![Cmd::SpawnEditor {
-                    parent_id: pending.parent,
-                    project: Some(pending.project),
-                    content: Some(content),
-                }],
-            );
-        }
-        CreateAction::Abandon => return (model, vec![]),
-    };
-
-    super::update::update(model, super::msg::Msg::TicketOp(op))
+    match action {
+        CreateAction::Create => match crate::draft::submit_msg(draft) {
+            Some(msg) => super::update::update(model, msg),
+            None => (model, vec![]),
+        },
+        CreateAction::Edit => (model, vec![crate::draft::edit_cmd(draft)]),
+        CreateAction::Abandon => (model, vec![]),
+    }
 }
 
 #[cfg(test)]
@@ -1132,7 +1118,7 @@ mod tests {
         let (new_model, _) = handle_overlay(
             model,
             OverlayMsg::OpenCreateActionMenu {
-                pending: PendingTicket {
+                draft: crate::draft::Draft::create(&PendingTicket {
                     project: "ur".into(),
                     title: "Test".into(),
                     ticket_type: TicketType::Task,
@@ -1141,7 +1127,7 @@ mod tests {
                     parent: None,
                     feature: None,
                     branch: None,
-                },
+                }),
             },
         );
         assert!(matches!(
@@ -1156,7 +1142,7 @@ mod tests {
         let (model, _) = handle_overlay(
             model,
             OverlayMsg::OpenCreateActionMenu {
-                pending: PendingTicket {
+                draft: crate::draft::Draft::create(&PendingTicket {
                     project: "ur".into(),
                     title: "Test".into(),
                     ticket_type: TicketType::Task,
@@ -1165,7 +1151,7 @@ mod tests {
                     parent: None,
                     feature: None,
                     branch: None,
-                },
+                }),
             },
         );
         // Navigate up from 0 should wrap to last
@@ -1184,7 +1170,7 @@ mod tests {
         let (model, _) = handle_overlay(
             model,
             OverlayMsg::OpenCreateActionMenu {
-                pending: PendingTicket {
+                draft: crate::draft::Draft::create(&PendingTicket {
                     project: "ur".into(),
                     title: "Test".into(),
                     ticket_type: TicketType::Task,
@@ -1193,7 +1179,7 @@ mod tests {
                     parent: None,
                     feature: None,
                     branch: None,
-                },
+                }),
             },
         );
         let (new_model, _) =
@@ -1222,8 +1208,8 @@ mod tests {
         let (model, _) = handle_overlay(model, OverlayMsg::ProjectPickerNavigate { delta: 1 });
         let (model, _) = handle_overlay(model, OverlayMsg::ProjectPickerConfirm);
         match &model.active_overlay {
-            Some(ActiveOverlay::CreateActionMenu { pending, .. }) => {
-                assert_eq!(pending.project, "b")
+            Some(ActiveOverlay::CreateActionMenu { draft, .. }) => {
+                assert!(draft.content.contains("project: b\n"))
             }
             other => panic!("expected create menu, got {other:?}"),
         }
@@ -1432,7 +1418,7 @@ mod tests {
         let (model, _) = handle_overlay(
             model,
             OverlayMsg::OpenCreateActionMenu {
-                pending: PendingTicket {
+                draft: crate::draft::Draft::create(&PendingTicket {
                     project: "ur".into(),
                     title: "Test".into(),
                     ticket_type: TicketType::Task,
@@ -1441,7 +1427,7 @@ mod tests {
                     parent: None,
                     feature: None,
                     branch: None,
-                },
+                }),
             },
         );
         assert!(matches!(

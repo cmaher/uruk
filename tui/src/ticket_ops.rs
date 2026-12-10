@@ -6,6 +6,7 @@ use urukui::client::ClientError;
 
 use crate::cmd::Cmd;
 use crate::components::banner::BannerVariant;
+use crate::draft::Draft;
 use crate::model::{Model, TicketTableModel};
 use crate::msg::{Msg, OverlayMsg, Rollback, TicketOpMsg, TicketOpResult};
 use crate::navigation::PageId;
@@ -127,26 +128,36 @@ pub fn result(model: Model, r: TicketOpResult) -> (Model, Vec<Cmd>) {
             if let Some(rollback) = r.rollback {
                 undo(&mut model, rollback);
             }
-            match r.op {
-                TicketOpMsg::Close { ticket_id } if is_open_children(&err) => {
-                    let open_children = find_ticket(&model, &ticket_id)
-                        .map_or(0, |t| t.children_total.saturating_sub(t.children_closed));
-                    let msg = OverlayMsg::OpenForceCloseConfirm {
-                        ticket_id,
-                        open_children,
-                    };
-                    update(model, Msg::Overlay(msg))
-                }
-                TicketOpMsg::Create { pending } => {
-                    let (model, mut cmds) = banner(model, err.to_string(), BannerVariant::Error);
-                    let msg = Msg::Overlay(OverlayMsg::OpenCreateActionMenu { pending });
-                    let (model, more) = update(model, msg);
-                    cmds.extend(more);
-                    (model, cmds)
-                }
-                _ => banner(model, err.to_string(), BannerVariant::Error),
-            }
+            // The rollback restores a snapshot that may predate later
+            // successful ops; refetch so the screen converges on the server.
+            let refresh = page_refresh(&model);
+            let (model, mut cmds) = failed(model, r.op, err);
+            cmds.push(refresh);
+            (model, cmds)
         }
+    }
+}
+
+/// The model change and follow-up for a failed operation. A refused create
+/// or edit reopens the action menu on the user's text.
+fn failed(model: Model, op: TicketOpMsg, err: ClientError) -> (Model, Vec<Cmd>) {
+    match op {
+        TicketOpMsg::Close { ticket_id } if is_open_children(&err) => {
+            let open_children = find_ticket(&model, &ticket_id)
+                .map_or(0, |t| t.children_total.saturating_sub(t.children_closed));
+            let msg = OverlayMsg::OpenForceCloseConfirm {
+                ticket_id,
+                open_children,
+            };
+            update(model, Msg::Overlay(msg))
+        }
+        TicketOpMsg::Create { pending } => {
+            crate::draft::reject(model, Draft::create(&pending), err.to_string())
+        }
+        TicketOpMsg::UpdateFields { draft, .. } => {
+            crate::draft::reject(model, *draft, err.to_string())
+        }
+        _ => banner(model, err.to_string(), BannerVariant::Error),
     }
 }
 
@@ -162,15 +173,24 @@ fn banner(model: Model, message: String, variant: BannerVariant) -> (Model, Vec<
 /// page, or the list when a ticket was created or edited.
 fn refresh_cmd(model: &Model, op: &TicketOpMsg) -> Cmd {
     match model.navigation_model.current_page() {
-        PageId::TicketDetail { .. } => crate::pages::ticket_detail::build_detail_fetch_cmd(model),
         PageId::TicketList
-            if matches!(
+            if !matches!(
                 op,
                 TicketOpMsg::Create { .. } | TicketOpMsg::UpdateFields { .. }
             ) =>
         {
-            crate::pages::tickets_list::refetch_first_page(model)
+            Cmd::None
         }
+        _ => page_refresh(model),
+    }
+}
+
+/// Refetch the current page: the open detail and its children, or the list
+/// from its first page with the active query.
+fn page_refresh(model: &Model) -> Cmd {
+    match model.navigation_model.current_page() {
+        PageId::TicketDetail { .. } => crate::pages::ticket_detail::build_detail_fetch_cmd(model),
+        PageId::TicketList => crate::pages::tickets_list::refetch_first_page(model),
         _ => Cmd::None,
     }
 }
@@ -514,6 +534,7 @@ mod tests {
             op: TicketOpMsg::UpdateFields {
                 ticket_id: "t-0".into(),
                 update: Box::default(),
+                draft: Box::new(edit_draft()),
             },
             result: Ok("Updated t-0".into()),
             rollback: None,
@@ -522,6 +543,57 @@ mod tests {
         assert!(
             cmds.iter()
                 .any(|c| matches!(c, Cmd::Fetch(FetchCmd::QueryTickets { offset: 0, .. })))
+        );
+    }
+
+    fn edit_draft() -> Draft {
+        Draft {
+            content: "title: New\n---\n".into(),
+            kind: crate::draft::DraftKind::Edit {
+                ticket: Box::new(crate::test_support::ticket("t-0", "Old")),
+            },
+        }
+    }
+
+    #[test]
+    fn refused_edit_reopens_the_menu_on_the_users_text() {
+        let r = TicketOpResult {
+            op: TicketOpMsg::UpdateFields {
+                ticket_id: "t-0".into(),
+                update: Box::default(),
+                draft: Box::new(edit_draft()),
+            },
+            result: Err(api_err("invalid_argument")),
+            rollback: None,
+        };
+        let (model, _) = result(list_model(), r);
+        assert_eq!(model.banner.unwrap().message, "invalid_argument: nope");
+        match model.active_overlay {
+            Some(ActiveOverlay::CreateActionMenu { draft, .. }) => assert_eq!(draft, edit_draft()),
+            other => panic!("expected the action menu, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_failure_after_a_later_success_refetches_the_page() {
+        let first = TicketOpMsg::SetPriority {
+            ticket_id: "t-1".into(),
+            priority: 0,
+        };
+        let (model, first_cmds) = request(list_model(), first);
+        let second = TicketOpMsg::SetType {
+            ticket_id: "t-1".into(),
+            ticket_type: TicketType::Design,
+        };
+        let (model, second_cmds) = request(model, second);
+        let (model, _) = finish(model, second_cmds, Ok("ok".into()));
+        // The first op's rollback restores a snapshot from before the second.
+        let (model, cmds) = finish(model, first_cmds, Err(api_err("internal")));
+        assert_eq!(row_of(&model, 1).priority, 2);
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, Cmd::Fetch(FetchCmd::QueryTickets { offset: 0, .. }))),
+            "{cmds:?}"
         );
     }
 }

@@ -213,7 +213,9 @@ async fn run_ticket_op(client: &UrukClient, op: &TicketOpMsg) -> Result<String, 
             let created = client.create_ticket(&create_request(pending)).await?;
             Ok(format!("Created {}", created.ticket.id))
         }
-        TicketOpMsg::UpdateFields { ticket_id, update } => {
+        TicketOpMsg::UpdateFields {
+            ticket_id, update, ..
+        } => {
             let updated = client.update_ticket(ticket_id, update).await?;
             Ok(format!("Updated {}", updated.ticket.id))
         }

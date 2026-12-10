@@ -6,6 +6,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use crate::context::TuiContext;
+use crate::draft::DraftKind;
 
 use super::overlay::render_overlay;
 use crate::input::FooterCommand;
@@ -67,39 +68,43 @@ pub fn footer_commands() -> Vec<FooterCommand> {
     ]
 }
 
-/// Render the create action menu overlay from the model state.
+/// Render the create action menu overlay from the model state: a summary
+/// of the draft (or why it cannot be sent), then the actions.
 pub fn render_create_action_menu(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
-    let (pending, cursor) = match &model.active_overlay {
-        Some(ActiveOverlay::CreateActionMenu { pending, cursor }) => (pending, *cursor),
+    let (draft, cursor) = match &model.active_overlay {
+        Some(ActiveOverlay::CreateActionMenu { draft, cursor }) => (draft, *cursor),
         _ => return,
     };
 
     // 3 lines for summary + 1 blank + 3 options + 2 borders
     let height = 9u16;
     let width = 50u16;
-    let inner = render_overlay(area, buf, ctx, " Create Ticket ", width, height);
+    let (title, submit) = match &draft.kind {
+        DraftKind::Create => (" Create Ticket ".to_string(), "Create"),
+        DraftKind::Edit { ticket } => (format!(" Edit {} ", ticket.id), "Save"),
+    };
+    let inner = render_overlay(area, buf, ctx, &title, width, height);
 
     let theme = &ctx.theme;
     let summary_style = Style::default().fg(theme.base_content).bg(theme.base_200);
-
-    // Render summary lines
-    render_summary_lines(inner, buf, summary_style, pending);
-
-    // Render action options starting at row 4
-    render_action_options(inner, buf, theme, cursor);
+    render_summary_lines(inner, buf, summary_style, &draft.content);
+    render_action_options(inner, buf, theme, cursor, submit);
 }
 
-fn render_summary_lines(
-    inner: Rect,
-    buf: &mut Buffer,
-    style: Style,
-    pending: &crate::msg::PendingTicket,
-) {
-    let summary_lines = [
-        format!(" Project:  {}", pending.project),
-        format!(" Title:    {}", pending.title),
-        format!(" Priority: P{}", pending.priority),
-    ];
+fn render_summary_lines(inner: Rect, buf: &mut Buffer, style: Style, content: &str) {
+    let summary_lines = match crate::create_ticket::parse_ticket_file(content) {
+        Ok(Some(pending)) => [
+            format!(" Project:  {}", pending.project),
+            format!(" Title:    {}", pending.title),
+            format!(" Priority: P{}", pending.priority),
+        ],
+        Ok(None) => [" (empty)".to_string(), String::new(), String::new()],
+        Err(e) => [
+            format!(" {e}"),
+            " Edit to fix it.".to_string(),
+            String::new(),
+        ],
+    };
     for (i, text) in summary_lines.iter().enumerate() {
         if i as u16 >= inner.height {
             break;
@@ -116,9 +121,10 @@ fn render_action_options(
     buf: &mut Buffer,
     theme: &crate::theme::Theme,
     cursor: usize,
+    submit: &str,
 ) {
     let options_start = 4u16;
-    for (i, (_, label)) in ACTIONS.iter().enumerate() {
+    for (i, (action, label)) in ACTIONS.iter().enumerate() {
         let row_idx = options_start + i as u16;
         if row_idx >= inner.height {
             break;
@@ -134,6 +140,11 @@ fn render_action_options(
 
         buf.set_style(row_area, style);
         let num = i + 1;
+        let label = if *action == CreateAction::Create {
+            submit
+        } else {
+            label
+        };
         let text = format!(" {num}  {label}");
         let line = Line::from(Span::raw(text)).style(style);
         line.render(row_area, buf);

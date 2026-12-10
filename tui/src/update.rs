@@ -427,13 +427,27 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
         }
         DataMsg::DetailLoaded(result) => {
             if let Some(ref mut detail_model) = model.ticket_detail {
-                detail_model.data = match result {
-                    Ok(detail) => LoadState::Loaded(TicketDetailData { detail: *detail }),
-                    Err(e) => LoadState::Error(e),
-                };
+                match result {
+                    // An answer for a ticket this page no longer shows is stale.
+                    Ok(detail) if detail.ticket.id != detail_model.ticket_id => {}
+                    Ok(detail) => {
+                        detail_model.activities = LoadState::Loaded(TicketActivitiesData {
+                            activities: detail.activities.clone(),
+                        });
+                        detail_model.data = LoadState::Loaded(TicketDetailData { detail: *detail });
+                    }
+                    Err(e) => detail_model.data = LoadState::Error(e),
+                }
             }
         }
-        DataMsg::EditLoaded(Ok(detail)) => return (model, vec![Cmd::EditTicket { detail }]),
+        DataMsg::EditLoaded(Ok(detail)) => {
+            let ticket = Box::new(detail.ticket);
+            let cmd = Cmd::EditTicket {
+                ticket,
+                content: None,
+            };
+            return (model, vec![cmd]);
+        }
         DataMsg::EditLoaded(Err(e)) | DataMsg::CwdResolved(Err(e)) => {
             let variant = super::components::banner::BannerVariant::Error;
             return update(
@@ -591,6 +605,52 @@ mod tests {
     }
 
     #[test]
+    fn detail_for_another_ticket_is_ignored() {
+        let mut model = Model::initial();
+        model.ticket_detail = Some(TicketDetailModel {
+            ticket_id: "ur-new".to_string(),
+            data: LoadState::Loading,
+            activities: LoadState::Loading,
+            children_table: TicketTableModel::empty(),
+            show_closed: false,
+        });
+        let stale = crate::test_support::detail("ur-old", "ur");
+        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Ok(Box::new(stale)))));
+        let (model, _) = update(model, msg);
+        assert!(model.ticket_detail.unwrap().data.is_loading());
+    }
+
+    #[test]
+    fn detail_load_fetches_the_ticket_once_and_takes_its_activities() {
+        let mut model = Model::initial();
+        let cmd = start_ticket_detail_fetch(&mut model, "ur-abc".into());
+        let Cmd::Batch(cmds) = cmd else {
+            panic!("expected a batch")
+        };
+        let ticket_reads = cmds
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c,
+                    Cmd::Fetch(FetchCmd::TicketDetail { .. } | FetchCmd::Activities { .. })
+                )
+            })
+            .count();
+        assert_eq!(ticket_reads, 1, "{cmds:?}");
+        let mut detail = crate::test_support::detail("ur-abc", "ur");
+        detail.activities.push(urukui::api::Activity {
+            timestamp: String::new(),
+            author: "cli".into(),
+            message: "hi".into(),
+            meta: Default::default(),
+        });
+        let msg = Msg::Data(Box::new(DataMsg::DetailLoaded(Ok(Box::new(detail)))));
+        let (model, _) = update(model, msg);
+        let activities = model.ticket_detail.unwrap().activities;
+        assert_eq!(activities.data().unwrap().activities.len(), 1);
+    }
+
+    #[test]
     fn data_detail_loaded_ignored_when_no_detail_model() {
         let model = Model::initial();
         assert!(model.ticket_detail.is_none());
@@ -649,6 +709,15 @@ mod tests {
         assert!(matches!(cmd, Cmd::Fetch(FetchCmd::Views)));
     }
 
+    fn answer(q: &str) -> Msg {
+        Msg::Data(Box::new(DataMsg::TicketsQueried {
+            target: QueryTarget::List,
+            q: q.into(),
+            offset: 0,
+            result: Ok((vec![], 0)),
+        }))
+    }
+
     #[test]
     fn view_switch_runs_the_views_query() {
         use crate::test_support::view;
@@ -672,12 +741,13 @@ mod tests {
         );
         let (model, cmds) = update(model, Msg::Overlay(OverlayMsg::ViewPickerConfirm));
         assert!(model.active_overlay.is_none());
-        assert_eq!(model.ticket_list.active_view.as_ref().unwrap().id, "v2");
-        assert_eq!(model.ticket_list.query, "type:design");
         assert!(matches!(
             cmds[0],
             Cmd::Fetch(FetchCmd::QueryTickets { ref q, offset: 0, .. }) if q == "type:design"
         ));
+        let (model, _) = update(model, answer("type:design"));
+        assert_eq!(model.ticket_list.active_view.as_ref().unwrap().id, "v2");
+        assert_eq!(model.ticket_list.query, "type:design");
     }
 
     #[test]
@@ -690,11 +760,12 @@ mod tests {
         }
         let (model, cmds) = update(model, Msg::Overlay(OverlayMsg::QueryInputSubmit));
         assert!(model.active_overlay.is_none());
-        assert_eq!(model.ticket_list.query, "is:ready");
         assert!(matches!(
             cmds[0],
             Cmd::Fetch(FetchCmd::QueryTickets { ref q, offset: 0, .. }) if q == "is:ready"
         ));
+        let (model, _) = update(model, answer("is:ready"));
+        assert_eq!(model.ticket_list.query, "is:ready");
     }
 
     #[test]

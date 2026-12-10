@@ -348,14 +348,26 @@ impl TicketTableModel {
 pub struct TicketListModel {
     /// Saved views in rank order.
     pub views: LoadState<Vec<View>>,
-    /// The view the working query started from, if any.
+    /// The view the active query started from, if any.
     pub active_view: Option<View>,
-    /// The query the table shows; sent to the server unchanged.
+    /// The query the table shows (the last one the server answered); paging
+    /// and refreshes use it. Sent to the server unchanged.
     pub query: String,
+    /// A query sent but not yet answered; it becomes active only when the
+    /// server answers it successfully.
+    pub requested: Option<RequestedQuery>,
     /// Whether the working query has loaded at least once.
     pub data: LoadState<()>,
     /// Shared ticket table state (selection, pagination, rows).
     pub table: TicketTableModel,
+}
+
+/// A query waiting for its first page, and the view it switches to.
+#[derive(Debug, Clone)]
+pub struct RequestedQuery {
+    pub query: String,
+    /// The view to make active on success; `None` keeps the current view.
+    pub view: Option<View>,
 }
 
 impl TicketListModel {
@@ -409,7 +421,7 @@ pub enum ActiveOverlay {
     },
     /// Create action menu overlay.
     CreateActionMenu {
-        pending: super::msg::PendingTicket,
+        draft: crate::draft::Draft,
         cursor: usize,
     },
     /// Project picker for a pending ticket; `projects` loads when it opens.
@@ -498,6 +510,7 @@ impl Model {
                 active_view: None,
                 query: String::new(),
                 data: LoadState::NotLoaded,
+                requested: None,
                 table: TicketTableModel::empty(),
             },
             ticket_detail: None,

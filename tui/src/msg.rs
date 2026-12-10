@@ -1,3 +1,4 @@
+use crate::draft::Draft;
 use crossterm::event::KeyEvent;
 use urukui::api::{
     Activity, Rank, Ticket, TicketDetail, TicketListItem, TicketType, UpdateTicket, View,
@@ -136,8 +137,11 @@ pub enum OverlayMsg {
     /// The user cancelled the force close.
     ForceCloseCancelled,
 
-    /// Open the create action menu overlay.
-    OpenCreateActionMenu { pending: PendingTicket },
+    /// Open the create/edit action menu on a draft.
+    OpenCreateActionMenu { draft: Draft },
+    /// A draft could not be sent (bad front matter or refused by the server):
+    /// show the reason and reopen the action menu on its text.
+    DraftRejected { draft: Draft, error: String },
     /// Navigate the create action menu cursor.
     CreateActionNavigate { delta: i32 },
     /// Confirm the currently highlighted create action.
@@ -446,6 +450,8 @@ pub enum TicketOpMsg {
     UpdateFields {
         ticket_id: String,
         update: Box<UpdateTicket>,
+        /// The editor text, reopened if the server refuses the update.
+        draft: Box<Draft>,
     },
     AddActivity {
         ticket_id: String,

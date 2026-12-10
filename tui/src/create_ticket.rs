@@ -17,13 +17,18 @@ const DEFAULT_TICKET_TYPE: TicketType = TicketType::Task;
 const DEFAULT_PRIORITY: u8 = 2;
 
 /// Map a type name or alias (as the CLI accepts) to a ticket type.
-pub fn parse_ticket_type(s: &str) -> TicketType {
+pub fn parse_ticket_type(s: &str) -> Option<TicketType> {
     match s.trim() {
-        "task" | "t" | "code" | "c" | "epic" => TicketType::Task,
-        "design" | "d" => TicketType::Design,
-        "reminder" | "r" => TicketType::Reminder,
-        _ => TicketType::Unknown,
+        "task" | "t" | "code" | "c" | "epic" => Some(TicketType::Task),
+        "design" | "d" => Some(TicketType::Design),
+        "reminder" | "r" => Some(TicketType::Reminder),
+        _ => None,
     }
+}
+
+/// A priority from 0 to 4.
+fn parse_priority(s: &str) -> Option<u8> {
+    s.parse().ok().filter(|p| *p <= 4)
 }
 
 /// The template for a new ticket, with the project and parent filled in
@@ -93,10 +98,11 @@ fn with_body(front_matter: String, body: &str) -> String {
 /// Parse editor output into a `PendingTicket`. Absent or empty optional
 /// fields are `None`; an absent project is empty (the caller resolves it).
 ///
-/// Returns `None` if the content is effectively empty.
-pub fn parse_ticket_file(content: &str) -> Option<PendingTicket> {
+/// Returns `Ok(None)` if the content is effectively empty, and an error
+/// (`invalid priority: …`, `invalid type: …`) for a value it cannot use.
+pub fn parse_ticket_file(content: &str) -> Result<Option<PendingTicket>, String> {
     if content.trim().is_empty() {
-        return None;
+        return Ok(None);
     }
     let (front_matter, body) = match content.split_once("\n---") {
         Some((fm, b)) => (fm, b.strip_prefix('\n').unwrap_or(b).trim().to_string()),
@@ -121,11 +127,13 @@ pub fn parse_ticket_file(content: &str) -> Option<PendingTicket> {
         match key.trim() {
             "title" => pending.title = value.to_string(),
             "project" => pending.project = value.to_string(),
-            "type" => pending.ticket_type = parse_ticket_type(value),
+            "type" => {
+                pending.ticket_type =
+                    parse_ticket_type(value).ok_or_else(|| format!("invalid type: {value}"))?;
+            }
             "priority" => {
-                if let Ok(p) = value.parse() {
-                    pending.priority = p;
-                }
+                pending.priority =
+                    parse_priority(value).ok_or_else(|| format!("invalid priority: {value}"))?;
             }
             "parent" => pending.parent = optional,
             "feature" => pending.feature = optional,
@@ -133,7 +141,7 @@ pub fn parse_ticket_file(content: &str) -> Option<PendingTicket> {
             _ => {}
         }
     }
-    Some(pending)
+    Ok(Some(pending))
 }
 
 /// The update that turns `current` into the edited fields; `None` when
@@ -300,12 +308,14 @@ mod tests {
     #[test]
     fn pending_round_trips() {
         let p = pending();
-        assert_eq!(parse_ticket_file(&serialize_pending(&p)), Some(p));
+        assert_eq!(parse_ticket_file(&serialize_pending(&p)), Ok(Some(p)));
     }
 
     #[test]
     fn empty_fields_are_none_and_defaults_apply() {
-        let parsed = parse_ticket_file("title: T\nparent: \n---\n").unwrap();
+        let parsed = parse_ticket_file("title: T\nparent: \n---\n")
+            .unwrap()
+            .unwrap();
         assert_eq!(parsed.project, "");
         assert_eq!(parsed.parent, None);
         assert_eq!(parsed.ticket_type, TicketType::Task);
@@ -321,16 +331,26 @@ mod tests {
             ("epic", TicketType::Task),
             ("d", TicketType::Design),
             ("r", TicketType::Reminder),
-            ("bogus", TicketType::Unknown),
         ] {
-            assert_eq!(parse_ticket_type(alias), expected, "{alias}");
+            assert_eq!(parse_ticket_type(alias), Some(expected), "{alias}");
+        }
+    }
+
+    #[test]
+    fn unusable_priority_or_type_is_an_error_not_a_default() {
+        for (text, error) in [
+            ("title: T\npriority: P1\n---\n", "invalid priority: P1"),
+            ("title: T\npriority: 5\n---\n", "invalid priority: 5"),
+            ("title: T\ntype: bug\n---\n", "invalid type: bug"),
+        ] {
+            assert_eq!(parse_ticket_file(text), Err(error.to_string()), "{text}");
         }
     }
 
     #[test]
     fn empty_file_returns_none() {
-        assert!(parse_ticket_file("").is_none());
-        assert!(parse_ticket_file("   \n  \n").is_none());
+        assert_eq!(parse_ticket_file(""), Ok(None));
+        assert_eq!(parse_ticket_file("   \n  \n"), Ok(None));
     }
 
     #[test]
@@ -346,7 +366,9 @@ mod tests {
         let mut current = crate::test_support::ticket("uruk-2", "Old");
         current.branch = Some("b".into());
         current.body = "Body".into();
-        let mut edited = parse_ticket_file(&serialize_ticket(&current)).unwrap();
+        let mut edited = parse_ticket_file(&serialize_ticket(&current))
+            .unwrap()
+            .unwrap();
         assert!(diff_update(&current, &edited).is_none(), "unchanged");
         edited.title = "New".into();
         edited.branch = None;

@@ -68,8 +68,8 @@ pub fn handle_ticket_detail_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Ve
     }
 }
 
-/// Build the fetch commands for the ticket detail: the ticket, its
-/// activities, and the first page of its children.
+/// Build the fetch commands for the ticket detail: the ticket (which
+/// carries its activities) and the first page of its children.
 pub fn build_detail_fetch_cmd(model: &Model) -> Cmd {
     let Some(ref detail) = model.ticket_detail else {
         return Cmd::None;
@@ -77,10 +77,6 @@ pub fn build_detail_fetch_cmd(model: &Model) -> Cmd {
     Cmd::batch(vec![
         Cmd::Fetch(FetchCmd::TicketDetail {
             ticket_id: detail.ticket_id.clone(),
-        }),
-        Cmd::Fetch(FetchCmd::Activities {
-            ticket_id: detail.ticket_id.clone(),
-            author_filter: None,
         }),
         children_query_cmd(detail, 0),
     ])

@@ -11,6 +11,7 @@ use crate::components::banner::BannerVariant;
 use crate::components::ticket_table::render_ticket_table;
 use crate::context::TuiContext;
 use crate::input::{FooterCommand, InputHandler, InputResult};
+use crate::model::RequestedQuery;
 use crate::model::{LoadState, Model};
 use crate::msg::{GotoTarget, Msg, NavMsg, OverlayMsg, QueryPage, QueryTarget, TicketOpMsg};
 use crate::navigation::PageId;
@@ -151,24 +152,26 @@ pub fn start_ticket_list_fetch(model: &mut Model) -> Cmd {
     }
 }
 
-/// Make `query` the working query and fetch its first page. The table keeps
-/// its rows until the answer arrives.
+/// Fetch the first page of `query`. It becomes the active query (and the
+/// table's rows) only when the server answers it successfully.
 pub fn run_query(model: &mut Model, query: String) -> Cmd {
+    request_query(model, query, None)
+}
+
+/// Switch to `view` and run its query; the view becomes active with it.
+pub fn select_view(model: &mut Model, view: View) -> Cmd {
+    let query = view.query.clone();
+    request_query(model, query, Some(view))
+}
+
+fn request_query(model: &mut Model, query: String, view: Option<View>) -> Cmd {
     let list = &mut model.ticket_list;
-    list.query = query;
-    list.table.current_page = 0;
-    list.table.selected_row = 0;
     if !list.data.is_loaded() {
         list.data = LoadState::Loading;
     }
-    list_query_cmd(&list.query, 0)
-}
-
-/// Switch to `view` and run its query.
-pub fn select_view(model: &mut Model, view: View) -> Cmd {
-    let query = view.query.clone();
-    model.ticket_list.active_view = Some(view);
-    run_query(model, query)
+    let cmd = list_query_cmd(&query, 0);
+    list.requested = Some(RequestedQuery { query, view });
+    cmd
 }
 
 /// Reload the list from its first server page (after a create or edit).
@@ -217,16 +220,29 @@ pub fn apply_views(mut model: Model, result: Result<Vec<View>, String>) -> (Mode
     }
 }
 
-/// Apply one page of the list query. Answers for a query other than the
-/// working one are stale and ignored. A failed query keeps the rows already
-/// shown and puts the server's error in the banner.
+/// Apply one page of the list query. The first page of the requested query
+/// makes it active; a page of the active query (paging) is added. Other
+/// answers are stale and ignored. A failed query leaves the active query,
+/// rows and selection as they were and puts the server's error in the banner.
 pub fn apply_query_page(
     mut model: Model,
     q: String,
     offset: u32,
     result: Result<QueryPage, String>,
 ) -> (Model, Vec<Cmd>) {
-    if q != model.ticket_list.query {
+    let list = &mut model.ticket_list;
+    let answers_request = offset == 0 && list.requested.as_ref().is_some_and(|r| r.query == q);
+    if answers_request {
+        let requested = list.requested.take().expect("checked above");
+        if result.is_ok() {
+            list.query = requested.query;
+            if let Some(view) = requested.view {
+                list.active_view = Some(view);
+            }
+            list.table.current_page = 0;
+            list.table.selected_row = 0;
+        }
+    } else if q != list.query {
         return (model, vec![]);
     }
     match result {
@@ -764,9 +780,10 @@ mod tests {
             view("v1", "First", "p:0", "a"),
         ];
         let (model, cmds) = apply_views(model, Ok(views));
+        assert_eq!(query_of(&cmds[0]), Some(("p:0", 0)));
+        let (model, _) = apply_query_page(model, "p:0".into(), 0, Ok((vec![], 0)));
         assert_eq!(model.ticket_list.active_view.as_ref().unwrap().id, "v1");
         assert_eq!(model.ticket_list.query, "p:0");
-        assert_eq!(query_of(&cmds[0]), Some(("p:0", 0)));
         assert!(!model.ticket_list.is_modified());
     }
 
@@ -804,7 +821,21 @@ mod tests {
         assert_eq!(model.ticket_list.table.tickets.len(), 2);
         assert!(model.ticket_list.data.is_loaded());
         assert_eq!(model.banner.unwrap().message, err);
-        assert!(model.ticket_list.is_modified());
+        assert_eq!(model.ticket_list.query, "owner:me");
+    }
+
+    #[test]
+    fn after_a_rejected_query_paging_uses_the_previous_query() {
+        let mut model = loaded_model(100, 250);
+        model.ticket_list.table.page_size = 50;
+        model.ticket_list.table.selected_row = 3;
+        let _ = run_query(&mut model, "bogus:".into());
+        let err = "invalid_argument: unknown term bogus".to_string();
+        let (model, _) = apply_query_page(model, "bogus:".into(), 0, Err(err));
+        assert_eq!(model.ticket_list.table.selected_row, 3, "selection kept");
+        let (model, _) = handle_ticket_table_nav(model, NavMsg::TicketTablePageRight);
+        let (_, cmds) = handle_ticket_table_nav(model, NavMsg::TicketTablePageRight);
+        assert_eq!(query_of(&cmds[0]), Some(("owner:me", 100)));
     }
 
     #[test]

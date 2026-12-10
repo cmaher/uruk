@@ -28,6 +28,7 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 
 - `main.rs` — Entry point: startup check (unreachable server → message, exit 1), terminal setup/teardown, TEA loop
 - `editor.rs` — `$EDITOR` hand-off for `SpawnEditor` / `EditTicket` (no network calls)
+- `draft.rs` — `Draft`: editor text kept until the server accepts it; a parse error or refusal reopens the action menu on it
 - `ticket_ops.rs` — Ticket operations: optimistic model change, rollback on error, refetch on success, force-close retry
 - `model.rs` — `Model` (all application state), sub-models, `LoadState<T>`
 - `update.rs` — Pure update function: `update(Model, Msg) -> (Model, Vec<Cmd>)`

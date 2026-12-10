@@ -1,4 +1,4 @@
-use urukui::api::TicketDetail;
+use urukui::api::Ticket;
 
 use super::msg::{QueryTarget, Rollback, TicketOpMsg};
 
@@ -37,7 +37,11 @@ pub enum Cmd {
     /// Break out of the TEA loop and spawn $EDITOR for editing an existing
     /// ticket (already fetched), its fields pre-populated as frontmatter.
     /// After saving, the changed fields are submitted (no action menu).
-    EditTicket { detail: Box<TicketDetail> },
+    EditTicket {
+        ticket: Box<Ticket>,
+        /// Text to reopen (a refused draft); `None` starts from the ticket.
+        content: Option<String>,
+    },
 }
 
 /// Data-fetching commands.
