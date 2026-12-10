@@ -29,7 +29,7 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `main.rs` — Entry point: startup check (unreachable server → message, exit 1), terminal setup/teardown, TEA loop
 - `editor.rs` — `$EDITOR` hand-off for `SpawnEditor` / `EditTicket` (no network calls)
 - `draft.rs` — `Draft`: editor text kept until the server accepts it; a parse error or refusal reopens the action menu on it
-- `live.rs` — Live updates: `Msg::Changed` merged over 150 ms, then one refetch of the visible data per window (`reset`/unknown kinds refetch everything); the `theme` setting shared with the web UI (load, pick → `PATCH /api/settings`, rollback on error)
+- `live.rs` — Live updates: `Msg::Changed` merged over 150 ms, then one refetch of the visible data per window (`reset`/unknown kinds refetch everything); the `theme` setting shared with the web UI (load, pick → `PATCH /api/settings`, `null` to follow the OS, rollback on error)
 - `ticket_ops.rs` — Ticket operations: optimistic model change, rollback on error, refetch on success, force-close retry
 - `model.rs` — `Model` (all application state), sub-models, `LoadState<T>`
 - `update.rs` — Pure update function: `update(Model, Msg) -> (Model, Vec<Cmd>)`
@@ -44,7 +44,7 @@ Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop tempora
 - `theme.rs` — `Theme` struct with ratatui `Color` fields, built-in theme loading from `build.rs`, `setting_name` (the `theme` setting → a built-in name; `null` or unknown → the default)
 - `plan.rs` — What features and roadmaps share: status names, list model, page key map, sibling-aware J/K reordering
 - `plan_ops.rs` — Feature and roadmap operations (status, reorder): optimistic change, rollback, refetch
-- `overlay_update.rs` — Overlay state update logic (priority picker, goto, settings, etc.)
+- `overlay_update.rs` — Overlay state update logic (priority picker, goto, view picker, etc.); the text input, settings and status picker overlays handle their own messages
 - `create_ticket.rs` — Editor front matter (title, project, type, priority, parent, feature, branch) to and from `PendingTicket`, and the field diff for edits
 - `markdown/` — Markdown-to-ratatui renderer (copied from ur's `ur_markdown` crate)
 - `test_support.rs` — Fixtures shared by unit tests (test-only)
@@ -95,7 +95,7 @@ Reusable rendering components (not navigation pages):
 - `status_picker.rs` — Status picker overlay for features and roadmaps (plan statuses; `S`)
 - `scrollable_markdown.rs` — Shared scrolling markdown render, used by the help page and the ticket body page
 - `help_overlay.rs` — `?` command list
-- `settings_overlay.rs` — Settings overlay with the theme picker (built-in themes, light and dark columns)
+- `settings_overlay.rs` — Settings overlay: the theme picker ("Follow the OS", then built-in themes in light and dark columns), opened on the current theme
 
 ## Key Conventions
 

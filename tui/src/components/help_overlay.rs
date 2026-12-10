@@ -49,7 +49,7 @@ const HELP_LINES: &[&str] = &[
     "               Tab \u{2014} Next tab",
     "",
     "Other:         1-9 \u{2014} Menu options",
-    "               , \u{2014} Settings",
+    "               , \u{2014} Theme",
     "               Q \u{2014} Quit",
 ];
 

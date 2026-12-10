@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -9,8 +9,9 @@ use crate::context::TuiContext;
 use crate::theme;
 
 use super::overlay::render_overlay;
+use crate::cmd::Cmd;
 use crate::input::FooterCommand;
-use crate::model::{ActiveOverlay, Model, SettingsLevel};
+use crate::model::{ActiveOverlay, Model};
 use crate::msg::{Msg, OverlayMsg, SettingsDirection};
 
 /// daisyUI theme classification: built-in themes known to be light.
@@ -44,29 +45,89 @@ fn is_light_theme(name: &str) -> bool {
 
 /// Handle a key event for the settings overlay.
 ///
-/// All keys are captured (modal). At the top level, Esc closes and
-/// 1/Enter/Space enters the theme picker. In the theme picker, h/l switch
-/// columns, j/k navigate, Space applies, Esc goes back.
+/// All keys are captured (modal); Ctrl+C quits, as on the pages. h/l switch
+/// columns, j/k navigate (k from the top of a column
+/// reaches "Follow the OS"), Space/Enter applies, Esc closes.
 pub fn handle_key(key: KeyEvent) -> Msg {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        return Msg::Quit;
+    }
+    let navigate = |direction| Msg::Overlay(OverlayMsg::SettingsNavigate { direction });
     match key.code {
-        KeyCode::Esc => Msg::Overlay(OverlayMsg::SettingsEsc),
-        KeyCode::Char('1') | KeyCode::Enter | KeyCode::Char(' ') => {
-            Msg::Overlay(OverlayMsg::SettingsActivate)
-        }
-        KeyCode::Char('j') | KeyCode::Down => Msg::Overlay(OverlayMsg::SettingsNavigate {
-            direction: SettingsDirection::Down,
-        }),
-        KeyCode::Char('k') | KeyCode::Up => Msg::Overlay(OverlayMsg::SettingsNavigate {
-            direction: SettingsDirection::Up,
-        }),
-        KeyCode::Char('h') | KeyCode::Left => Msg::Overlay(OverlayMsg::SettingsNavigate {
-            direction: SettingsDirection::Left,
-        }),
-        KeyCode::Char('l') | KeyCode::Right => Msg::Overlay(OverlayMsg::SettingsNavigate {
-            direction: SettingsDirection::Right,
-        }),
+        KeyCode::Esc => Msg::Overlay(OverlayMsg::SettingsClosed),
+        KeyCode::Enter | KeyCode::Char(' ') => Msg::Overlay(OverlayMsg::SettingsActivate),
+        KeyCode::Char('j') | KeyCode::Down => navigate(SettingsDirection::Down),
+        KeyCode::Char('k') | KeyCode::Up => navigate(SettingsDirection::Up),
+        KeyCode::Char('h') | KeyCode::Left => navigate(SettingsDirection::Left),
+        KeyCode::Char('l') | KeyCode::Right => navigate(SettingsDirection::Right),
         _ => Msg::Overlay(OverlayMsg::Consumed),
     }
+}
+
+/// Handle the settings overlay messages.
+pub fn handle_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
+    match msg {
+        OverlayMsg::OpenSettings => {
+            let state = build_settings_state(model.theme.as_deref());
+            model.open_overlay(state);
+        }
+        OverlayMsg::SettingsClosed => model.close_overlay(),
+        OverlayMsg::SettingsNavigate { direction } => navigate(&mut model, direction),
+        // The overlay stays open, so the user can keep browsing themes.
+        OverlayMsg::SettingsActivate => {
+            if let Some(theme) = highlighted(&model) {
+                return crate::live::pick_theme(model, theme);
+            }
+        }
+        OverlayMsg::ThemeSelected(theme) => return crate::live::pick_theme(model, theme),
+        _ => {}
+    }
+    (model, vec![])
+}
+
+/// The highlighted choice: `Some(None)` on "Follow the OS".
+fn highlighted(model: &Model) -> Option<Option<String>> {
+    let Some(ActiveOverlay::Settings {
+        follow_os,
+        active_column,
+        column_cursors,
+        columns,
+    }) = &model.active_overlay
+    else {
+        return None;
+    };
+    if *follow_os {
+        return Some(None);
+    }
+    let name = columns[*active_column].get(column_cursors[*active_column])?;
+    Some(Some(name.clone()))
+}
+
+fn navigate(model: &mut Model, direction: SettingsDirection) {
+    let Some(ActiveOverlay::Settings {
+        follow_os,
+        active_column,
+        column_cursors,
+        columns,
+    }) = &mut model.active_overlay
+    else {
+        return;
+    };
+    let col = match direction {
+        SettingsDirection::Left => active_column.saturating_sub(1),
+        SettingsDirection::Right => (*active_column + 1).min(columns.len() - 1),
+        SettingsDirection::Down | SettingsDirection::Up => *active_column,
+    };
+    *active_column = col;
+    let cursor = &mut column_cursors[col];
+    match direction {
+        SettingsDirection::Down if *follow_os => *follow_os = false,
+        SettingsDirection::Down => *cursor += 1,
+        SettingsDirection::Up if *cursor == 0 => *follow_os = true,
+        SettingsDirection::Up if !*follow_os => *cursor -= 1,
+        _ => {}
+    }
+    *cursor = snap_cursor(*cursor, columns[col].len());
 }
 
 /// Footer commands for the settings overlay.
@@ -89,62 +150,27 @@ pub fn footer_commands() -> Vec<FooterCommand> {
         },
         FooterCommand {
             key_label: "Esc".to_string(),
-            description: "Back/Close".to_string(),
+            description: "Close".to_string(),
             common: false,
         },
     ]
 }
 
-/// Render the settings overlay from the model state.
+/// Render the settings overlay: "Follow the OS", then the light and dark
+/// columns.
 pub fn render_settings_overlay(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
-    if let Some(ActiveOverlay::Settings { level, .. }) = &model.active_overlay {
-        match level {
-            SettingsLevel::TopLevel => render_top_level(area, buf, ctx, model),
-            SettingsLevel::ThemePicker => render_theme_picker(area, buf, ctx, model),
-        }
-    }
-}
-
-fn render_top_level(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
-    let top_cursor = match &model.active_overlay {
-        Some(ActiveOverlay::Settings { top_cursor, .. }) => *top_cursor,
-        _ => return,
-    };
-
-    let inner = render_overlay(area, buf, ctx, " Settings ", 40, 3);
-    let cur_theme = &ctx.theme;
-
-    if inner.height > 0 {
-        let row_area = Rect::new(inner.x, inner.y, inner.width, 1);
-        let is_selected = top_cursor == 0;
-        let style = if is_selected {
-            Style::default()
-                .fg(cur_theme.primary_content)
-                .bg(cur_theme.primary)
-        } else {
-            Style::default()
-                .fg(cur_theme.base_content)
-                .bg(cur_theme.base_200)
-        };
-        buf.set_style(row_area, style);
-        let line = Line::from(Span::raw(" 1 Theme")).style(style);
-        line.render(row_area, buf);
-    }
-}
-
-fn render_theme_picker(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
     let Some(ActiveOverlay::Settings {
+        follow_os,
         active_column,
         column_cursors,
         columns,
-        ..
     }) = &model.active_overlay
     else {
         return;
     };
 
     let max_rows = columns.iter().map(Vec::len).max().unwrap_or(0);
-    let height = (max_rows as u16 + 1).min(area.height.saturating_sub(4)) + 2;
+    let height = (max_rows as u16 + 2).min(area.height.saturating_sub(4)) + 2;
     let width = 40u16.min(area.width.saturating_sub(4));
     let inner = render_overlay(area, buf, ctx, " Theme ", width, height);
 
@@ -152,7 +178,16 @@ fn render_theme_picker(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &M
         return;
     }
 
+    let row_area = Rect::new(inner.x, inner.y, inner.width, 1);
+    let style = item_style(ctx, *follow_os);
+    buf.set_style(row_area, style);
+    Line::from(" Follow the OS")
+        .style(style)
+        .render(row_area, buf);
+
     let col_width = inner.width / 2;
+    let columns_top = inner.y + 1;
+    let columns_height = inner.height - 1;
     for (col_index, items) in columns.iter().enumerate() {
         let x = inner.x + col_index as u16 * col_width;
         let w = if col_index == 0 {
@@ -160,9 +195,19 @@ fn render_theme_picker(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &M
         } else {
             inner.width - col_width
         };
-        let column = Rect::new(x, inner.y, w, inner.height);
-        let cursor = (col_index == *active_column).then_some(column_cursors[col_index]);
+        let column = Rect::new(x, columns_top, w, columns_height);
+        let active = col_index == *active_column && !*follow_os;
+        let cursor = active.then_some(column_cursors[col_index]);
         render_theme_column(column, buf, ctx, col_index, cursor, items);
+    }
+}
+
+fn item_style(ctx: &TuiContext, selected: bool) -> Style {
+    let theme = &ctx.theme;
+    if selected {
+        Style::default().fg(theme.primary_content).bg(theme.primary)
+    } else {
+        Style::default().fg(theme.base_content).bg(theme.base_200)
     }
 }
 
@@ -203,15 +248,7 @@ fn render_theme_column(
             break;
         }
         let row_area = Rect::new(area.x, row_y, area.width, 1);
-        let style = if cursor == Some(i) {
-            Style::default()
-                .fg(cur_theme.primary_content)
-                .bg(cur_theme.primary)
-        } else {
-            Style::default()
-                .fg(cur_theme.base_content)
-                .bg(cur_theme.base_200)
-        };
+        let style = item_style(ctx, cursor == Some(i));
 
         buf.set_style(row_area, style);
         let truncated = truncate_name(name, area.width.saturating_sub(2) as usize);
@@ -231,20 +268,30 @@ fn truncate_name(name: &str, max: usize) -> String {
     }
 }
 
-/// Build the initial settings overlay state: the built-in themes, split
-/// into light and dark.
-pub fn build_settings_state() -> ActiveOverlay {
+/// The settings overlay on the `theme` setting: the built-in themes, split
+/// into light and dark, the cursor on the current one ("Follow the OS" when
+/// the setting is null or not a built-in theme).
+pub fn build_settings_state(setting: Option<&str>) -> ActiveOverlay {
     let (light, dark): (Vec<&str>, Vec<&str>) = theme::BUILTIN_THEME_NAMES
         .iter()
         .partition(|name| is_light_theme(name));
-    let owned = |names: Vec<&str>| names.into_iter().map(str::to_string).collect();
-
+    let owned = |names: Vec<&str>| names.into_iter().map(str::to_string).collect::<Vec<_>>();
+    let columns = [owned(light), owned(dark)];
+    let current = setting.and_then(|name| {
+        columns
+            .iter()
+            .enumerate()
+            .find_map(|(col, items)| Some((col, items.iter().position(|n| n == name)?)))
+    });
+    let mut column_cursors = [0; 2];
+    if let Some((col, row)) = current {
+        column_cursors[col] = row;
+    }
     ActiveOverlay::Settings {
-        level: SettingsLevel::TopLevel,
-        top_cursor: 0,
-        active_column: 0,
-        column_cursors: [0; 2],
-        columns: [owned(light), owned(dark)],
+        follow_os: current.is_none(),
+        active_column: current.map_or(0, |(col, _)| col),
+        column_cursors,
+        columns,
     }
 }
 
@@ -263,19 +310,21 @@ mod tests {
     use crate::test_support::key;
 
     #[test]
-    fn handle_key_esc_produces_settings_esc() {
+    fn handle_key_esc_closes() {
         assert!(matches!(
             handle_key(key(KeyCode::Esc)),
-            Msg::Overlay(OverlayMsg::SettingsEsc)
+            Msg::Overlay(OverlayMsg::SettingsClosed)
         ));
     }
 
     #[test]
-    fn handle_key_1_activates() {
-        assert!(matches!(
-            handle_key(key(KeyCode::Char('1'))),
-            Msg::Overlay(OverlayMsg::SettingsActivate)
-        ));
+    fn ctrl_c_quits_from_the_settings_overlay() {
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(matches!(handle_key(ctrl_c), Msg::Quit));
+        let mut model = Model::initial();
+        model.open_overlay(build_settings_state(None));
+        let (model, _) = crate::update::update(model, Msg::KeyPressed(ctrl_c));
+        assert!(model.should_quit);
     }
 
     #[test]
@@ -316,7 +365,7 @@ mod tests {
 
     #[test]
     fn build_settings_state_classifies_themes() {
-        match build_settings_state() {
+        match build_settings_state(None) {
             ActiveOverlay::Settings { columns, .. } => {
                 assert!(columns[0].iter().any(|n| n == "light"));
                 assert!(columns[1].iter().any(|n| n == "dark"));
@@ -365,5 +414,78 @@ mod tests {
         let cmds = footer_commands();
         assert!(cmds.iter().any(|c| c.description == "Apply"));
         assert!(cmds.iter().any(|c| c.description == "Column"));
+    }
+
+    /// The cursor: (follow_os, active column, that column's highlighted name).
+    fn cursor(model: &Model) -> (bool, usize, Option<String>) {
+        match &model.active_overlay {
+            Some(ActiveOverlay::Settings {
+                follow_os,
+                active_column,
+                column_cursors,
+                columns,
+            }) => (
+                *follow_os,
+                *active_column,
+                columns[*active_column]
+                    .get(column_cursors[*active_column])
+                    .cloned(),
+            ),
+            other => panic!("expected settings, got {other:?}"),
+        }
+    }
+
+    fn open_on(theme: Option<&str>) -> Model {
+        let mut model = Model::initial();
+        model.theme = theme.map(str::to_string);
+        handle_overlay(model, OverlayMsg::OpenSettings).0
+    }
+
+    fn go(model: Model, direction: SettingsDirection) -> Model {
+        handle_overlay(model, OverlayMsg::SettingsNavigate { direction }).0
+    }
+
+    #[test]
+    fn opens_on_the_current_theme() {
+        assert_eq!(
+            cursor(&open_on(Some("nord"))),
+            (false, 1, Some("nord".into()))
+        );
+        assert_eq!(
+            cursor(&open_on(Some("cupcake"))),
+            (false, 0, Some("cupcake".into()))
+        );
+        assert!(cursor(&open_on(None)).0, "null follows the OS");
+        assert!(cursor(&open_on(Some("gone"))).0, "unknown: the default");
+    }
+
+    #[test]
+    fn follow_the_os_sits_above_the_columns_and_saves_null() {
+        let model = open_on(Some("acid"));
+        assert_eq!(cursor(&model), (false, 0, Some("acid".into())));
+        let model = go(model, SettingsDirection::Up);
+        assert!(cursor(&model).0);
+        let (model, cmds) = handle_overlay(model, OverlayMsg::SettingsActivate);
+        assert_eq!(model.theme, None);
+        assert!(matches!(
+            cmds.as_slice(),
+            [Cmd::SaveTheme { theme: None, previous }] if previous.as_deref() == Some("acid")
+        ));
+        assert!(model.active_overlay.is_some(), "stays open");
+        let model = go(model, SettingsDirection::Down);
+        assert_eq!(cursor(&model), (false, 0, Some("acid".into())));
+    }
+
+    #[test]
+    fn navigation_moves_within_and_across_columns() {
+        let model = go(open_on(Some("acid")), SettingsDirection::Down);
+        assert_eq!(cursor(&model).2.as_deref(), Some("autumn"));
+        let model = go(model, SettingsDirection::Right);
+        assert_eq!(cursor(&model), (false, 1, Some("abyss".into())));
+        let (model, cmds) = handle_overlay(model, OverlayMsg::SettingsActivate);
+        assert_eq!(model.theme.as_deref(), Some("abyss"));
+        assert_eq!(cmds.len(), 1);
+        let (model, _) = handle_overlay(model, OverlayMsg::SettingsClosed);
+        assert!(model.active_overlay.is_none());
     }
 }

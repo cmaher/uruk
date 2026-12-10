@@ -65,7 +65,7 @@ pub enum Msg {
     Live(LiveStatus),
     /// A theme save finished; `previous` is the setting to restore on error.
     ThemeSaved {
-        theme: String,
+        theme: Option<String>,
         previous: Option<String>,
         result: Result<UiSettings, String>,
     },
@@ -193,16 +193,16 @@ pub enum OverlayMsg {
     /// The help overlay was closed.
     HelpClosed,
 
-    /// Open the settings overlay.
+    /// Open the settings overlay (the theme picker) on the current theme.
     OpenSettings,
-    /// Esc was pressed in the settings overlay (back or close depending on level).
-    SettingsEsc,
+    /// Close the settings overlay.
+    SettingsClosed,
     /// Navigate within the settings overlay.
     SettingsNavigate { direction: SettingsDirection },
-    /// Activate the current settings item.
+    /// Apply the highlighted theme.
     SettingsActivate,
-    /// The user selected a theme in settings.
-    ThemeSelected(String),
+    /// The user picked a theme; `None` follows the OS.
+    ThemeSelected(Option<String>),
 
     /// Open the status picker for a feature or roadmap at its current status.
     OpenStatusPicker {

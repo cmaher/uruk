@@ -8,9 +8,8 @@ use super::cmd::{Cmd, FetchCmd};
 use super::components::create_action_menu::{action_at, action_count};
 use super::components::goto_menu::resolve_goto_target;
 use super::components::priority_picker::{cursor_to_priority, priority_count, priority_to_cursor};
-use super::components::settings_overlay::{build_settings_state, snap_cursor};
 use super::components::type_menu::{cursor_to_type, type_count, type_to_cursor};
-use super::model::{ActiveOverlay, LoadState, Model, SettingsLevel};
+use super::model::{ActiveOverlay, LoadState, Model};
 use super::msg::{GotoTarget, OverlayMsg};
 use super::navigation::PageId;
 
@@ -81,10 +80,12 @@ pub fn handle_overlay(model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
 
         // === Settings Overlay ===
         OverlayMsg::OpenSettings
-        | OverlayMsg::SettingsEsc
+        | OverlayMsg::SettingsClosed
         | OverlayMsg::SettingsNavigate { .. }
         | OverlayMsg::SettingsActivate
-        | OverlayMsg::ThemeSelected(_) => handle_settings_overlay(model, msg),
+        | OverlayMsg::ThemeSelected(_) => {
+            super::components::settings_overlay::handle_overlay(model, msg)
+        }
 
         // === Help Overlay ===
         OverlayMsg::OpenHelp | OverlayMsg::HelpClosed => handle_help_overlay(model, msg),
@@ -527,24 +528,6 @@ pub fn apply_projects(mut model: Model, result: Result<Vec<String>, String>) -> 
     model
 }
 
-/// Handle settings overlay messages.
-fn handle_settings_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
-    match msg {
-        OverlayMsg::OpenSettings => {
-            model.open_overlay(build_settings_state());
-            (model, vec![])
-        }
-        OverlayMsg::SettingsEsc => handle_settings_esc(model),
-        OverlayMsg::SettingsNavigate { direction } => {
-            handle_settings_navigate(&mut model, direction);
-            (model, vec![])
-        }
-        OverlayMsg::SettingsActivate => handle_settings_activate(model),
-        OverlayMsg::ThemeSelected(name) => super::live::pick_theme(model, name),
-        _ => (model, vec![]),
-    }
-}
-
 /// Handle help overlay messages.
 fn handle_help_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
     match msg {
@@ -557,83 +540,6 @@ fn handle_help_overlay(mut model: Model, msg: OverlayMsg) -> (Model, Vec<Cmd>) {
             (model, vec![])
         }
         _ => (model, vec![]),
-    }
-}
-
-// === Settings helpers ===
-
-fn handle_settings_esc(mut model: Model) -> (Model, Vec<Cmd>) {
-    if let Some(ActiveOverlay::Settings { ref mut level, .. }) = model.active_overlay {
-        match level {
-            SettingsLevel::ThemePicker => {
-                *level = SettingsLevel::TopLevel;
-                return (model, vec![]);
-            }
-            SettingsLevel::TopLevel => {
-                model.close_overlay();
-                return (model, vec![]);
-            }
-        }
-    }
-    model.close_overlay();
-    (model, vec![])
-}
-
-fn handle_settings_navigate(model: &mut Model, direction: super::msg::SettingsDirection) {
-    use super::msg::SettingsDirection;
-
-    let Some(ActiveOverlay::Settings {
-        level: SettingsLevel::ThemePicker,
-        ref mut active_column,
-        ref mut column_cursors,
-        ref columns,
-        ..
-    }) = model.active_overlay
-    else {
-        return;
-    };
-    let col = match direction {
-        SettingsDirection::Left => active_column.saturating_sub(1),
-        SettingsDirection::Right => (*active_column + 1).min(columns.len() - 1),
-        SettingsDirection::Down | SettingsDirection::Up => *active_column,
-    };
-    *active_column = col;
-    let count = columns[col].len();
-    let cursor = &mut column_cursors[col];
-    *cursor = match direction {
-        SettingsDirection::Down => *cursor + 1,
-        SettingsDirection::Up => cursor.saturating_sub(1),
-        SettingsDirection::Left | SettingsDirection::Right => *cursor,
-    };
-    *cursor = snap_cursor(*cursor, count);
-}
-
-fn handle_settings_activate(mut model: Model) -> (Model, Vec<Cmd>) {
-    let Some(ActiveOverlay::Settings {
-        ref mut level,
-        active_column,
-        column_cursors,
-        ref columns,
-        ..
-    }) = model.active_overlay
-    else {
-        return (model, vec![]);
-    };
-    match level {
-        SettingsLevel::TopLevel => {
-            *level = SettingsLevel::ThemePicker;
-            (model, vec![])
-        }
-        SettingsLevel::ThemePicker => {
-            match columns[active_column].get(column_cursors[active_column]) {
-                // Don't close the overlay — user can keep browsing themes.
-                Some(name) => {
-                    let name = name.clone();
-                    handle_overlay(model, OverlayMsg::ThemeSelected(name))
-                }
-                None => (model, vec![]),
-            }
-        }
     }
 }
 
@@ -660,7 +566,7 @@ fn handle_create_action(
 mod tests {
     use super::*;
     use crate::model::Model;
-    use crate::msg::{GotoTarget, OverlayMsg, PendingTicket, SettingsDirection};
+    use crate::msg::{GotoTarget, OverlayMsg, PendingTicket};
     use urukui::api::TicketType;
 
     #[test]
@@ -1053,84 +959,6 @@ mod tests {
         let (model, cmds) = handle_overlay(model, OverlayMsg::TextInputCancelled);
         assert!(model.active_overlay.is_none());
         assert!(cmds.is_empty());
-    }
-
-    // === Settings ===
-
-    #[test]
-    fn open_settings_sets_state() {
-        let model = Model::initial();
-        let (new_model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
-        assert!(matches!(
-            new_model.active_overlay,
-            Some(ActiveOverlay::Settings { .. })
-        ));
-    }
-
-    #[test]
-    fn settings_esc_at_top_level_closes() {
-        let model = Model::initial();
-        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
-        let (new_model, _) = handle_overlay(model, OverlayMsg::SettingsEsc);
-        assert!(new_model.active_overlay.is_none());
-    }
-
-    #[test]
-    fn settings_activate_enters_theme_picker() {
-        let model = Model::initial();
-        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
-        let (new_model, _) = handle_overlay(model, OverlayMsg::SettingsActivate);
-        match &new_model.active_overlay {
-            Some(ActiveOverlay::Settings { level, .. }) => {
-                assert_eq!(*level, SettingsLevel::ThemePicker);
-            }
-            _ => panic!("expected Settings"),
-        }
-    }
-
-    #[test]
-    fn settings_esc_at_theme_picker_returns_to_top() {
-        let model = Model::initial();
-        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
-        let (model, _) = handle_overlay(model, OverlayMsg::SettingsActivate);
-        let (new_model, _) = handle_overlay(model, OverlayMsg::SettingsEsc);
-        match &new_model.active_overlay {
-            Some(ActiveOverlay::Settings { level, .. }) => {
-                assert_eq!(*level, SettingsLevel::TopLevel);
-            }
-            _ => panic!("expected Settings"),
-        }
-    }
-
-    #[test]
-    fn settings_navigate_in_theme_picker() {
-        let model = Model::initial();
-        let (model, _) = handle_overlay(model, OverlayMsg::OpenSettings);
-        let (model, _) = handle_overlay(model, OverlayMsg::SettingsActivate);
-        // Navigate down
-        let (model, _) = handle_overlay(
-            model,
-            OverlayMsg::SettingsNavigate {
-                direction: SettingsDirection::Down,
-            },
-        );
-        match &model.active_overlay {
-            Some(ActiveOverlay::Settings { column_cursors, .. }) => {
-                assert_eq!(column_cursors[0], 1)
-            }
-            _ => panic!("expected Settings"),
-        }
-        // Navigate right
-        let (new_model, _) = handle_overlay(
-            model,
-            OverlayMsg::SettingsNavigate {
-                direction: SettingsDirection::Right,
-            },
-        );
-        match &new_model.active_overlay {
-            Some(ActiveOverlay::Settings { active_column, .. }) => assert_eq!(*active_column, 1),
-            _ => panic!("expected Settings"),
-        }
     }
 
     // === Type Menu ===

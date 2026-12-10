@@ -38,9 +38,10 @@ pub enum Cmd {
     SubscribeEvents,
     /// Send `msg` after `delay`.
     After { delay: Duration, msg: Box<Msg> },
-    /// `PATCH /api/settings {theme}`; answers with `Msg::ThemeSaved`.
+    /// `PATCH /api/settings {theme}` (`None`: null, follow the OS); answers
+    /// with `Msg::ThemeSaved`.
     SaveTheme {
-        theme: String,
+        theme: Option<String>,
         previous: Option<String>,
     },
     /// Break out of the TEA loop and spawn $EDITOR for ticket creation.

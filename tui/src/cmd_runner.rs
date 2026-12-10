@@ -113,12 +113,12 @@ impl CmdRunner {
         });
     }
 
-    fn execute_save_theme(&self, theme: String, previous: Option<String>) {
+    fn execute_save_theme(&self, theme: Option<String>, previous: Option<String>) {
         let tx = self.msg_tx.clone();
         let client = self.client.clone();
         tokio::spawn(async move {
             let req = UpdateSettings {
-                theme: Some(Some(theme.clone())),
+                theme: Some(theme.clone()),
             };
             let result = client.update_settings(&req).await.map_err(text);
             let _ = tx.send(Msg::ThemeSaved {

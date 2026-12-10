@@ -508,10 +508,10 @@ pub enum ActiveOverlay {
         projects: LoadState<Vec<String>>,
         cursor: usize,
     },
-    /// Settings overlay.
+    /// Settings overlay: the theme picker.
     Settings {
-        level: SettingsLevel,
-        top_cursor: usize,
+        /// On the "Follow the OS" row above the columns.
+        follow_os: bool,
         active_column: usize,
         column_cursors: [usize; 2],
         /// Light then dark built-in theme names.
@@ -551,15 +551,6 @@ pub enum LiveStatus {
 /// Change events collected during one coalescing window: each kind with the
 /// IDs it named.
 pub type ChangeBatch = HashMap<ChangeKind, HashSet<String>>;
-
-/// Which level the settings overlay is showing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingsLevel {
-    /// Top-level settings menu.
-    TopLevel,
-    /// Theme picker with two columns (light, dark).
-    ThemePicker,
-}
 
 /// The top-level application model for the v2 TEA architecture.
 ///
@@ -607,8 +598,8 @@ pub struct Model {
     /// are stale and ignored.
     pub theme_saving: bool,
     /// The latest pick made while a save was in flight, sent when it
-    /// finishes.
-    pub theme_queued: Option<String>,
+    /// finishes (`Some(None)`: follow the OS).
+    pub theme_queued: Option<Option<String>>,
     /// The live-update stream's state.
     pub live: LiveStatus,
     /// Changes waiting for the coalescing window to close (`None`: no
@@ -850,8 +841,7 @@ mod tests {
         let mut model = Model::initial();
 
         model.open_overlay(ActiveOverlay::Settings {
-            level: SettingsLevel::TopLevel,
-            top_cursor: 0,
+            follow_os: true,
             active_column: 0,
             column_cursors: [0, 0],
             columns: [vec![], vec![]],

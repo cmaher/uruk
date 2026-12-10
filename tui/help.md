@@ -33,4 +33,4 @@ A keyboard-driven terminal UI for uruk tickets.
 ## Everywhere
 
 * `t` switches to Tickets, `f` to Features, `m` to Roadmaps, `~` to this help, `Tab` to the next tab
-* `,` opens settings (theme), `?` lists commands, `Q` quits
+* `,` opens the theme picker on the current theme ("Follow the OS" above the light and dark columns; `Space` applies), `?` lists commands, `Q` or `Ctrl+C` quits
