@@ -24,6 +24,9 @@ pub const ACTIVITY_AUTHOR: &str = "tui";
 const BACKOFF_BASE: Duration = Duration::from_secs(1);
 /// Longest reconnect delay of the event stream.
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
+/// A connection that delivers nothing (no event, no `:` heartbeat; the
+/// server sends one every 25 s) for this long is dropped and reconnected.
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Executes `Cmd` values produced by the update function and sends result
 /// `Msg`s back through the event channel.
@@ -60,7 +63,8 @@ impl CmdRunner {
             Cmd::TicketOp { op, rollback } => self.execute_ticket_op(op, rollback),
             Cmd::PlanOp { op, rollback } => self.execute_plan_op(op, rollback),
             Cmd::SubscribeEvents => {
-                tokio::spawn(run_event_stream(self.client.clone(), self.msg_tx.clone()));
+                let (client, tx) = (self.client.clone(), self.msg_tx.clone());
+                tokio::spawn(run_event_stream(client, tx, STREAM_IDLE_TIMEOUT));
             }
             Cmd::After { delay, msg } => {
                 let tx = self.msg_tx.clone();
@@ -221,10 +225,11 @@ async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
     }
 }
 
-/// Forward one connection's change events until it fails or ends.
-async fn forward_events(mut stream: EventBytes, tx: &mpsc::UnboundedSender<Msg>) {
+/// Forward one connection's change events until it fails, ends, or is
+/// silent for `idle` (half-open).
+async fn forward_events(mut stream: EventBytes, tx: &mpsc::UnboundedSender<Msg>, idle: Duration) {
     let mut parser = SseParser::new();
-    while let Some(Ok(chunk)) = stream.next().await {
+    while let Ok(Some(Ok(chunk))) = tokio::time::timeout(idle, stream.next()).await {
         for event in parser.feed(&chunk).iter().map(|d| parse_change(d)) {
             let _ = tx.send(Msg::Changed {
                 kind: event.kind,
@@ -241,13 +246,13 @@ fn backoff(attempt: u32) -> Duration {
         .min(BACKOFF_MAX)
 }
 
-/// Read `/api/events` into `tx` until the TUI exits. A failed or ended
-/// stream reconnects with backoff; a connect after a failure sends a `Reset`
-/// change, since events may have been missed meanwhile.
-async fn run_event_stream(client: UrukClient, tx: mpsc::UnboundedSender<Msg>) {
+/// Read `/api/events` into `tx` until the TUI exits. A failed, ended or
+/// silent (`idle`) stream reconnects with backoff; a connect after a failure
+/// sends a `Reset` change, since events may have been missed meanwhile.
+async fn run_event_stream(client: UrukClient, tx: mpsc::UnboundedSender<Msg>, idle: Duration) {
     let mut attempt = 0;
     while !tx.is_closed() {
-        if let Ok(stream) = client.events().await {
+        if let Ok(Ok(stream)) = tokio::time::timeout(idle, client.events()).await {
             if attempt > 0 {
                 let resync = Msg::Changed {
                     kind: ChangeKind::Reset,
@@ -257,7 +262,7 @@ async fn run_event_stream(client: UrukClient, tx: mpsc::UnboundedSender<Msg>) {
             }
             attempt = 0;
             let _ = tx.send(Msg::Live(LiveStatus::Open));
-            forward_events(stream, &tx).await;
+            forward_events(stream, &tx, idle).await;
         }
         if tx.send(Msg::Live(LiveStatus::Reconnecting)).is_err() {
             return;
@@ -531,6 +536,104 @@ mod tests {
             msg: Box::new(Msg::ChangesDue),
         });
         assert!(matches!(rx.recv().await.unwrap(), Msg::ChangesDue));
+    }
+
+    /// A stream of `chunks`, each after `gap`, then silent forever.
+    fn chunks_then_silence(chunks: Vec<&'static [u8]>, gap: Duration) -> EventBytes {
+        let sent = futures_util::stream::iter(chunks).then(move |c| async move {
+            tokio::time::sleep(gap).await;
+            Ok(c.to_vec())
+        });
+        Box::pin(sent.chain(futures_util::stream::pending()))
+    }
+
+    #[tokio::test]
+    async fn a_silent_stream_is_dropped_after_the_idle_timeout() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let stream = chunks_then_silence(vec![b":\n\n"], Duration::ZERO);
+        let idle = Duration::from_millis(20);
+        let done = tokio::time::timeout(Duration::from_secs(2), forward_events(stream, &tx, idle));
+        assert!(done.await.is_ok(), "a silent stream must be dropped");
+        drop(tx);
+        assert!(rx.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn heartbeats_and_events_keep_the_stream_open() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let event: &'static [u8] = b"data: {\"kind\":\"ticket\",\"ids\":[\"x-1\"]}\n\n";
+        let chunks = vec![b":\n\n" as &[u8], event, b":\n\n", event, b":\n\n", event];
+        // 6 chunks 15 ms apart: 90 ms in all, with a 40 ms idle limit.
+        let stream = chunks_then_silence(chunks, Duration::from_millis(15));
+        let forwarding = forward_events(stream, &tx, Duration::from_millis(40));
+        let done = tokio::time::timeout(Duration::from_secs(2), forwarding).await;
+        assert!(done.is_ok(), "the stream must be dropped once silent");
+        drop(tx);
+        let mut changes = 0;
+        while let Some(msg) = rx.recv().await {
+            assert!(matches!(
+                msg,
+                Msg::Changed {
+                    kind: ChangeKind::Ticket,
+                    ..
+                }
+            ));
+            changes += 1;
+        }
+        assert_eq!(changes, 3);
+    }
+
+    /// Answers each connect with the stream's headers and one heartbeat,
+    /// then holds the connection open and says nothing (half-open).
+    fn serve_silently(listener: std::os::unix::net::UnixListener) {
+        use std::io::{Read, Write};
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                    transfer-encoding: chunked\r\n\r\n3\r\n:\n\n\r\n";
+        let mut held = vec![];
+        for mut conn in listener.incoming().map(Result::unwrap) {
+            let mut request = [0u8; 4096];
+            let _ = conn.read(&mut request).unwrap();
+            conn.write_all(head.as_bytes()).unwrap();
+            held.push(conn);
+        }
+    }
+
+    fn live_label(msg: &Msg) -> &'static str {
+        match msg {
+            Msg::Live(LiveStatus::Open) => "open",
+            Msg::Live(LiveStatus::Reconnecting) => "reconnecting",
+            Msg::Changed {
+                kind: ChangeKind::Reset,
+                ..
+            } => "reset",
+            _ => "other",
+        }
+    }
+
+    /// The labels of the next `n` messages.
+    async fn read_labels(rx: &mut mpsc::UnboundedReceiver<Msg>, n: usize) -> Vec<&'static str> {
+        let mut seen = vec![];
+        while seen.len() < n {
+            let Some(msg) = rx.recv().await else { break };
+            seen.push(live_label(&msg));
+        }
+        seen
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_goes_through_reconnect_and_resync() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        std::thread::spawn(move || serve_silently(listener));
+        let client = UrukClient::new(&urukui::remote::Target::Socket(path)).unwrap();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run_event_stream(client, tx, Duration::from_millis(100)));
+        let wanted = ["open", "reconnecting", "reset", "open"];
+        let reading = read_labels(&mut rx, wanted.len());
+        let seen = tokio::time::timeout(Duration::from_secs(5), reading).await;
+        task.abort();
+        assert_eq!(seen, Ok(wanted.to_vec()));
     }
 
     #[test]
