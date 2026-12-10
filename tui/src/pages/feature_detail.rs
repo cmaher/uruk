@@ -12,12 +12,12 @@ use urukui::api::Feature;
 use super::plan_list::{counts_cell, message, push, show_error, status_picker};
 use crate::cmd::{Cmd, FetchCmd};
 use crate::components::scrollable_markdown::render_scrollable_markdown;
-use crate::components::ticket_table::render_ticket_table;
+use crate::components::ticket_table::{measure, render_ticket_table};
 use crate::context::TuiContext;
 use crate::model::{
     FeatureDetailModel, LoadState, Model, ScrollableMarkdownModel, TicketTableModel,
 };
-use crate::msg::{QueryPage, QueryTarget};
+use crate::msg::{Msg, QueryPage, QueryTarget};
 use crate::navigation::PageId;
 use crate::plan::{COMMON_FOOTER, PlanHandler, PlanKind, PlanNav, status_name};
 
@@ -63,7 +63,7 @@ pub fn tickets_query(feature_id: &str) -> String {
     format!("feature:{feature_id} status:all")
 }
 
-fn tickets_cmd(feature_id: &str, offset: u32, limit: u32) -> Cmd {
+pub fn tickets_cmd(feature_id: &str, offset: u32, limit: u32) -> Cmd {
     Cmd::Fetch(FetchCmd::QueryTickets {
         target: QueryTarget::Feature {
             feature_id: feature_id.to_string(),
@@ -167,14 +167,22 @@ pub fn handle_nav(mut model: Model, nav: PlanNav) -> (Model, Vec<Cmd>) {
     (model, vec![])
 }
 
-pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
+/// Returns the tickets table's resize when its page size does not fit.
+pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) -> Option<Msg> {
     let Some(detail) = &model.feature_detail else {
-        return message(area, buf, ctx, "No feature selected");
+        message(area, buf, ctx, "No feature selected");
+        return None;
     };
     let feature = match &detail.data {
         LoadState::Loaded(f) => f,
-        LoadState::Error(e) => return message(area, buf, ctx, &format!("Error: {e}")),
-        LoadState::NotLoaded | LoadState::Loading => return message(area, buf, ctx, "Loading..."),
+        LoadState::Error(e) => {
+            message(area, buf, ctx, &format!("Error: {e}"));
+            return None;
+        }
+        LoadState::NotLoaded | LoadState::Loading => {
+            message(area, buf, ctx, "Loading...");
+            return None;
+        }
     };
     let chunks = Layout::vertical([
         Constraint::Length(2),
@@ -191,6 +199,10 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
         &ScrollableMarkdownModel::default(),
     );
     render_ticket_table(&detail.tickets, chunks[2], buf, ctx);
+    let target = QueryTarget::Feature {
+        feature_id: detail.feature_id.clone(),
+    };
+    measure(&detail.tickets, chunks[2], target)
 }
 
 /// `id title [status]`, then the roadmap and the ticket rollup.

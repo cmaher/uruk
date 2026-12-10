@@ -9,7 +9,7 @@ use urukui::api::View;
 
 use crate::cmd::{Cmd, FetchCmd};
 use crate::components::banner::BannerVariant;
-use crate::components::ticket_table::render_ticket_table;
+use crate::components::ticket_table::{measure, render_ticket_table};
 use crate::context::TuiContext;
 use crate::input::{FooterCommand, InputHandler, InputResult};
 use crate::model::RequestedQuery;
@@ -18,12 +18,18 @@ use crate::msg::{GotoTarget, Msg, NavMsg, OverlayMsg, QueryPage, QueryTarget, Ti
 use crate::navigation::PageId;
 
 /// Render the tickets list page into the given content area: a one-line
-/// header naming the view and query, then the ticket table.
-pub fn render_tickets_list(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
+/// header naming the view and query, then the ticket table. Returns the
+/// table's resize when its page size does not fit the area.
+pub fn render_tickets_list(
+    area: Rect,
+    buf: &mut Buffer,
+    ctx: &TuiContext,
+    model: &Model,
+) -> Option<Msg> {
     let list = &model.ticket_list;
     if let LoadState::Error(msg) = &list.views {
         render_message(area, buf, ctx, &format!("Error: {msg}"));
-        return;
+        return None;
     }
     let chunks = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).split(area);
     render_query_header(chunks[0], buf, ctx, model);
@@ -36,6 +42,7 @@ pub fn render_tickets_list(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model
             render_message(chunks[1], buf, ctx, "Loading...");
         }
     }
+    measure(&list.table, chunks[1], QueryTarget::List)
 }
 
 /// The header line: the active view's name (with `*` when the working query
@@ -190,7 +197,7 @@ pub fn refetch_first_page(model: &Model) -> Cmd {
     list_query_cmd(&list.query, 0, list.table.refresh_limit())
 }
 
-fn list_query_cmd(q: &str, offset: u32, limit: u32) -> Cmd {
+pub fn list_query_cmd(q: &str, offset: u32, limit: u32) -> Cmd {
     Cmd::Fetch(FetchCmd::QueryTickets {
         target: QueryTarget::List,
         q: q.to_string(),

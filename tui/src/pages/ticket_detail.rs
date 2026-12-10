@@ -93,7 +93,7 @@ pub fn children_query(ticket_id: &str, show_closed: bool) -> String {
     }
 }
 
-fn children_query_cmd(detail: &TicketDetailModel, offset: u32, limit: u32) -> Cmd {
+pub fn children_query_cmd(detail: &TicketDetailModel, offset: u32, limit: u32) -> Cmd {
     Cmd::Fetch(FetchCmd::QueryTickets {
         target: QueryTarget::Children {
             ticket_id: detail.ticket_id.clone(),

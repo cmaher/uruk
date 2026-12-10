@@ -19,6 +19,7 @@ use super::components::text_input::render_text_input;
 use super::components::type_menu::render_type_menu;
 use super::input::FooterCommand;
 use super::model::{ActiveOverlay, Model};
+use super::msg::Msg;
 use super::navigation::PageId;
 use super::pages::help_page::render_help_page;
 use super::pages::ticket_activities::render_ticket_activities;
@@ -36,7 +37,10 @@ use super::pages::tickets_list::render_tickets_list;
 /// - Row 1: Sub-header (banner or status message, always reserved)
 /// - Row 2..n-1: Content area (page-specific, future)
 /// - Row n: Footer (commands from input stack)
-pub fn view(model: &Model, frame: &mut Frame, ctx: &TuiContext) {
+///
+/// Returns a [`Msg::TableRows`] when the page's ticket table holds a
+/// different number of rows than its page size, for the loop to send.
+pub fn view(model: &Model, frame: &mut Frame, ctx: &TuiContext) -> Option<Msg> {
     let area = frame.area();
 
     // Fill the entire frame with the base background so no terminal
@@ -71,7 +75,7 @@ pub fn view(model: &Model, frame: &mut Frame, ctx: &TuiContext) {
     }
 
     // Content area: render the active page.
-    render_page_content(chunks[2], frame.buffer_mut(), ctx, model);
+    let resize = render_page_content(chunks[2], frame.buffer_mut(), ctx, model);
 
     // Active overlay (rendered on top of content area)
     render_active_overlay(area, frame.buffer_mut(), ctx, model);
@@ -79,6 +83,7 @@ pub fn view(model: &Model, frame: &mut Frame, ctx: &TuiContext) {
     // Footer: commands follow the dispatch priority chain
     let commands = collect_footer_commands(model);
     render_footer(chunks[3], frame.buffer_mut(), ctx, &commands);
+    resize
 }
 
 /// Collect footer commands following the dispatch priority chain.
@@ -164,29 +169,28 @@ fn root_page_footer_commands(model: &Model) -> Vec<FooterCommand> {
     }
 }
 
-/// Render the content area based on the current page.
-fn render_page_content(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
+/// Render the content area based on the current page; returns its ticket
+/// table's resize, if any.
+fn render_page_content(
+    area: Rect,
+    buf: &mut Buffer,
+    ctx: &TuiContext,
+    model: &Model,
+) -> Option<Msg> {
     match model.navigation_model.current_page() {
-        PageId::TicketActivities { .. } => {
-            render_ticket_activities(area, buf, ctx, model);
+        PageId::TicketList => return render_tickets_list(area, buf, ctx, model),
+        PageId::TicketDetail { .. } => return render_ticket_detail(area, buf, ctx, model),
+        PageId::FeatureDetail { .. } => {
+            return super::pages::feature_detail::render(area, buf, ctx, model);
         }
-        PageId::TicketBody { .. } => {
-            render_ticket_body(area, buf, ctx, model);
-        }
-        PageId::TicketList => {
-            render_tickets_list(area, buf, ctx, model);
-        }
-        PageId::TicketDetail { .. } => {
-            render_ticket_detail(area, buf, ctx, model);
-        }
+        PageId::TicketActivities { .. } => render_ticket_activities(area, buf, ctx, model),
+        PageId::TicketBody { .. } => render_ticket_body(area, buf, ctx, model),
         PageId::FeatureList => super::pages::features_list::render(area, buf, ctx, model),
-        PageId::FeatureDetail { .. } => super::pages::feature_detail::render(area, buf, ctx, model),
         PageId::RoadmapList => super::pages::roadmaps_list::render(area, buf, ctx, model),
         PageId::RoadmapDetail { .. } => super::pages::roadmap_detail::render(area, buf, ctx, model),
-        PageId::HelpPage => {
-            render_help_page(area, buf, ctx, model);
-        }
+        PageId::HelpPage => render_help_page(area, buf, ctx, model),
     }
+    None
 }
 
 /// Render the currently active overlay, if any.
@@ -240,7 +244,11 @@ mod tests {
         let ctx = TuiContext::default();
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|frame| view(&model, frame, &ctx)).unwrap();
+        terminal
+            .draw(|frame| {
+                view(&model, frame, &ctx);
+            })
+            .unwrap();
     }
 
     #[test]
@@ -249,7 +257,11 @@ mod tests {
         let ctx = TuiContext::default();
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|frame| view(&model, frame, &ctx)).unwrap();
+        terminal
+            .draw(|frame| {
+                view(&model, frame, &ctx);
+            })
+            .unwrap();
 
         let buf = terminal.backend().buffer();
         // Header is row 0 - check it contains tab text
@@ -273,7 +285,11 @@ mod tests {
         // Use a wide terminal so all footer commands fit (ticket list adds many).
         let backend = TestBackend::new(250, 24);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|frame| view(&model, frame, &ctx)).unwrap();
+        terminal
+            .draw(|frame| {
+                view(&model, frame, &ctx);
+            })
+            .unwrap();
 
         let buf = terminal.backend().buffer();
         // Footer is the last row (row 23)
@@ -292,5 +308,35 @@ mod tests {
             last_row.contains("Commands"),
             "footer should show ? Commands hint, got: {last_row}"
         );
+    }
+
+    /// The list's table gets the content height less the query line,
+    /// borders and header; once it has that size the view asks nothing.
+    #[test]
+    fn view_measures_the_list_table_from_the_terminal_height() {
+        let ctx = TuiContext::default();
+        let measure = |model: &Model, height: u16| {
+            let mut terminal = Terminal::new(TestBackend::new(80, height)).unwrap();
+            let mut resize = None;
+            terminal
+                .draw(|frame| resize = view(model, frame, &ctx))
+                .unwrap();
+            resize
+        };
+        let mut model = Model::initial();
+        // 40 rows: header, sub-header, footer, query line, borders, table header.
+        match measure(&model, 40) {
+            Some(Msg::TableRows {
+                target: crate::msg::QueryTarget::List,
+                rows,
+            }) => assert_eq!(rows, 33),
+            other => panic!("expected a list resize, got {other:?}"),
+        }
+        model.ticket_list.table.page_size = 33;
+        assert!(measure(&model, 40).is_none());
+        assert!(matches!(
+            measure(&model, 5),
+            Some(Msg::TableRows { rows: 1, .. })
+        ));
     }
 }

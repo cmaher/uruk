@@ -199,8 +199,7 @@ pub struct StatusModel {
     pub text: String,
 }
 
-/// Default page size for ticket tables (used when the render area height is
-/// not yet known).
+/// Page size for ticket tables until the first render measures them.
 pub const TICKET_TABLE_DEFAULT_PAGE_SIZE: usize = 20;
 
 /// How many tickets one `GET /api/tickets/query` call loads.
@@ -298,6 +297,17 @@ impl TicketTableModel {
         } else {
             false
         }
+    }
+
+    /// Show `rows` per page (at least 1), keeping the selected row selected
+    /// (clamped to the loaded rows, so the page never starts past them).
+    pub fn set_page_size(&mut self, rows: usize) {
+        let index = self
+            .selected_index()
+            .min(self.tickets.len().saturating_sub(1));
+        self.page_size = rows.max(1);
+        self.current_page = index / self.page_size;
+        self.selected_row = index % self.page_size;
     }
 
     /// The offset of the next server page to load, when the current table

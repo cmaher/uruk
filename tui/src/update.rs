@@ -23,6 +23,10 @@ pub fn update(model: Model, msg: Msg) -> (Model, Vec<Cmd>) {
         }
         Msg::KeyPressed(key) => handle_key(model, key),
         Msg::Tick => handle_tick(model),
+        Msg::Resized => (model, vec![]),
+        Msg::TableRows { target, rows } => {
+            super::components::ticket_table::set_rows(model, target, rows)
+        }
         Msg::Data(data_msg) => handle_data(model, *data_msg),
         Msg::Nav(nav_msg) => handle_nav(model, nav_msg),
         Msg::BannerShow { message, variant } => handle_banner_show(model, message, variant),

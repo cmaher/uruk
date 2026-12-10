@@ -110,7 +110,10 @@ pub async fn handle_editor_request(
     }
     // Redraw (overlay included) before the reader resumes, so stray keys
     // cannot reach the loop before the overlay's handler is in place.
-    terminal.draw(|frame| view(&model, frame, ctx))?;
+    // (The loop's own redraw follows and sends any table resize.)
+    terminal.draw(|frame| {
+        view(&model, frame, ctx);
+    })?;
     reader_paused.store(false, Ordering::Release);
     Ok(model)
 }

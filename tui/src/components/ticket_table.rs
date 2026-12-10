@@ -5,10 +5,11 @@ use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget};
 use urukui::api::{Ticket, TicketListItem, TicketStatus, TicketType};
 
+use crate::cmd::Cmd;
 use crate::components::ThemedTable;
 use crate::context::TuiContext;
-
-use super::super::model::TicketTableModel;
+use crate::model::{Model, QUERY_PAGE_LIMIT, TicketTableModel};
+use crate::msg::{Msg, QueryTarget};
 
 /// Column headers for the ticket table.
 const HEADERS: [&str; 6] = ["ID", "P", "Type", "Status", "Progress", "Title"];
@@ -121,6 +122,50 @@ pub fn render_ticket_table(
     };
 
     themed_table.render(area, buf, ctx)
+}
+
+/// Rows of `area` a ticket table can show: less the borders and header.
+fn fitting_rows(area: Rect) -> usize {
+    usize::from(area.height.saturating_sub(3)).max(1)
+}
+
+/// When `target`'s table, drawn in `area`, would show a different number of
+/// rows than its page size: the message that resizes it.
+pub fn measure(table: &TicketTableModel, area: Rect, target: QueryTarget) -> Option<Msg> {
+    let rows = fitting_rows(area);
+    (rows != table.page_size).then_some(Msg::TableRows { target, rows })
+}
+
+/// Size `target`'s table to `rows` per page; load the next server page when
+/// the page now reaches past the loaded rows. Stale targets are ignored.
+pub fn set_rows(mut model: Model, target: QueryTarget, rows: usize) -> (Model, Vec<Cmd>) {
+    use crate::pages::{feature_detail, ticket_detail, tickets_list};
+    let cmd = match &target {
+        QueryTarget::List => {
+            let table = &mut model.ticket_list.table;
+            table.set_page_size(rows);
+            table.next_fetch_offset().map(|offset| {
+                tickets_list::list_query_cmd(&model.ticket_list.query, offset, QUERY_PAGE_LIMIT)
+            })
+        }
+        QueryTarget::Children { ticket_id } => match model.ticket_detail.as_mut() {
+            Some(detail) if detail.ticket_id == *ticket_id => {
+                detail.children_table.set_page_size(rows);
+                let offset = detail.children_table.next_fetch_offset();
+                offset.map(|o| ticket_detail::children_query_cmd(detail, o, QUERY_PAGE_LIMIT))
+            }
+            _ => None,
+        },
+        QueryTarget::Feature { feature_id } => match model.feature_detail.as_mut() {
+            Some(detail) if detail.feature_id == *feature_id => {
+                detail.tickets.set_page_size(rows);
+                let offset = detail.tickets.next_fetch_offset();
+                offset.map(|o| feature_detail::tickets_cmd(feature_id, o, QUERY_PAGE_LIMIT))
+            }
+            _ => None,
+        },
+    };
+    (model, cmd.into_iter().collect())
 }
 
 /// Render a centered message (for empty/loading/error states).
@@ -395,5 +440,61 @@ mod tests {
         assert_eq!(m.tickets.len(), 7);
         m.apply_page(0, crate::test_support::rows(1), 1);
         assert_eq!(m.tickets.len(), 1, "offset 0 replaces");
+    }
+
+    // ── Sizing to the terminal ───────────────────────────────────────
+
+    #[test]
+    fn set_page_size_keeps_the_selected_ticket_selected() {
+        let mut m = make_model_with_tickets(100);
+        m.page_size = 10;
+        m.current_page = 4;
+        m.selected_row = 7;
+        m.set_page_size(30);
+        assert_eq!((m.current_page, m.selected_row), (1, 17));
+        assert_eq!(m.selected_ticket().unwrap().id, "t-47");
+        m.set_page_size(0);
+        assert_eq!(m.page_size, 1, "at least one row");
+        assert_eq!(m.selected_ticket().unwrap().id, "t-47");
+    }
+
+    #[test]
+    fn set_page_size_never_starts_a_page_past_the_loaded_rows() {
+        let mut m = make_model_with_tickets(0);
+        m.current_page = 3;
+        m.set_page_size(7);
+        assert_eq!((m.current_page, m.selected_row), (0, 0));
+    }
+
+    #[test]
+    fn set_rows_loads_the_rest_of_a_page_that_reaches_past_the_loaded_rows() {
+        let mut model = Model::initial();
+        let table = &mut model.ticket_list.table;
+        table.apply_page(0, crate::test_support::rows(100), 400);
+        table.current_page = 4; // rows 80..99, t-95 selected
+        table.selected_row = 15;
+        let (model, cmds) = set_rows(model, QueryTarget::List, 30);
+        let table = &model.ticket_list.table;
+        assert_eq!(table.selected_ticket().unwrap().id, "t-95");
+        assert!(matches!(
+            cmds.as_slice(),
+            [Cmd::Fetch(crate::cmd::FetchCmd::QueryTickets {
+                offset: 100,
+                ..
+            })]
+        ));
+        let (_, cmds) = set_rows(model, QueryTarget::List, 10);
+        assert!(cmds.is_empty(), "the page is loaded");
+    }
+
+    #[test]
+    fn set_rows_ignores_a_table_no_longer_shown() {
+        let model = Model::initial();
+        let target = QueryTarget::Children {
+            ticket_id: "gone".into(),
+        };
+        let (model, cmds) = set_rows(model, target, 5);
+        assert!(cmds.is_empty());
+        assert!(model.ticket_detail.is_none());
     }
 }

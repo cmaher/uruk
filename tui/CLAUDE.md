@@ -20,7 +20,7 @@ The `tea_loop` function drives the cycle:
 2. A tick timer sends periodic `Msg::Tick` for housekeeping.
 3. On each message: call `update(model, msg)` to get a new model and commands.
 4. Execute commands via `CmdRunner`; results re-enter as new `Msg` values.
-5. Render via `view(&model, frame, &ctx)`.
+5. Render via `view(&model, frame, &ctx)`. When the page's ticket table holds a different number of rows than its page size, `view` returns a `Msg::TableRows` and the loop sends it (a terminal resize sends `Msg::Resized` to redraw), so tables fill the terminal height.
 
 Editor spawning (`SpawnEditor`, `EditTicket`) breaks out of the TEA loop temporarily — the terminal is restored, `$EDITOR` runs, then the loop resumes with parsed results.
 
@@ -82,7 +82,7 @@ Reusable rendering components (not navigation pages):
 - `banner.rs` — Success/error notification banner with auto-dismiss
 - `status.rs` — Status message display in the header area
 - `table.rs` — Generic table widget with selection, pagination, and column rendering
-- `ticket_table.rs` — Ticket-specific table component (reused on list and detail pages)
+- `ticket_table.rs` — Ticket-specific table component (reused on list and detail pages); measures the rows that fit and resizes a table's pages (`set_rows`)
 - `overlay.rs` — Overlay rendering utilities (centered modal boxes)
 - `priority_picker.rs` — Priority selection overlay (0-4)
 - `type_menu.rs` — Ticket type selection overlay

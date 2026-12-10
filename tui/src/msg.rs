@@ -26,6 +26,11 @@ pub enum Msg {
     Tick,
     /// The user requested to quit (Ctrl+C or q).
     Quit,
+    /// The terminal was resized; the redraw that follows remeasures tables.
+    Resized,
+    /// The view measured `target`'s ticket table at `rows` rows, not its
+    /// page size.
+    TableRows { target: QueryTarget, rows: usize },
     /// Asynchronous data fetched from the server arrived.
     Data(Box<DataMsg>),
     /// Navigation messages for tab switching and page stack manipulation.

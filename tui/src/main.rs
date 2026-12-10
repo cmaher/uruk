@@ -117,6 +117,7 @@ fn read_and_send_event(tx: &mpsc::UnboundedSender<Msg>, paused: &AtomicBool) -> 
     match event::poll(CROSSTERM_POLL_TIMEOUT) {
         Ok(true) => match event::read() {
             Ok(Event::Key(key)) => tx.send(Msg::KeyPressed(key)).is_err(),
+            Ok(Event::Resize(..)) => tx.send(Msg::Resized).is_err(),
             Ok(_) => false,
             Err(_) => true,
         },
@@ -150,6 +151,9 @@ async fn tea_loop(
             }
         }
     });
+
+    // Table resizes measured by the view come back through the channel.
+    let resize_tx = msg_tx.clone();
 
     // Spawn tick timer task
     let tick_tx = msg_tx;
@@ -189,7 +193,7 @@ async fn tea_loop(
     }
 
     // Initial render
-    terminal.draw(|frame| view(&model, frame, &ctx))?;
+    draw(terminal, &model, &ctx, &resize_tx)?;
 
     // Event loop
     while let Some(msg) = msg_rx.recv().await {
@@ -223,9 +227,25 @@ async fn tea_loop(
         }
 
         // Re-render after each update
-        terminal.draw(|frame| view(&model, frame, &ctx))?;
+        draw(terminal, &model, &ctx, &resize_tx)?;
     }
 
+    Ok(())
+}
+
+/// Render the model; when a ticket table does not fit its page size, send
+/// the view's resize so the next update corrects it.
+fn draw(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    model: &model::Model,
+    ctx: &TuiContext,
+    tx: &mpsc::UnboundedSender<Msg>,
+) -> anyhow::Result<()> {
+    let mut resize = None;
+    terminal.draw(|frame| resize = view(model, frame, ctx))?;
+    if let Some(msg) = resize {
+        tx.send(msg)?;
+    }
     Ok(())
 }
 

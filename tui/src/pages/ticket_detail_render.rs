@@ -10,28 +10,35 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 use urukui::api::{EdgeDirection, EdgeKind, Ticket, TicketDetail, TicketStatus};
 
-use crate::components::ticket_table::render_ticket_table;
+use crate::components::ticket_table::{measure, render_ticket_table};
 use crate::components::type_menu::type_name;
 use crate::context::TuiContext;
-use crate::model::{LoadState, Model, TicketDetailData};
+use crate::model::{LoadState, Model, TicketDetailData, TicketDetailModel};
+use crate::msg::{Msg, QueryTarget};
 
-/// Render the ticket detail page into the given content area.
-pub fn render_ticket_detail(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
+/// Render the ticket detail page into the given content area. Returns the
+/// children table's resize when its page size does not fit.
+pub fn render_ticket_detail(
+    area: Rect,
+    buf: &mut Buffer,
+    ctx: &TuiContext,
+    model: &Model,
+) -> Option<Msg> {
     let Some(ref detail_model) = model.ticket_detail else {
         render_message(area, buf, ctx, "No ticket selected");
-        return;
+        return None;
     };
 
     match &detail_model.data {
         LoadState::NotLoaded | LoadState::Loading => {
             render_message(area, buf, ctx, "Loading...");
+            None
         }
         LoadState::Error(msg) => {
             render_message(area, buf, ctx, &format!("Error: {msg}"));
+            None
         }
-        LoadState::Loaded(data) => {
-            render_loaded_detail(area, buf, ctx, model, data);
-        }
+        LoadState::Loaded(data) => render_loaded_detail(area, buf, ctx, detail_model, data),
     }
 }
 
@@ -40,9 +47,9 @@ fn render_loaded_detail(
     area: Rect,
     buf: &mut Buffer,
     ctx: &TuiContext,
-    model: &Model,
+    detail_model: &TicketDetailModel,
     data: &TicketDetailData,
-) {
+) -> Option<Msg> {
     let detail = &data.detail;
     let mut info = vec![fields_line(&detail.ticket, ctx)];
     info.extend(meta_line(detail, ctx));
@@ -61,13 +68,16 @@ fn render_loaded_detail(
     Paragraph::new(info).render(chunks[1], buf);
     render_body_preview(&detail.ticket.body, chunks[2], buf, ctx);
 
-    if let Some(ref detail_model) = model.ticket_detail {
-        if detail_model.children_table.tickets.is_empty() {
-            render_message(chunks[3], buf, ctx, "No children");
-        } else {
-            render_ticket_table(&detail_model.children_table, chunks[3], buf, ctx);
-        }
+    let table = &detail_model.children_table;
+    if table.tickets.is_empty() {
+        render_message(chunks[3], buf, ctx, "No children");
+    } else {
+        render_ticket_table(table, chunks[3], buf, ctx);
     }
+    let target = QueryTarget::Children {
+        ticket_id: detail_model.ticket_id.clone(),
+    };
+    measure(table, chunks[3], target)
 }
 
 fn status_label(status: TicketStatus) -> &'static str {
