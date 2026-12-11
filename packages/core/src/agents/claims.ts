@@ -8,6 +8,7 @@ import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import type { TicketStatus } from "../model.js";
 import { CLOSED, externalIdSql } from "../tickets/rollups.js";
+import type { MessageManager } from "./messages.js";
 import type { Clock } from "./presence.js";
 import type { AgentSession, AgentSessionManager } from "./sessions.js";
 
@@ -27,6 +28,7 @@ export class ClaimManager {
 	constructor(
 		private readonly db: Db,
 		private readonly sessions: AgentSessionManager,
+		private readonly messages: MessageManager,
 		private readonly clock: Clock,
 	) {}
 
@@ -38,7 +40,7 @@ export class ClaimManager {
 	/**
 	 * Gives the ticket to `sessionId`. Re-claiming is a no-op; a closed ticket
 	 * or a live holder is a `conflict` (the holder unless `force`); a stale
-	 * holder is taken over.
+	 * holder is taken over, and told so by message.
 	 */
 	claim(ticketId: number, sessionId: number, options: ClaimOptions = {}): void {
 		const session = this.sessions.live(sessionId);
@@ -67,6 +69,13 @@ export class ClaimManager {
 				? `taken over from ${holder.name} by ${session.name}`
 				: `claimed by ${session.name}`;
 			this.note(ticketId, session.name, message);
+			if (holder) {
+				this.messages.send({
+					from: session.id,
+					toSession: holder.id,
+					body: `your claim on ${ref} was taken by ${session.name}`,
+				});
+			}
 		})();
 	}
 

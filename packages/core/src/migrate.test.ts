@@ -64,9 +64,10 @@ describe("openDatabase", () => {
 describe("migrate", () => {
 	test("fresh DB gets the latest user_version and every table and index", () => {
 		const db = testDb();
-		expect(db.pragma("user_version", { simple: true })).toBe(8);
+		expect(db.pragma("user_version", { simple: true })).toBe(9);
 		expect(names(db, "table")).toEqual([
 			"activity",
+			"agent_message",
 			"agent_session",
 			"brain",
 			"brain_doc",
@@ -96,6 +97,8 @@ describe("migrate", () => {
 			"view_seq",
 		]);
 		expect(names(db, "index")).toEqual([
+			"agent_message_to_session",
+			"agent_message_to_ticket",
 			"agent_session_host_pid",
 			"dream_run_brain",
 			"idx_edge_target_kind",
@@ -109,7 +112,7 @@ describe("migrate", () => {
 	test("re-running is a no-op", () => {
 		const db = testDb();
 		expect(migrate(db)).toBe(0);
-		expect(db.pragma("user_version", { simple: true })).toBe(8);
+		expect(db.pragma("user_version", { simple: true })).toBe(9);
 	});
 
 	test("a failing migration rolls back its changes and version bump", () => {
@@ -276,8 +279,8 @@ describe("schema constraints", () => {
 		migrate(db, dir);
 		expect(db.pragma("user_version", { simple: true })).toBe(5);
 		insertProject(db);
-		expect(migrate(db)).toBe(3);
-		expect(db.pragma("user_version", { simple: true })).toBe(8);
+		expect(migrate(db)).toBe(4);
+		expect(db.pragma("user_version", { simple: true })).toBe(9);
 		expect(names(db, "table")).toContain("ui_setting");
 		expect(db.prepare("SELECT key FROM project").all()).toEqual([
 			{ key: "gs" },
@@ -302,8 +305,8 @@ describe("schema constraints", () => {
 		expect(db.pragma("user_version", { simple: true })).toBe(6);
 		const projectId = insertProject(db);
 		insertTicket(db, projectId, 1);
-		expect(migrate(db)).toBe(2);
-		expect(db.pragma("user_version", { simple: true })).toBe(8);
+		expect(migrate(db)).toBe(3);
+		expect(db.pragma("user_version", { simple: true })).toBe(9);
 		expect(db.prepare("SELECT key, archived_at FROM project").all()).toEqual([
 			{ key: "gs", archived_at: null },
 		]);
@@ -335,7 +338,11 @@ describe("schema constraints", () => {
 			views.forEach(([name, query], i) => {
 				insert.run(i + 1, name, query, `a${i}`);
 			});
-			expect(migrate(db)).toBe(1);
+			copyFileSync(
+				join(MIGRATIONS_DIR, "008_agents.sql"),
+				join(dir, "008_agents.sql"),
+			);
+			expect(migrate(db, dir)).toBe(1);
 			const rows = db
 				.prepare("SELECT name, query FROM view ORDER BY seq")
 				.all();
