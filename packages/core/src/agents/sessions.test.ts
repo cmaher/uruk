@@ -93,6 +93,10 @@ describe("AgentSessionManager", () => {
 			errorCode(() => sessions.register({ ...base, ...over }));
 		expect(code({ harness: "vim" })).toBe("invalid_argument");
 		expect(code({ host: " " })).toBe("invalid_argument");
+		expect(code({ host: "h".repeat(254) })).toBe("invalid_argument");
+		expect(
+			sessions.register({ ...base, host: "h".repeat(253) }).host,
+		).toHaveLength(253);
 		expect(code({ pid: 0 })).toBe("invalid_argument");
 		expect(code({ repo: { project: "gs", name: "nope" } })).toBe(
 			"invalid_argument",

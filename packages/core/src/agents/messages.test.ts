@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { errorCode, testClock, testManagers } from "../testing.js";
 
 function setup() {
@@ -129,22 +129,67 @@ describe("MessageManager", () => {
 		]);
 	});
 
-	test("read mail is pruned on send a week after it was read", () => {
+	test("read mail is pruned on send a week after it was read, not sent", () => {
 		const { messages, session, clock, bodies } = setup();
 		const a = session("a");
+		const all = () => bodies(messages.inbox(a, { all: true }));
 		messages.send({ toSession: a, body: "old" });
 		messages.send({ toSession: a, body: "unread" });
+		clock.advance(3 * 24 * 60);
 		messages.take(a, { maxCount: 1 });
-		clock.advance(7 * 24 * 60);
+		// Just past a week after it was sent: still kept.
+		clock.advance(4 * 24 * 60 + 1);
+		messages.send({ toSession: a, body: "after a week sent" });
+		expect(all()).toContain("old");
+		// Exactly a week after it was read: still kept.
+		clock.advance(3 * 24 * 60 - 1);
 		messages.send({ toSession: a, body: "boundary" });
-		expect(bodies(messages.inbox(a, { all: true }))).toContain("old");
+		expect(all()).toContain("old");
 		clock.advance(1);
 		messages.send({ toSession: a, body: "new" });
-		expect(bodies(messages.inbox(a, { all: true }))).toEqual([
-			"unread",
-			"boundary",
-			"new",
-		]);
+		expect(all()).toEqual(["unread", "after a week sent", "boundary", "new"]);
+	});
+
+	test("deleting a ticket deletes its mail", () => {
+		const { messages, ticket, db } = setup();
+		messages.send({ toTicket: ticket, body: "x" });
+		db.prepare("DELETE FROM ticket WHERE id = ?").run(ticket);
+		expect(db.prepare("SELECT COUNT(*) AS n FROM agent_message").get()).toEqual(
+			{ n: 0 },
+		);
+	});
+
+	test("send to a closed ticket is a conflict", () => {
+		const { messages, tickets, ticket } = setup();
+		tickets.update("gs-1", { status: "closed" });
+		expect(() => messages.send({ toTicket: ticket, body: "x" })).toThrow(
+			"gs-1 is closed",
+		);
+		expect(
+			errorCode(() => messages.send({ toTicket: ticket, body: "x" })),
+		).toBe("conflict");
+	});
+
+	test("take counts a maxCount below 1 as 1", () => {
+		const { messages, session, bodies } = setup();
+		const a = session("a");
+		for (const body of ["1", "2", "3", "4"])
+			messages.send({ toSession: a, body });
+		expect(bodies(messages.take(a, { maxCount: 0 }).messages)).toEqual(["1"]);
+		expect(bodies(messages.take(a, { maxCount: -1 }).messages)).toEqual(["2"]);
+		expect(bodies(messages.take(a, { maxCount: 1.9 }).messages)).toEqual(["3"]);
+	});
+
+	test("the schema requires exactly one recipient", () => {
+		const { db, session, ticket } = setup();
+		const a = session("a");
+		const insert = db.prepare(
+			"INSERT INTO agent_message (to_session_id, to_ticket_id, body, created_at) VALUES (?, ?, 'x', 'x')",
+		);
+		expect(() => insert.run(null, null)).toThrow(/CHECK/);
+		expect(() => insert.run(a, ticket)).toThrow(/CHECK/);
+		insert.run(a, null);
+		insert.run(null, ticket);
 	});
 
 	test("a pruned session's mail goes with it; sender becomes null", () => {
@@ -180,5 +225,39 @@ describe("MessageManager", () => {
 		expect(bodies(messages.pending(b))).toEqual([
 			"your claim on gs-1 was taken by claude@mini#1",
 		]);
+	});
+	test("pruning a session that read ticket mail nulls read_by", () => {
+		const { messages, tickets, sessions, session, ticket, clock, db } = setup();
+		const a = session("a");
+		const b = session("b");
+		messages.send({ toTicket: ticket, body: "x" });
+		tickets.claim("gs-1", a);
+		messages.take(a);
+		clock.advance(23 * 60);
+		sessions.heartbeat(b);
+		clock.advance(2 * 60);
+		session("c");
+		expect(() => sessions.get(a)).toThrow();
+		expect(
+			db.prepare("SELECT read_at, read_by_session_id FROM agent_message").all(),
+		).toEqual([
+			{ read_at: "2026-01-01T00:00:00.000Z", read_by_session_id: null },
+		]);
+	});
+
+	test("a takeover whose notice fails leaves the claim, activity and mail as they were", () => {
+		const { messages, tickets, activities, session } = setup();
+		const a = session("a");
+		const b = session("b");
+		tickets.claim("gs-1", a);
+		const before = activities.list("gs-1").length;
+		const send = vi.spyOn(messages, "send").mockImplementation(() => {
+			throw new Error("boom");
+		});
+		expect(() => tickets.claim("gs-1", b, { force: true })).toThrow("boom");
+		send.mockRestore();
+		expect(tickets.get("gs-1").claim?.session).toBe(a);
+		expect(activities.list("gs-1")).toHaveLength(before);
+		expect(messages.pending(a)).toEqual([]);
 	});
 });

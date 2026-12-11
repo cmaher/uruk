@@ -18,6 +18,9 @@ import {
 	sessionName,
 } from "./presence.js";
 
+/** The longest host name `register` accepts. */
+export const MAX_HOST_LENGTH = 253;
+
 export interface AgentSession {
 	id: number;
 	/** `<harness>@<host>#<id>` */
@@ -85,6 +88,13 @@ export class AgentSessionManager {
 			if (value.trim() === "") {
 				throw new UrukError("invalid_argument", `${field} must not be empty`);
 			}
+		}
+		// A DNS name's limit; also keeps session names (and so takeover notices) short.
+		if (input.host.length > MAX_HOST_LENGTH) {
+			throw new UrukError(
+				"invalid_argument",
+				`host must be at most ${MAX_HOST_LENGTH} characters`,
+			);
 		}
 		if (!Number.isInteger(input.pid) || input.pid <= 0) {
 			throw new UrukError(

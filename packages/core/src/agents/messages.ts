@@ -6,7 +6,8 @@
  */
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
-import { externalIdSql } from "../tickets/rollups.js";
+import type { TicketStatus } from "../model.js";
+import { CLOSED, externalIdSql } from "../tickets/rollups.js";
 import { before, type Clock } from "./presence.js";
 import type { AgentSessionManager } from "./sessions.js";
 
@@ -39,7 +40,7 @@ export interface AgentMessage {
 }
 
 export interface TakeOptions {
-	/** At most this many messages (default 3). */
+	/** At most this many messages (default 3; below 1 counts as 1). */
 	maxCount?: number | undefined;
 	/** At most this many body bytes, though the first message is always taken (default 2048). */
 	maxBytes?: number | undefined;
@@ -99,7 +100,7 @@ export class MessageManager {
 				? null
 				: this.sessions.live(input.toSession).id;
 		const toTicket = input.toTicket ?? null;
-		if (toTicket !== null) this.requireTicket(toTicket);
+		if (toTicket !== null) this.requireOpenTicket(toTicket);
 		const at = this.clock();
 		const id = this.db.transaction(() => {
 			this.db
@@ -134,7 +135,8 @@ export class MessageManager {
 	 */
 	take(sessionId: number, options: TakeOptions = {}): Taken {
 		this.sessions.live(sessionId);
-		const maxCount = options.maxCount ?? 3;
+		// At least one (non-integers floored), so a take always makes progress.
+		const maxCount = Math.max(1, Math.floor(options.maxCount ?? 3) || 1);
 		const maxBytes = options.maxBytes ?? MAX_BODY_BYTES;
 		return this.db.transaction(() => {
 			const pending = this.pending(sessionId);
@@ -183,10 +185,16 @@ export class MessageManager {
 			.get(id) as AgentMessage;
 	}
 
-	private requireTicket(ticketId: number): void {
+	/** not_found for an unknown ticket; a closed one can no longer be claimed, so it gets no mail. */
+	private requireOpenTicket(ticketId: number): void {
 		const row = this.db
-			.prepare("SELECT 1 FROM ticket WHERE id = ?")
-			.get(ticketId);
+			.prepare(
+				`SELECT ${externalIdSql("t")} AS ref, t.status FROM ticket t WHERE t.id = ?`,
+			)
+			.get(ticketId) as { ref: string; status: TicketStatus } | undefined;
 		if (!row) throw new UrukError("not_found", `ticket ${ticketId} not found`);
+		if (row.status === CLOSED) {
+			throw new UrukError("conflict", `${row.ref} is closed`);
+		}
 	}
 }
