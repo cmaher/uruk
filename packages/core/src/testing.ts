@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Clock } from "./agents/presence.js";
+import type { AgentSession } from "./agents/sessions.js";
 import { type Db, openDatabase } from "./db.js";
 import { UrukError } from "./errors.js";
 import { createManagers, type Managers } from "./managers.js";
@@ -35,6 +36,21 @@ export function testClock(
 		advance(minutes: number) {
 			at += minutes * 60 * 1000;
 		},
+	});
+}
+
+/** Registers (or refreshes) Claude session `id` as `claude@mini#<n>` with harness process `pid`. */
+export function testSession(
+	m: Pick<Managers, "sessions">,
+	id: string,
+	pid = 1,
+): AgentSession {
+	return m.sessions.register({
+		harness: "claude",
+		harnessSessionId: id,
+		host: "mini",
+		pid,
+		cwd: "/w",
 	});
 }
 

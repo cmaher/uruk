@@ -17,6 +17,11 @@ export function sessionName(harness: string, host: string, id: number): string {
 	return `${harness}@${host}#${id}`;
 }
 
+/** SQL for the `sessionName` of `agent_session` row `alias`. */
+export function sessionNameSql(alias: string): string {
+	return `${alias}.harness || '@' || ${alias}.host || '#' || ${alias}.id`;
+}
+
 /** True when `lastSeenAt` is more than `STALE_AFTER_MS` before `at`. */
 export function isStale(lastSeenAt: string, at: Date): boolean {
 	return at.getTime() - Date.parse(lastSeenAt) > STALE_AFTER_MS;

@@ -13,8 +13,6 @@ import {
 	releaseTicketRequest,
 	releaseTicketResponse,
 	sendMessageRequest,
-	sessionByPidQuery,
-	sessionByPidResponse,
 	streamsResponse,
 } from "./agents.js";
 import {
@@ -485,13 +483,6 @@ export const routes = {
 		path: "/api/agents/sessions",
 		body: registerSessionRequest,
 		response: agentSessionSchema,
-	},
-	/** Registered before the `:id` routes, so `by-pid` is never read as an id. */
-	sessionByPid: {
-		method: "GET",
-		path: "/api/agents/sessions/by-pid",
-		query: sessionByPidQuery,
-		response: sessionByPidResponse,
 	},
 	heartbeatSession: {
 		method: "POST",

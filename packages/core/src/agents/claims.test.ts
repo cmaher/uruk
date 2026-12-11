@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { errorCode, testClock, testManagers } from "../testing.js";
+import { errorCode, testClock, testManagers, testSession } from "../testing.js";
 import { parseTicketQuery } from "../tickets/query.js";
 
 function setup() {
@@ -7,14 +7,7 @@ function setup() {
 	const m = testManagers(clock);
 	m.projects.add({ key: "gs" });
 	m.tickets.create({ project: "gs", title: "t" });
-	const session = (id: string) =>
-		m.sessions.register({
-			harness: "claude",
-			harnessSessionId: id,
-			host: "mini",
-			pid: 1,
-			cwd: "/w",
-		}).id;
+	const session = (id: string) => testSession(m, id).id;
 	const messages = () => m.activities.list("gs-1").map((a) => a.message);
 	return { ...m, clock, session, messages };
 }
@@ -108,19 +101,15 @@ describe("ClaimManager", () => {
 		const { tickets, session, messages } = setup();
 		const a = session("a");
 		const b = session("b");
-		expect(tickets.release("gs-1", a)).toMatchObject({
-			released: false,
-			ticket: { claim: null },
-		});
+		expect(tickets.release("gs-1", a)).toBe(false);
+		expect(tickets.get("gs-1").claim).toBeNull();
 		expect(messages()).toEqual([]);
 		tickets.claim("gs-1", a);
 		expect(() => tickets.release("gs-1", b)).toThrow(
 			/^gs-1 is held by claude@mini#1, last seen 0m ago$/,
 		);
-		expect(tickets.release("gs-1", a)).toMatchObject({
-			released: true,
-			ticket: { claim: null },
-		});
+		expect(tickets.release("gs-1", a)).toBe(true);
+		expect(tickets.get("gs-1").claim).toBeNull();
 		expect(messages()).toEqual([
 			"claimed by claude@mini#1",
 			"released by claude@mini#1",

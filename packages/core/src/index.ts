@@ -1,9 +1,4 @@
-export {
-	type AgentMessage,
-	MAX_BODY_BYTES,
-	MESSAGE_RETENTION_MS,
-} from "./agents/messages.js";
-export { type Clock, STALE_AFTER_MS } from "./agents/presence.js";
+export type { Clock } from "./agents/presence.js";
 export { STREAM_STATES } from "./agents/streams.js";
 export { type Db, openDatabase } from "./db.js";
 export { ERROR_CODES, UrukError } from "./errors.js";

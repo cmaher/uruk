@@ -5,7 +5,7 @@ import { type Mount, NO_CHANGES } from "../mount.js";
 
 type CoreSession = Omit<WireSession, "claims">;
 
-/** Agent sessions (register, heartbeat, end, list, pid lookup), their mail and work streams. */
+/** Agent sessions (register, heartbeat, end, list), their mail and work streams. */
 export function agentRoutes(mount: Mount, m: Managers): void {
 	const withClaims = (session: CoreSession): WireSession => ({
 		...session,
@@ -19,11 +19,6 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 			.list({ includeStale: query.all, host: query.host })
 			.map(withClaims),
 	);
-	// Before the `:id` routes, so `by-pid` is never read as an id.
-	mount(routes.sessionByPid, ({ query }) => {
-		const session = m.sessions.findByPid(query.host, query.pid);
-		return session ? withClaims(session) : null;
-	});
 	mount(
 		routes.registerSession,
 		({ body }) =>

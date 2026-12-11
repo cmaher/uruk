@@ -7,7 +7,11 @@ import { insertActivity } from "../activities.js";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import type { TicketStatus } from "../model.js";
-import { CLOSED, externalIdSql } from "../tickets/rollups.js";
+import {
+	externalIdSql,
+	requireOpenTicket,
+	ticketRefStatus,
+} from "../tickets/rollups.js";
 import type { MessageManager } from "./messages.js";
 import type { Clock } from "./presence.js";
 import type { AgentSession, AgentSessionManager } from "./sessions.js";
@@ -44,10 +48,7 @@ export class ClaimManager {
 	 */
 	claim(ticketId: number, sessionId: number, options: ClaimOptions = {}): void {
 		const session = this.sessions.live(sessionId);
-		const { ref, status } = this.ticketRow(ticketId);
-		if (status === CLOSED) {
-			throw new UrukError("conflict", `${ref} is closed`);
-		}
+		const ref = requireOpenTicket(this.db, ticketId);
 		const holder = this.holder(ticketId);
 		if (holder?.id === session.id) return;
 		if (holder && !holder.stale && !options.force) {
@@ -158,16 +159,8 @@ export class ClaimManager {
 		});
 	}
 
-	private ticketRow(ticketId: number): { ref: string; status: TicketStatus } {
-		return this.db
-			.prepare(
-				`SELECT ${externalIdSql("t")} AS ref, t.status FROM ticket t WHERE t.id = ?`,
-			)
-			.get(ticketId) as { ref: string; status: TicketStatus };
-	}
-
 	private heldMessage(ticketId: number, holder: AgentSession): string {
-		const { ref } = this.ticketRow(ticketId);
+		const { ref } = ticketRefStatus(this.db, ticketId);
 		const minutes = Math.floor(
 			(this.clock().getTime() - Date.parse(holder.last_seen_at)) / 60000,
 		);

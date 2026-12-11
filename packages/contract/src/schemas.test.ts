@@ -287,7 +287,6 @@ describe("routes", () => {
 			"DELETE /api/views/:ref",
 			"GET /api/agents/sessions",
 			"GET /api/agents/sessions/:id/inbox",
-			"GET /api/agents/sessions/by-pid",
 			"GET /api/brain-docs",
 			"GET /api/brain-resolve",
 			"GET /api/brains",

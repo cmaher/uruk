@@ -6,9 +6,8 @@
  */
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
-import type { TicketStatus } from "../model.js";
-import { CLOSED, externalIdSql } from "../tickets/rollups.js";
-import { before, type Clock } from "./presence.js";
+import { externalIdSql, requireOpenTicket } from "../tickets/rollups.js";
+import { before, type Clock, sessionNameSql } from "./presence.js";
 import type { AgentSessionManager } from "./sessions.js";
 
 /** Read messages are deleted once read this long ago (on the next send). */
@@ -54,7 +53,7 @@ export interface Taken {
 
 /** SQL for the session name (`sessionName`) of session `alias`, or NULL. */
 const name = (alias: string) =>
-	`(SELECT s.harness || '@' || s.host || '#' || s.id FROM agent_session s WHERE s.id = ${alias})`;
+	`(SELECT ${sessionNameSql("s")} FROM agent_session s WHERE s.id = ${alias})`;
 
 const SELECT_MESSAGE = `SELECT m.id, ${name("m.from_session_id")} AS "from",
 	${name("m.to_session_id")} AS to_session,
@@ -100,7 +99,7 @@ export class MessageManager {
 				? null
 				: this.sessions.live(input.toSession).id;
 		const toTicket = input.toTicket ?? null;
-		if (toTicket !== null) this.requireOpenTicket(toTicket);
+		if (toTicket !== null) requireOpenTicket(this.db, toTicket);
 		const at = this.clock();
 		const id = this.db.transaction(() => {
 			this.db
@@ -183,18 +182,5 @@ export class MessageManager {
 		return this.db
 			.prepare(`${SELECT_MESSAGE} WHERE m.id = ?`)
 			.get(id) as AgentMessage;
-	}
-
-	/** not_found for an unknown ticket; a closed one can no longer be claimed, so it gets no mail. */
-	private requireOpenTicket(ticketId: number): void {
-		const row = this.db
-			.prepare(
-				`SELECT ${externalIdSql("t")} AS ref, t.status FROM ticket t WHERE t.id = ?`,
-			)
-			.get(ticketId) as { ref: string; status: TicketStatus } | undefined;
-		if (!row) throw new UrukError("not_found", `ticket ${ticketId} not found`);
-		if (row.status === CLOSED) {
-			throw new UrukError("conflict", `${row.ref} is closed`);
-		}
 	}
 }

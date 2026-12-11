@@ -1,7 +1,6 @@
 import { type AgentSession, routes } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
-import { readStdin, runHook, urukHome } from "../hooks/index.js";
 import { emit, table } from "../output.js";
 import { registerMail } from "./agent-mail.js";
 import { registerStreams } from "./agent-streams.js";
@@ -34,16 +33,7 @@ export function registerAgent(program: Command, ctx: Ctx): void {
 		.command("hook <harness> <event>")
 		.description(
 			"Run as a harness hook (claude|codex|agy; start|beat|end): reads the hook JSON on stdin; never fails (errors go to $URUK_HOME/hook.log)",
-		)
-		.action(async (harness: string, event: string) => {
-			process.stdout.write(
-				await runHook(harness, event, {
-					client: () => ctx.client,
-					stdin: readStdin,
-					home: urukHome(),
-				}),
-			);
-		});
+		);
 }
 
 export function formatSessions(

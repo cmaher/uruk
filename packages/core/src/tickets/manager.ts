@@ -279,17 +279,9 @@ export class TicketManager {
 		return this.ticket(id);
 	}
 
-	/**
-	 * Releases the ticket held by agent session `sessionId`; `released` is
-	 * false when nothing was held.
-	 */
-	release(
-		ref: string,
-		sessionId: number,
-	): { ticket: Ticket; released: boolean } {
-		const id = this.resolve(ref);
-		const released = this.claims.release(id, sessionId);
-		return { ticket: this.ticket(id), released };
+	/** Releases the ticket held by agent session `sessionId`; false when nothing was held. */
+	release(ref: string, sessionId: number): boolean {
+		return this.claims.release(this.resolve(ref), sessionId);
 	}
 
 	/**

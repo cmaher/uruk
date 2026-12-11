@@ -169,20 +169,6 @@ export class AgentSessionManager {
 		return rows.map((row) => this.toSession(row));
 	}
 
-	/**
-	 * The session not ended whose harness process is `pid` on `host`; the most
-	 * recently seen when a reused pid matches several. Null when none.
-	 */
-	findByPid(host: string, pid: number): AgentSession | null {
-		const row = this.db
-			.prepare(
-				`${SELECT_SESSION} WHERE s.host = ? AND s.pid = ? AND s.ended_at IS NULL
-				 ORDER BY s.last_seen_at DESC, s.id DESC LIMIT 1`,
-			)
-			.get(host, pid) as SessionRow | undefined;
-		return row ? this.toSession(row) : null;
-	}
-
 	get(id: number): AgentSession {
 		const row = this.db.prepare(`${SELECT_SESSION} WHERE s.id = ?`).get(id) as
 			| SessionRow

@@ -62,14 +62,7 @@ export const listSessionsQuery = z.strictObject({
 	host: z.string().min(1).optional(),
 });
 
-export const sessionByPidQuery = z.strictObject({
-	host: z.string().min(1),
-	pid: z.coerce.number().int().positive(),
-});
-
 export const agentSessionListResponse = z.array(agentSessionSchema);
-/** The session not ended whose harness process is `pid` on `host`, or null. */
-export const sessionByPidResponse = agentSessionSchema.nullable();
 
 /** Mail delivered by a heartbeat (marked read): sender name (null: a human) and ticket ref for ticket mail. */
 export const deliveredMessageSchema = z.object({

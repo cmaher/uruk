@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { errorCode, testClock, testManagers } from "../testing.js";
+import { errorCode, testClock, testManagers, testSession } from "../testing.js";
 
 function setup() {
 	const clock = testClock();
@@ -7,14 +7,7 @@ function setup() {
 	m.projects.add({ key: "gs", name: "GS" });
 	m.repos.add("gs", { name: "app" });
 	m.tickets.create({ project: "gs", title: "t" });
-	const register = (id = "s1", pid = 100) =>
-		m.sessions.register({
-			harness: "claude",
-			harnessSessionId: id,
-			host: "mini",
-			pid,
-			cwd: "/w",
-		});
+	const register = (id = "s1", pid = 100) => testSession(m, id, pid);
 	return { ...m, clock, register };
 }
 
@@ -150,19 +143,6 @@ describe("AgentSessionManager", () => {
 		expect(ids(true)).toEqual([a.id, b.id]);
 		expect(sessions.list({ includeStale: true, host: "mini" })).toHaveLength(2);
 		expect(sessions.list({ includeStale: true, host: "other" })).toEqual([]);
-	});
-
-	test("findByPid matches sessions not ended on the host, newest first", () => {
-		const { sessions, clock, register } = setup();
-		const old = register("old", 7);
-		clock.advance(40);
-		expect(sessions.findByPid("mini", 7)?.id).toBe(old.id);
-		const reused = register("new", 7);
-		expect(sessions.findByPid("mini", 7)?.id).toBe(reused.id);
-		expect(sessions.findByPid("other", 7)).toBeNull();
-		sessions.end(reused.id);
-		sessions.end(old.id);
-		expect(sessions.findByPid("mini", 7)).toBeNull();
 	});
 
 	test("register prunes sessions ended or unseen for a day, with their claims", () => {

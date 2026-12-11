@@ -1,19 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
-import { errorCode, testClock, testManagers } from "../testing.js";
+import { errorCode, testClock, testManagers, testSession } from "../testing.js";
 
 function setup() {
 	const clock = testClock();
 	const m = testManagers(clock);
 	m.projects.add({ key: "gs" });
 	m.tickets.create({ project: "gs", title: "t" });
-	const session = (id: string) =>
-		m.sessions.register({
-			harness: "claude",
-			harnessSessionId: id,
-			host: "mini",
-			pid: 1,
-			cwd: "/w",
-		}).id;
+	const session = (id: string) => testSession(m, id).id;
 	const ticket = m.tickets.resolve("gs-1");
 	const bodies = (list: { body: string }[]) => list.map((x) => x.body);
 	return { ...m, clock, session, ticket, bodies };

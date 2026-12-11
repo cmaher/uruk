@@ -61,11 +61,8 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 	mount(
 		routes.releaseTicket,
 		({ params, body }) => {
-			const { ticket, released } = m.tickets.release(
-				params.ref,
-				body.session_id,
-			);
-			return { released, ticket: m.tickets.get(ticket.id) };
+			const released = m.tickets.release(params.ref, body.session_id);
+			return { released, ticket: m.tickets.get(params.ref) };
 		},
 		({ params }) =>
 			({ released }) =>

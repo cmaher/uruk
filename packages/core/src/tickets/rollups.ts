@@ -1,4 +1,6 @@
 import { CLAIM_JSON_SQL, toClaim } from "../agents/presence.js";
+import type { Db } from "../db.js";
+import { UrukError } from "../errors.js";
 import type { EdgeKind, TicketStatus } from "../model.js";
 import type { TicketListItem } from "./types.js";
 
@@ -18,6 +20,27 @@ export const BLOCKED_CTE = `blocked(id) AS (
 /** SQL for the external ID of the ticket aliased `alias`. */
 export function externalIdSql(alias: string): string {
 	return `(SELECT key FROM project WHERE id = ${alias}.project_id) || '-' || ${alias}.seq`;
+}
+
+/** The ref (`gs-1`) and status of internal ticket `ticketId`; not_found when there is none. */
+export function ticketRefStatus(
+	db: Db,
+	ticketId: number,
+): { ref: string; status: TicketStatus } {
+	const row = db
+		.prepare(
+			`SELECT ${externalIdSql("t")} AS ref, t.status FROM ticket t WHERE t.id = ?`,
+		)
+		.get(ticketId) as { ref: string; status: TicketStatus } | undefined;
+	if (!row) throw new UrukError("not_found", `ticket ${ticketId} not found`);
+	return row;
+}
+
+/** The ref of internal ticket `ticketId`; a `conflict` (`<ref> is closed`) when it is closed. */
+export function requireOpenTicket(db: Db, ticketId: number): string {
+	const { ref, status } = ticketRefStatus(db, ticketId);
+	if (status === CLOSED) throw new UrukError("conflict", `${ref} is closed`);
+	return ref;
 }
 
 /**

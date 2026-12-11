@@ -41,7 +41,7 @@ beforeEach(async () => {
 	t.hub.subscribe((e) => events.push(e));
 });
 
-test("register, list, by-pid and end", async () => {
+test("register, list and end", async () => {
 	const a = await register("a", 7);
 	expect(a).toMatchObject({
 		id: 1,
@@ -63,13 +63,6 @@ test("register, list, by-pid and end", async () => {
 	expect(
 		await t.ok(routes.listSessions, {}, { query: { host: "other" } }),
 	).toEqual([]);
-	expect(
-		(await t.ok(routes.sessionByPid, {}, { query: { host: "mini", pid: "7" } }))
-			?.id,
-	).toBe(1);
-	expect(
-		await t.ok(routes.sessionByPid, {}, { query: { host: "mini", pid: "9" } }),
-	).toBeNull();
 
 	const ended = await t.ok(routes.endSession, { id: "1" });
 	expect(ended.ended_at).not.toBeNull();
@@ -95,7 +88,7 @@ test("session routes validate input and map errors", async () => {
 		),
 	).toMatchObject({ status: 400, code: "invalid_argument" });
 	expect(
-		await t.fail(routes.sessionByPid, {}, { query: { host: "mini" } }),
+		await t.fail(routes.listSessions, {}, { query: { host: "" } }),
 	).toMatchObject({ status: 400, code: "invalid_argument" });
 	expect(await t.fail(routes.heartbeatSession, { id: "x" })).toMatchObject({
 		status: 400,

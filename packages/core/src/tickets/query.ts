@@ -14,6 +14,7 @@ import {
 	type TextTerm,
 	type TicketQuery,
 } from "@uruk/contract";
+import { sessionNameSql } from "../agents/presence.js";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import type { TicketStatus } from "../model.js";
@@ -70,7 +71,7 @@ const CLAIMED_SQL: Readonly<Record<ClaimedValue, Condition>> = {
 /** The claim's session by harness, host or `<harness>@<host>#<id>` name, ignoring case. */
 const HOLDER_SQL = `EXISTS (SELECT 1 FROM ticket_claim c JOIN agent_session s ON s.id = c.session_id
 	WHERE c.ticket_id = t.id AND (s.harness = ? COLLATE NOCASE OR s.host = ? COLLATE NOCASE
-	  OR s.harness || '@' || s.host || '#' || s.id = ? COLLATE NOCASE))`;
+	  OR ${sessionNameSql("s")} = ? COLLATE NOCASE))`;
 const SCOPE_KEYS: ReadonlySet<QueryFilter["key"]> = new Set([
 	"project",
 	"parent",
