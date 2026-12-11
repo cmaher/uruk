@@ -1,4 +1,5 @@
 import {
+	type ClaimedValue,
 	type DateValue,
 	DEFAULT_QUERY_STATUSES,
 	type IsValue,
@@ -56,6 +57,20 @@ const IS_SQL: Readonly<Record<IsValue, Condition>> = {
 	},
 	top: { sql: "t.parent_id IS NULL", params: [] },
 };
+const CLAIMED_SQL: Readonly<Record<ClaimedValue, Condition>> = {
+	yes: {
+		sql: "EXISTS (SELECT 1 FROM ticket_claim c WHERE c.ticket_id = t.id)",
+		params: [],
+	},
+	no: {
+		sql: "NOT EXISTS (SELECT 1 FROM ticket_claim c WHERE c.ticket_id = t.id)",
+		params: [],
+	},
+};
+/** The claim's session by harness, host or `<harness>@<host>#<id>` name, ignoring case. */
+const HOLDER_SQL = `EXISTS (SELECT 1 FROM ticket_claim c JOIN agent_session s ON s.id = c.session_id
+	WHERE c.ticket_id = t.id AND (s.harness = ? COLLATE NOCASE OR s.host = ? COLLATE NOCASE
+	  OR s.harness || '@' || s.host || '#' || s.id = ? COLLATE NOCASE))`;
 const SCOPE_KEYS: ReadonlySet<QueryFilter["key"]> = new Set([
 	"project",
 	"parent",
@@ -265,6 +280,13 @@ function valueConditions(
 			);
 		case "is":
 			return filter.values.map((v) => IS_SQL[v]);
+		case "claimed":
+			return filter.values.map((v) => CLAIMED_SQL[v]);
+		case "holder":
+			return filter.values.map((holder) => ({
+				sql: HOLDER_SQL,
+				params: [holder, holder, holder],
+			}));
 		case "created":
 		case "updated": {
 			const column = DATE_COLUMN[filter.key];

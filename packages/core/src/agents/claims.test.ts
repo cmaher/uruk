@@ -53,6 +53,16 @@ describe("ClaimManager", () => {
 		expect(claims.held().map((t) => t.id)).toEqual(["gs-1", "gs-2"]);
 	});
 
+	test("stale claims still match claimed: and holder:", () => {
+		const { tickets, clock, session } = setup();
+		tickets.claim("gs-1", session("a"));
+		clock.advance(40);
+		expect(tickets.get("gs-1").claim?.stale).toBe(true);
+		for (const text of ["claimed:yes", "holder:claude", "holder:mini"]) {
+			expect(tickets.query(parseTicketQuery(text)).total).toBe(1);
+		}
+	});
+
 	test("re-claiming by the holder is a no-op", () => {
 		const { tickets, session, messages } = setup();
 		const a = session("a");

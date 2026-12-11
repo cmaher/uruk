@@ -141,6 +141,20 @@ describe("parseQuery keys", () => {
 		expect(spanOf("is:stale")).toEqual(["stale"]);
 	});
 
+	it("claimed: yes or no; holder: any name, kept verbatim", () => {
+		expect(filter("claimed:YES,no").values).toEqual(["yes", "no"]);
+		expect(filter("-claimed:yes").negated).toBe(true);
+		expect(spanOf("claimed:maybe")).toEqual(["maybe"]);
+		expect(filter("holder:agy,zaddy-wsl,claude@mini#3").values).toEqual([
+			"agy",
+			"zaddy-wsl",
+			"claude@mini#3",
+		]);
+		expect(formatQuery(ok("-holder:Agy claimed:no"))).toBe(
+			"-holder:Agy claimed:no",
+		);
+	});
+
 	it("created / updated relative and absolute", () => {
 		expect(filter("created:<7d,>12h,>=2026-01-31,<=2026-02-28").values).toEqual(
 			[
@@ -381,6 +395,8 @@ describe("formatQuery", () => {
 			repo: ["web", '"two words"', "none", '"a,b"'],
 			meta: ["k", "k=v", '"k=v w"'],
 			is: ["blocked", "ready", "top"],
+			claimed: ["yes", "no"],
+			holder: ["agy", "zaddy-wsl", "claude@mini#3"],
 			created: ["<7d", ">2h", ">=2026-01-31", "<=2025-12-01"],
 			updated: ["<14d", ">=2026-03-01"],
 		};

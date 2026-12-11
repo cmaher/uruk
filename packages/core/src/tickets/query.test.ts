@@ -153,6 +153,32 @@ describe("TicketManager.query", () => {
 		expect(q("is:blocked")).toEqual([]);
 	});
 
+	test("claimed: and holder: match the claim's session; stale claims count", () => {
+		const { q, sessions, tickets } = fixture();
+		const register = (harness: string, host: string, id: string) =>
+			sessions.register({
+				harness,
+				harnessSessionId: id,
+				host,
+				pid: 1,
+				cwd: "/w",
+			}).id;
+		const claude = register("claude", "mini", "a");
+		const agy = register("agy", "zaddy-wsl", "b");
+		tickets.claim("gs-2", claude);
+		tickets.claim("gs-3", agy);
+		expect(q("claimed:yes")).toEqual(["gs-2", "gs-3"]);
+		expect(q("claimed:no")).toEqual(["gs-1", "ur-1", "gs-5"]);
+		expect(q("-claimed:yes")).toEqual(q("claimed:no"));
+		expect(q("claimed:yes,no")).toHaveLength(5);
+		expect(q("holder:agy")).toEqual(["gs-3"]);
+		expect(q("holder:ZADDY-WSL")).toEqual(["gs-3"]);
+		expect(q(`holder:claude@mini#${claude}`)).toEqual(["gs-2"]);
+		expect(q("holder:claude@mini#99 holder:nobody")).toEqual([]);
+		expect(q("holder:mini,agy")).toEqual(["gs-2", "gs-3"]);
+		expect(q("-holder:agy claimed:yes")).toEqual(["gs-2"]);
+	});
+
 	test("relative and absolute dates", () => {
 		const { q, db } = fixture();
 		const set = db.prepare(

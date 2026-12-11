@@ -50,6 +50,8 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | `under` | all descendants of a ticket |
 | `meta` | `key` or `key=value` |
 | `is` | `blocked`, `ready`, `top` |
+| `claimed` | `yes`, `no`: held by an agent session (stale claims count) |
+| `holder` | the holding session's harness, host or name: `holder:agy`, `holder:zaddy-wsl`, `holder:claude@mini#3` |
 | `created`, `updated` | `<14d`, `>2h`, `>=2026-01-01` |
 | `sort` | priority (default), rank, updated, created, title; `-` = desc |
 

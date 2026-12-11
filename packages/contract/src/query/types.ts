@@ -15,6 +15,8 @@ export const QUERY_KEYS = [
 	"repo",
 	"meta",
 	"is",
+	"claimed",
+	"holder",
 	"created",
 	"updated",
 	"sort",
@@ -46,6 +48,9 @@ export const DEFAULT_QUERY_STATUSES: readonly TicketStatus[] = [
 ];
 export const IS_VALUES = ["blocked", "ready", "top"] as const;
 export type IsValue = (typeof IS_VALUES)[number];
+/** `claimed:yes` matches tickets an agent session holds (stale claims too). */
+export const CLAIMED_VALUES = ["yes", "no"] as const;
+export type ClaimedValue = (typeof CLAIMED_VALUES)[number];
 export const SORT_FIELDS = [
 	"priority",
 	"rank",
@@ -98,6 +103,9 @@ export type QueryFilter = { negated: boolean } & (
 	| { key: "repo"; values: (string | null)[] }
 	| { key: "meta"; values: MetaValue[] }
 	| { key: "is"; values: IsValue[] }
+	| { key: "claimed"; values: ClaimedValue[] }
+	/** The holding session's harness, host or full name (`claude@mini#3`). */
+	| { key: "holder"; values: string[] }
 	| { key: "created" | "updated"; values: DateValue[] }
 );
 export type FilterKey = QueryFilter["key"];

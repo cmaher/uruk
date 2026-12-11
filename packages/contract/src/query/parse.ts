@@ -1,6 +1,8 @@
 import { TICKET_STATUSES, type TICKET_TYPES } from "../tickets.js";
 import { type QueryTerm, termsOf } from "./terms.js";
 import {
+	CLAIMED_VALUES,
+	type ClaimedValue,
 	type DateValue,
 	type FilterKey,
 	IS_VALUES,
@@ -156,6 +158,7 @@ const parseMeta: ValueParser<MetaValue> = (text) => {
 };
 
 const parseIs = oneOf<IsValue>(IS_VALUES, "is value");
+const parseClaimed = oneOf<ClaimedValue>(CLAIMED_VALUES, "claimed value");
 const parseSortField = oneOf<SortField>(SORT_FIELDS, "sort field");
 
 const parseRepo: ValueParser<string> = (text) => text;
@@ -174,6 +177,8 @@ const FILTER_PARSERS: { [K in FilterKey]: ValueParser<unknown> } = {
 	repo: orNone(parseRepo),
 	meta: parseMeta,
 	is: parseIs,
+	claimed: parseClaimed,
+	holder: (text) => text,
 	created: parseDate,
 	updated: parseDate,
 };
