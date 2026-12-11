@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { gitEnv } from "@uruk/dream";
 import { expect } from "vitest";
 import { write as writeFile } from "./git-fixture.js";
 import type { E2e } from "./harness.js";
@@ -41,7 +42,10 @@ export async function dreamSetup(t: E2e) {
 	write(brain, "projects/gs/reference/CLAUDE.md", "- [A](a.md)\n");
 	write(brain, "projects/gs/reference/a.md", "Last verified: 2000-01-01\n");
 	write(brain, "projects/gs/working/s.md", "Work on gs-1, gs-2 and gs-99.\n");
-	const git = spawnSync("git", ["init", "-q"], { cwd: brain });
+	const git = spawnSync("git", ["init", "-q"], {
+		cwd: brain,
+		env: gitEnv(),
+	});
 	expect(git.status).toBe(0);
 	mkdirSync(join(t.dir, "gs", "sub"), { recursive: true });
 	await t.json(["brain", "add", "main", "--path", brain]);

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { gitEnv as cleanEnv } from "@uruk/dream";
 import { expect } from "vitest";
 import type { E2e } from "./harness.js";
 
@@ -25,7 +26,7 @@ export function gitIn(env: NodeJS.ProcessEnv) {
 	return (cwd: string, ...args: string[]): string =>
 		execFileSync("git", args, {
 			cwd,
-			env: { ...process.env, ...env },
+			env: { ...cleanEnv(), ...env },
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
 		});

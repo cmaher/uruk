@@ -1,10 +1,11 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { gitEnv } from "@uruk/dream";
 import { exec } from "./bin.js";
 import { FailedError, UsageError } from "./errors.js";
 
 export const git = (cwd: string, ...args: string[]) =>
-	exec("git", args, { cwd });
+	exec("git", args, { cwd, env: gitEnv() });
 
 /** `git` that reports a non-zero exit as `null` instead of throwing. */
 export async function gitMaybe(

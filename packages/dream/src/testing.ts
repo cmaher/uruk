@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { gitEnv } from "./git-env.js";
 
 export const SAMPLE = `# Dream config
 
@@ -80,7 +81,7 @@ export function gitRun(dir: string, args: string[]): string {
 			"core.hooksPath=/dev/null",
 			...args,
 		],
-		{ cwd: dir, encoding: "utf8" },
+		{ cwd: dir, encoding: "utf8", env: gitEnv() },
 	);
 	if (out.status !== 0) throw new Error(`git ${args.join(" ")}: ${out.stderr}`);
 	return out.stdout.trim();

@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { type Brain, type Project, routes } from "@uruk/contract";
+import { gitEnv } from "@uruk/dream";
 import type { Command } from "commander";
 import { exec } from "../bin.js";
 import {
@@ -99,7 +100,8 @@ async function github(root: string): Promise<Step> {
 	if (await hasCommit(root)) args.push("--push");
 	// `--` so a root named like `-x` is never read as a flag.
 	args.push("--", basename(root));
-	await exec("gh", args, { cwd: root });
+	// gh runs git in root: it must not follow a GIT_DIR inherited from a hook.
+	await exec("gh", args, { cwd: root, env: gitEnv() });
 	return { step, status: "done" };
 }
 

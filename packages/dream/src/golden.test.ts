@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { gitEnv } from "./git-env.js";
 import {
 	dreamCandidates,
 	dreamCheck,
@@ -97,7 +98,7 @@ describe("parity with ur dream on the flat fixture", () => {
 		const setup = spawnSync(
 			join(pkg, "fixtures", "setup.sh"),
 			[join(pkg, "fixtures", "flat"), brain],
-			{ encoding: "utf8" },
+			{ encoding: "utf8", env: gitEnv() },
 		);
 		expect(setup.status, setup.stderr).toBe(0);
 	});

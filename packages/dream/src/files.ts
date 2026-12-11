@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join as pathJoin, relative, sep } from "node:path";
 import { DreamError } from "./errors.js";
+import { gitEnv } from "./git-env.js";
 import { rustRegex } from "./regex.js";
 
 const SKIP_DIRS = new Set([".git", ".dream"]);
@@ -237,7 +238,11 @@ export function isDate(text: string): boolean {
  * a repository, no git): callers treat that as "no history".
  */
 export function git(brain: string, args: string[]): string | null {
-	const out = spawnSync("git", args, { cwd: brain, encoding: "utf8" });
+	const out = spawnSync("git", args, {
+		cwd: brain,
+		encoding: "utf8",
+		env: gitEnv(),
+	});
 	if (out.error || out.status !== 0) return null;
 	return out.stdout.trim();
 }
@@ -247,7 +252,11 @@ export function git(brain: string, args: string[]): string | null {
  * (porcelain output starts with significant spaces).
  */
 export function gitChecked(dir: string, args: string[]): string {
-	const out = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+	const out = spawnSync("git", args, {
+		cwd: dir,
+		encoding: "utf8",
+		env: gitEnv(),
+	});
 	if (out.error) {
 		throw new DreamError(`running git ${args.join(" ")}: ${out.error.message}`);
 	}

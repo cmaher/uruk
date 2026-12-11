@@ -10,6 +10,8 @@ export interface ExecOptions {
 	timeoutMs?: number;
 	/** How the failure names the call (default: the program and its first argument). */
 	label?: string;
+	/** The whole environment (default: this process's). */
+	env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -28,6 +30,7 @@ export function exec(
 			args,
 			{
 				cwd: opts.cwd,
+				env: opts.env,
 				maxBuffer: 64 * 1024 * 1024,
 				timeout: opts.timeoutMs ?? 0,
 			},

@@ -65,6 +65,7 @@ export {
 	type Reason,
 } from "./due.js";
 export { DreamError } from "./errors.js";
+export { GIT_LOCAL_ENV_VARS, gitEnv } from "./git-env.js";
 export type { HarvestReport } from "./harvest.js";
 export type { RefLink } from "./links.js";
 export type { LintReport } from "./lint.js";
