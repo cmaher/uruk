@@ -6,7 +6,8 @@
 import { insertActivity } from "../activities.js";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
-import { externalIdSql } from "../tickets/rollups.js";
+import type { TicketStatus } from "../model.js";
+import { CLOSED, externalIdSql } from "../tickets/rollups.js";
 import type { Clock } from "./presence.js";
 import type { AgentSession, AgentSessionManager } from "./sessions.js";
 
@@ -22,12 +23,22 @@ export class ClaimManager {
 		private readonly clock: Clock,
 	) {}
 
+	/** The session `sessionId` if it has not ended; not_found otherwise. */
+	session(sessionId: number): AgentSession {
+		return this.sessions.live(sessionId);
+	}
+
 	/**
-	 * Gives the ticket to `sessionId`. Re-claiming is a no-op; a live holder is
-	 * a `conflict` unless `force`; a stale holder is taken over.
+	 * Gives the ticket to `sessionId`. Re-claiming is a no-op; a closed ticket
+	 * or a live holder is a `conflict` (the holder unless `force`); a stale
+	 * holder is taken over.
 	 */
 	claim(ticketId: number, sessionId: number, options: ClaimOptions = {}): void {
 		const session = this.sessions.live(sessionId);
+		const { ref, status } = this.ticketRow(ticketId);
+		if (status === CLOSED) {
+			throw new UrukError("conflict", `${ref} is closed`);
+		}
 		const holder = this.holder(ticketId);
 		if (holder?.id === session.id) return;
 		if (holder && !holder.stale && !options.force) {
@@ -68,11 +79,19 @@ export class ClaimManager {
 		const holder = this.holder(ticketId);
 		if (!holder) return;
 		if (closer === null) {
-			this.drop(ticketId, holder.name, `released from ${holder.name} on close`);
+			this.drop(
+				ticketId,
+				holder.name,
+				`claim of ${holder.name} released on close`,
+			);
 			return;
 		}
 		const name = this.sessions.live(closer).name;
-		this.drop(ticketId, name, `released by ${name}`);
+		const message =
+			closer === holder.id
+				? `released by ${name}`
+				: `claim of ${holder.name} released on close by ${name}`;
+		this.drop(ticketId, name, message);
 	}
 
 	/** The session holding the ticket, or null. */
@@ -101,12 +120,16 @@ export class ClaimManager {
 		});
 	}
 
-	private heldMessage(ticketId: number, holder: AgentSession): string {
-		const { ref } = this.db
+	private ticketRow(ticketId: number): { ref: string; status: TicketStatus } {
+		return this.db
 			.prepare(
-				`SELECT ${externalIdSql("t")} AS ref FROM ticket t WHERE t.id = ?`,
+				`SELECT ${externalIdSql("t")} AS ref, t.status FROM ticket t WHERE t.id = ?`,
 			)
-			.get(ticketId) as { ref: string };
+			.get(ticketId) as { ref: string; status: TicketStatus };
+	}
+
+	private heldMessage(ticketId: number, holder: AgentSession): string {
+		const { ref } = this.ticketRow(ticketId);
 		const minutes = Math.floor(
 			(this.clock().getTime() - Date.parse(holder.last_seen_at)) / 60000,
 		);

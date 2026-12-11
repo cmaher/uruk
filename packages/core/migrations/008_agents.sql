@@ -2,8 +2,10 @@
 -- registered and kept alive by hooks; stale after 30 minutes without a heartbeat, pruned
 -- once ended or unseen for 24 hours. ticket_claim: at most one holding session per ticket.
 
+-- AUTOINCREMENT: a pruned session's id (and so its name) is never handed out again, so a
+-- late heartbeat from a pruned session cannot touch another one.
 CREATE TABLE agent_session (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     harness TEXT NOT NULL CHECK (harness IN ('claude', 'codex', 'agy')),
     harness_session_id TEXT NOT NULL,
     host TEXT NOT NULL,
@@ -27,3 +29,8 @@ CREATE TABLE ticket_claim (
 );
 
 CREATE INDEX ticket_claim_session ON ticket_claim (session_id);
+
+-- in_review joined open and in_progress as active work: widen the seeded "Open" view where
+-- it still has its seeded query (user-edited views are left alone).
+UPDATE view SET query = 'status:open,in_progress,in_review'
+WHERE name = 'Open' AND query = 'status:open,in_progress';

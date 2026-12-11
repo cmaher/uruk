@@ -19,7 +19,7 @@ import { isModified, useWorkingStates, useWorkingStore } from "./working.js";
 export type View = ResponseOf<"getView">;
 
 /** A new tab's query until you change it. */
-export const NEW_VIEW_QUERY = "status:open,in_progress";
+export const NEW_VIEW_QUERY = "status:open,in_progress,in_review";
 
 type Dialog =
 	| { kind: "new" }

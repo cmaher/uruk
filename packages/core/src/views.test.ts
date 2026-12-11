@@ -185,7 +185,7 @@ describe("ViewManager", () => {
 		const { views, tickets } = testManagers();
 		const seeded = views.seedDefaults();
 		expect(seeded.map((v) => [v.id, v.name, v.query])).toEqual([
-			["V-1", "Open", "status:open,in_progress"],
+			["V-1", "Open", "status:open,in_progress,in_review"],
 			["V-2", "Ready", "is:ready"],
 			["V-3", "Recently closed", "status:closed sort:-updated updated:<14d"],
 		]);

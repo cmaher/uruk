@@ -42,6 +42,7 @@ export const STATUS_ALL = "all";
 export const DEFAULT_QUERY_STATUSES: readonly TicketStatus[] = [
 	"open",
 	"in_progress",
+	"in_review",
 ];
 export const IS_VALUES = ["blocked", "ready", "top"] as const;
 export type IsValue = (typeof IS_VALUES)[number];

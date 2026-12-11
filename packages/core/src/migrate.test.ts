@@ -312,4 +312,47 @@ describe("schema constraints", () => {
 		});
 		db.close();
 	});
+
+	test("008 widens the seeded Open view only while it is unedited", () => {
+		const at007 = (views: [string, string][]) => {
+			const dir = tempDir();
+			for (const file of [
+				"001_initial.sql",
+				"002_brain.sql",
+				"003_brain_index.sql",
+				"004_query_views.sql",
+				"005_dream.sql",
+				"006_ui_settings.sql",
+				"007_project_archive.sql",
+			]) {
+				copyFileSync(join(MIGRATIONS_DIR, file), join(dir, file));
+			}
+			const db = openDatabase(join(dir, "uruk.db"));
+			migrate(db, dir);
+			const insert = db.prepare(
+				"INSERT INTO view (seq, name, query, rank, created_at, updated_at) VALUES (?, ?, ?, ?, 'x', 'x')",
+			);
+			views.forEach(([name, query], i) => {
+				insert.run(i + 1, name, query, `a${i}`);
+			});
+			expect(migrate(db)).toBe(1);
+			const rows = db
+				.prepare("SELECT name, query FROM view ORDER BY seq")
+				.all();
+			db.close();
+			return rows;
+		};
+		expect(
+			at007([
+				["Open", "status:open,in_progress"],
+				["Mine", "status:open,in_progress"],
+			]),
+		).toEqual([
+			{ name: "Open", query: "status:open,in_progress,in_review" },
+			{ name: "Mine", query: "status:open,in_progress" },
+		]);
+		expect(at007([["Open", "status:open,in_progress prio:1"]])).toEqual([
+			{ name: "Open", query: "status:open,in_progress prio:1" },
+		]);
+	});
 });

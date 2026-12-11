@@ -44,7 +44,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | Key | Values |
 |---|---|
 | `project` | keys (no implicit cwd project in query mode) |
-| `status` | open, in_progress, in_review, closed, `all` (default open,in_progress) |
+| `status` | open, in_progress, in_review, closed, `all` (default open,in_progress,in_review) |
 | `type`, `prio`/`priority` | `prio:<=1`, `prio:0,1`, `>N`, `<N`, `>=N` |
 | `feature`, `parent`, `repo` | refs or `none` (`parent:none` = top-level) |
 | `under` | all descendants of a ticket |
@@ -56,7 +56,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | Command | Purpose |
 |---|---|
 | `uruk ticket list -q 'project:ur is:ready prio:<=1'` | Query; output `{tickets,total}` in JSON |
-| `uruk ticket list --view Ready` / `--view V-2` | A saved view's query; with `-q` the two are ANDed (the view keeps its status, default open,in_progress) and a `sort:` in `-q` overrides the view's sort |
+| `uruk ticket list --view Ready` / `--view V-2` | A saved view's query; with `-q` the two are ANDed (the view keeps its status, default open,in_progress,in_review) and a `sort:` in `-q` overrides the view's sort |
 | `uruk ticket list -q '…' --limit 50 --offset 50` | Paging (default 200, max 500); `(showing A-B of TOTAL)` on stderr when the page is not everything, `(showing 0 of TOTAL)` past the end |
 | `uruk view list` / `show <name\|V-n>` | Saved views (the web UI's tabs), in tab order |
 | `uruk view create --name N --query Q [--columns id,title,…] [-p key]` | `-p` prefixes `project:key` to the query (refused if the query already has a `project:` term); the query is checked before saving |

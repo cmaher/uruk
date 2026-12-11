@@ -167,6 +167,7 @@ describe("AgentSessionManager", () => {
 		m.sessions.end(done.id);
 		m.clock.advance(24 * 60 - 1);
 		const keep = m.register("keep");
+		expect(m.sessions.get(done.id).ended_at).not.toBeNull();
 		expect(m.sessions.list({ includeStale: true }).map((s) => s.id)).toEqual([
 			idle.id,
 			keep.id,
@@ -179,5 +180,18 @@ describe("AgentSessionManager", () => {
 		expect(m.activities.list("gs-1").at(-1)?.message).toBe(
 			"released by claude@mini#1 (session pruned)",
 		);
+	});
+
+	test("a pruned session's id is never reissued", () => {
+		const { sessions, clock, register } = setup();
+		const a = register("a");
+		const top = register("top");
+		sessions.end(top.id);
+		clock.advance(24 * 60 + 1);
+		sessions.heartbeat(a.id);
+		const next = register("next");
+		expect(errorCode(() => sessions.get(top.id))).toBe("not_found");
+		expect(next.id).toBeGreaterThan(top.id);
+		expect(next.name).not.toBe(top.name);
 	});
 });

@@ -85,7 +85,7 @@ test("smoke: open, create, query, save view, edit, rank, live update", async ({
 		(await cliJson<View[]>(["view", "list"])).find((v) => v.name === "Widgets");
 	await expect
 		.poll(async () => (await widgets())?.query)
-		.toBe("status:open,in_progress widget");
+		.toBe("status:open,in_progress,in_review widget");
 	const saved = (await widgets()) as View;
 	await expect(page).toHaveURL(new RegExp(`/v/${saved.id}$`));
 

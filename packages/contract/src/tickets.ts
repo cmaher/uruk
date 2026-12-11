@@ -143,7 +143,7 @@ export const listTicketsQuery = z.strictObject({
 
 /** `GET /api/tickets/query`: one page of a query-language search. */
 export const queryTicketsQuery = z.strictObject({
-	/** Query-language text; empty or absent = open and in-progress tickets. */
+	/** Query-language text; empty or absent = open, in-progress and in-review tickets. */
 	q: z.string().optional(),
 	/** Page size, 1..MAX_TICKET_PAGE; default 200. */
 	limit: z.coerce.number().int().min(1).max(MAX_TICKET_PAGE).optional(),

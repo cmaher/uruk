@@ -59,7 +59,7 @@ fn render_query_header(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &M
     };
     let marker = if list.is_modified() { "*" } else { "" };
     let query = if list.query.is_empty() {
-        "(open and in-progress tickets)"
+        "(open, in-progress and in-review tickets)"
     } else {
         list.query.as_str()
     };

@@ -54,9 +54,11 @@ function fixture() {
 }
 
 describe("TicketManager.query", () => {
-	test("defaults to open and in-progress, by priority", () => {
-		const { q } = fixture();
+	test("defaults to open, in-progress and in-review, by priority", () => {
+		const { q, tickets } = fixture();
 		expect(q("")).toEqual(["gs-2", "gs-1", "gs-3", "ur-1", "gs-5"]);
+		tickets.update("gs-5", { status: "in_review" });
+		expect(q("")).toContain("gs-5");
 	});
 
 	test("status, including all and negation", () => {

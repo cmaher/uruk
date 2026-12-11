@@ -139,7 +139,7 @@ describe("status-driven claiming", () => {
 		const a = session("a");
 		tickets.claim("gs-1", a);
 		expect(tickets.update("gs-1", { status: "closed" }).claim).toBeNull();
-		expect(messages().at(-1)).toBe("released from claude@mini#1 on close");
+		expect(messages().at(-1)).toBe("claim of claude@mini#1 released on close");
 	});
 
 	test("a conflicting claim leaves the ticket unchanged; force takes it", () => {
@@ -167,5 +167,44 @@ describe("status-driven claiming", () => {
 		expect(db.prepare("SELECT count(*) AS n FROM ticket_claim").get()).toEqual({
 			n: 0,
 		});
+	});
+
+	test("a closed ticket cannot be claimed, but reopening it in progress claims", () => {
+		const { tickets, session } = setup();
+		const a = session("a");
+		tickets.update("gs-1", { status: "closed" });
+		expect(() => tickets.claim("gs-1", a)).toThrow("gs-1 is closed");
+		expect(errorCode(() => tickets.claim("gs-1", a))).toBe("conflict");
+		const reopened = tickets.update("gs-1", {
+			status: "in_progress",
+			sessionId: a,
+		});
+		expect(reopened.claim?.session).toBe(a);
+	});
+
+	test("any update with an ended or unknown session is not_found", () => {
+		const { tickets, sessions, session } = setup();
+		const a = session("a");
+		sessions.end(a);
+		for (const input of [
+			{ sessionId: a, status: "in_review" },
+			{ sessionId: a, status: "open" },
+			{ sessionId: a, title: "x" },
+			{ sessionId: 99, status: "in_review" },
+		] as const) {
+			expect(errorCode(() => tickets.update("gs-1", input))).toBe("not_found");
+		}
+		expect(tickets.get("gs-1")).toMatchObject({ status: "open", title: "t" });
+	});
+
+	test("closing by another session names both holder and closer", () => {
+		const { tickets, session, messages } = setup();
+		const a = session("a");
+		const b = session("b");
+		tickets.claim("gs-1", a);
+		tickets.update("gs-1", { status: "closed", sessionId: b });
+		expect(messages().at(-1)).toBe(
+			"claim of claude@mini#1 released on close by claude@mini#2",
+		);
 	});
 });

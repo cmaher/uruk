@@ -159,6 +159,7 @@ export class TicketManager {
 
 	update(ref: string, input: UpdateTicket): Ticket {
 		const current = this.row(this.resolve(ref));
+		if (input.sessionId !== undefined) this.claims.session(input.sessionId);
 		const next: TicketRow = { ...current };
 		if (input.title !== undefined) next.title = requireTitle(input.title);
 		if (input.body !== undefined) next.body = input.body;
@@ -189,9 +190,6 @@ export class TicketManager {
 			next.status = status;
 		}
 		this.db.transaction(() => {
-			if (input.status !== undefined) {
-				this.applyClaim(current.id, next.status, input);
-			}
 			if (next.parent_id !== current.parent_id) {
 				next.rank = appendRank(this.db, RANK_SCOPE, next.parent_id, current.id);
 			}
@@ -214,6 +212,10 @@ export class TicketManager {
 					now(),
 					current.id,
 				);
+			// After the row update, so a closed ticket reopened as in_progress can be claimed.
+			if (input.status !== undefined) {
+				this.applyClaim(current.id, next.status, input);
+			}
 		})();
 		return this.ticket(current.id);
 	}
@@ -371,7 +373,7 @@ export class TicketManager {
 		if (open.n > 0) {
 			throw new UrukError(
 				"conflict",
-				`ticket ${ref} has ${open.n} open or in-progress children; close them or pass force`,
+				`ticket ${ref} has ${open.n} unclosed children; close them or pass force`,
 			);
 		}
 	}

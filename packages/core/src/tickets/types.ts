@@ -80,7 +80,7 @@ export interface UpdateTicket {
 	repo?: string | null | undefined;
 	feature?: string | null | undefined;
 	/**
-	 * Allow closing a ticket that has open or in-progress children, and take
+	 * Allow closing a ticket that has unclosed children, and take
 	 * the claim from a live holder when `sessionId` sets in_progress.
 	 */
 	force?: boolean | undefined;

@@ -44,7 +44,11 @@ test("DAISYUI_THEMES is every theme of the installed daisyui package", async () 
 });
 
 test("core's query compiler and the CLI share contract DEFAULT_QUERY_STATUSES", () => {
-	expect([...contract.DEFAULT_QUERY_STATUSES]).toEqual(["open", "in_progress"]);
+	expect([...contract.DEFAULT_QUERY_STATUSES]).toEqual([
+		"open",
+		"in_progress",
+		"in_review",
+	]);
 	for (const status of contract.DEFAULT_QUERY_STATUSES) {
 		expect(core.TICKET_STATUSES).toContain(status);
 	}

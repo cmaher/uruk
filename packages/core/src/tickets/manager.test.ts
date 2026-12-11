@@ -230,6 +230,10 @@ describe("TicketManager.update", () => {
 		const { tickets } = setup();
 		const p = tickets.create({ project: "gs", title: "p" });
 		const c = tickets.create({ project: "gs", title: "c", parent: p.id });
+		tickets.update(c.id, { status: "in_review" });
+		expect(() => tickets.update(p.id, { status: "closed" })).toThrow(
+			"has 1 unclosed children",
+		);
 		tickets.update(c.id, { status: "in_progress" });
 		expect(errorCode(() => tickets.update(p.id, { status: "closed" }))).toBe(
 			"conflict",

@@ -68,7 +68,7 @@ interface ViewRow {
 
 /** Created once by `seedDefaults`, on the first start with no views. */
 export const DEFAULT_VIEWS: readonly CreateView[] = [
-	{ name: "Open", query: "status:open,in_progress" },
+	{ name: "Open", query: "status:open,in_progress,in_review" },
 	{ name: "Ready", query: "is:ready" },
 	{
 		name: "Recently closed",
