@@ -5,11 +5,13 @@ import {
 	claimTicketRequest,
 	heartbeatResponse,
 	listSessionsQuery,
+	listStreamsQuery,
 	registerSessionRequest,
 	releaseTicketRequest,
 	releaseTicketResponse,
 	sessionByPidQuery,
 	sessionByPidResponse,
+	streamsResponse,
 } from "./agents.js";
 import {
 	brainListResponse,
@@ -497,6 +499,13 @@ export const routes = {
 		method: "POST",
 		path: "/api/agents/sessions/:id/end",
 		response: agentSessionSchema,
+	},
+	/** Work streams in flight and the idle sessions. */
+	listStreams: {
+		method: "GET",
+		path: "/api/streams",
+		query: listStreamsQuery,
+		response: streamsResponse,
 	},
 
 	importUr: {

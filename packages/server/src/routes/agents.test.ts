@@ -252,3 +252,45 @@ test("register publishes claims released by pruning", async () => {
 	expect(events).toEqual([{ kind: "ticket", ids: ["gs-2", "gs-1"] }]);
 	expect((await t.ok(routes.getTicket, { ref: "gs-2" })).claim).toBeNull();
 });
+
+test("streams: in-flight epics with derived states and mermaid, idle sessions, project filter", async () => {
+	const a = await register("a");
+	const b = await register("b");
+	expect(await t.ok(routes.listStreams, {}, { query: {} })).toEqual({
+		streams: [],
+		idle: [a, b],
+	});
+	await t.ok(
+		routes.claimTicket,
+		{ ref: "gs-2" },
+		{ body: { session_id: a.id } },
+	);
+	const reply = await t.ok(
+		routes.listStreams,
+		{},
+		{ query: { project: "gs" } },
+	);
+	// Sessions outside the project's repos are not its idle sessions.
+	expect(reply.idle).toEqual([]);
+	expect(
+		(await t.ok(routes.listStreams, {}, { query: {} })).idle.map((s) => s.name),
+	).toEqual([b.name]);
+	expect(reply.streams).toHaveLength(1);
+	const [stream] = reply.streams;
+	expect(stream?.root).toBe("gs-1");
+	expect(
+		stream?.nodes.map((n) => [n.id, n.state, n.claim?.name ?? null]),
+	).toEqual([
+		["gs-1", "ready", null],
+		["gs-2", "ready", a.name],
+	]);
+	expect(stream?.edges).toEqual([]);
+	expect(stream?.mermaid).toContain(`t_gs_2["gs-2 child · claude@mini#35;1"]`);
+
+	expect(
+		await t.fail(routes.listStreams, {}, { query: { project: "nope" } }),
+	).toMatchObject({ status: 404, code: "not_found" });
+	expect(
+		await t.fail(routes.listStreams, {}, { query: { project: "Bad Key" } }),
+	).toMatchObject({ status: 400, code: "invalid_argument" });
+});

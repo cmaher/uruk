@@ -5,7 +5,7 @@ import type { Mount } from "../mount.js";
 
 type CoreSession = Omit<WireSession, "claims">;
 
-/** Agent sessions: register, heartbeat, end, list and pid lookup. */
+/** Agent sessions (register, heartbeat, end, list, pid lookup) and work streams. */
 export function agentRoutes(mount: Mount, m: Managers): void {
 	const withClaims = (session: CoreSession): WireSession => ({
 		...session,
@@ -75,6 +75,10 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 			return () => event("ticket", lineages(m, before));
 		},
 	);
+	mount(routes.listStreams, ({ query }) => {
+		const { streams, idle } = m.streams.list({ project: query.project });
+		return { streams, idle: idle.map((s) => ({ ...s, claims: [] })) };
+	});
 }
 
 /** A session id path parameter. */
