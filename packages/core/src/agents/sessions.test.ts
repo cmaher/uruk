@@ -144,6 +144,8 @@ describe("AgentSessionManager", () => {
 			sessions.list({ includeStale }).map((s) => s.id);
 		expect(ids()).toEqual([b.id]);
 		expect(ids(true)).toEqual([a.id, b.id]);
+		expect(sessions.list({ includeStale: true, host: "mini" })).toHaveLength(2);
+		expect(sessions.list({ includeStale: true, host: "other" })).toEqual([]);
 	});
 
 	test("findByPid matches sessions not ended on the host, newest first", () => {

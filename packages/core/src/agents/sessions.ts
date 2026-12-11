@@ -50,6 +50,8 @@ export interface RegisterSession {
 export interface ListSessions {
 	/** Include stale sessions; ended sessions are never listed. */
 	includeStale?: boolean | undefined;
+	/** Only sessions on this host. */
+	host?: string | undefined;
 }
 
 type SessionRow = Omit<AgentSession, "name" | "stale">;
@@ -145,11 +147,14 @@ export class AgentSessionManager {
 	list(options: ListSessions = {}): AgentSession[] {
 		const rows = this.db
 			.prepare(
-				`${SELECT_SESSION} WHERE s.ended_at IS NULL AND (? OR s.last_seen_at >= ?) ORDER BY s.id`,
+				`${SELECT_SESSION} WHERE s.ended_at IS NULL AND (? OR s.last_seen_at >= ?)
+				 AND (? IS NULL OR s.host = ?) ORDER BY s.id`,
 			)
 			.all(
 				options.includeStale ? 1 : 0,
 				before(this.clock(), STALE_AFTER_MS),
+				options.host ?? null,
+				options.host ?? null,
 			) as SessionRow[];
 		return rows.map((row) => this.toSession(row));
 	}

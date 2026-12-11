@@ -5,6 +5,7 @@ import { ChangeHub } from "./changes.js";
 import { handleError, handleNotFound } from "./errors.js";
 import { type AppEnv, requestGuard } from "./guard.js";
 import { type MountOptions, mounter } from "./mount.js";
+import { agentRoutes } from "./routes/agents.js";
 import { brainRoutes } from "./routes/brains.js";
 import { dreamRoutes } from "./routes/dream.js";
 import { eventRoutes } from "./routes/events.js";
@@ -46,6 +47,7 @@ export function createApp(
 	dreamRoutes(mount, managers);
 	ticketRoutes(mount, managers);
 	ticketGraphRoutes(mount, managers);
+	agentRoutes(mount, managers);
 	planningRoutes(mount, managers);
 	importRoutes(app, mount, managers);
 	viewRoutes(mount, managers);

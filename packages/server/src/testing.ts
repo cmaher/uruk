@@ -1,6 +1,6 @@
 import { type IncomingHttpHeaders, request } from "node:http";
 import { buildPath, errorEnvelopeSchema, type Route } from "@uruk/contract";
-import { type Managers, testManagers } from "@uruk/core";
+import { type Clock, type Managers, testManagers } from "@uruk/core";
 import type { Hono } from "hono";
 import type { z } from "zod";
 import { createApp } from "./app.js";
@@ -32,10 +32,10 @@ export interface TestApp {
 
 /**
  * A fresh app over an in-memory DB, for `app.request()` tests. Requests go in
- * as socket requests.
+ * as socket requests. `clock` (e.g. core's `testClock()`) drives session staleness.
  */
-export function testApp(): TestApp {
-	const m = testManagers();
+export function testApp(clock?: Clock): TestApp {
+	const m = testManagers(clock);
 	const hub = new ChangeHub();
 	const app = createApp(m, {
 		hub,

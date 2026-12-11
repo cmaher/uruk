@@ -118,8 +118,13 @@ export const updateTicketRequest = z.strictObject({
 	repo: z.string().min(1).nullable().optional(),
 	feature: planRef.nullable().optional(),
 	branch: z.string().min(1).nullable().optional(),
-	/** Allow closing a ticket that has open children. */
+	/**
+	 * Allow closing a ticket that has open children; with `session_id` and
+	 * in_progress, take the claim from a live holder.
+	 */
 	force: z.boolean().optional(),
+	/** The calling agent session: in_progress claims, closed releases. */
+	session_id: z.number().int().positive().optional(),
 });
 export type UpdateTicketRequest = z.infer<typeof updateTicketRequest>;
 

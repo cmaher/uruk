@@ -16,6 +16,13 @@ export interface ClaimOptions {
 	force?: boolean | undefined;
 }
 
+/** A held ticket, as session listings show it. */
+export interface HeldTicket {
+	id: string;
+	title: string;
+	status: TicketStatus;
+}
+
 export class ClaimManager {
 	constructor(
 		private readonly db: Db,
@@ -100,6 +107,17 @@ export class ClaimManager {
 			.prepare("SELECT session_id FROM ticket_claim WHERE ticket_id = ?")
 			.get(ticketId) as { session_id: number } | undefined;
 		return row ? this.sessions.get(row.session_id) : null;
+	}
+
+	/** Tickets held by `sessionId` (every claimed ticket when omitted), by claim time. */
+	held(sessionId?: number): HeldTicket[] {
+		return this.db
+			.prepare(
+				`SELECT ${externalIdSql("t")} AS id, t.title, t.status
+				 FROM ticket_claim c JOIN ticket t ON t.id = c.ticket_id
+				 WHERE ? IS NULL OR c.session_id = ? ORDER BY c.claimed_at, t.id`,
+			)
+			.all(sessionId ?? null, sessionId ?? null) as HeldTicket[];
 	}
 
 	private drop(ticketId: number, author: string, message: string): void {

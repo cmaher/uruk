@@ -1,5 +1,16 @@
 import type { z } from "zod";
 import {
+	agentSessionListResponse,
+	agentSessionSchema,
+	claimTicketRequest,
+	heartbeatResponse,
+	listSessionsQuery,
+	registerSessionRequest,
+	releaseTicketRequest,
+	sessionByPidQuery,
+	sessionByPidResponse,
+} from "./agents.js";
+import {
 	brainListResponse,
 	brainSchema,
 	brainSearchResponse,
@@ -375,6 +386,20 @@ export const routes = {
 		path: "/api/tickets/:ref/links/:otherRef",
 		response: ticketDetailSchema,
 	},
+	/** Gives the ticket to the session (`conflict` when a live session holds it, unless `force`). */
+	claimTicket: {
+		method: "POST",
+		path: "/api/tickets/:ref/claim",
+		body: claimTicketRequest,
+		response: ticketDetailSchema,
+	},
+	/** Releases the session's claim; `conflict` when another session holds it. */
+	releaseTicket: {
+		method: "POST",
+		path: "/api/tickets/:ref/release",
+		body: releaseTicketRequest,
+		response: ticketDetailSchema,
+	},
 	readyTickets: {
 		method: "GET",
 		path: "/api/tickets/:ref/ready",
@@ -439,6 +464,38 @@ export const routes = {
 		path: "/api/roadmaps/:ref/rank",
 		body: rankRequest,
 		response: roadmapSchema,
+	},
+
+	/** Sessions not ended, oldest first; stale ones only with `all`. */
+	listSessions: {
+		method: "GET",
+		path: "/api/agents/sessions",
+		query: listSessionsQuery,
+		response: agentSessionListResponse,
+	},
+	registerSession: {
+		method: "POST",
+		path: "/api/agents/sessions",
+		body: registerSessionRequest,
+		response: agentSessionSchema,
+	},
+	/** Registered before the `:id` routes, so `by-pid` is never read as an id. */
+	sessionByPid: {
+		method: "GET",
+		path: "/api/agents/sessions/by-pid",
+		query: sessionByPidQuery,
+		response: sessionByPidResponse,
+	},
+	heartbeatSession: {
+		method: "POST",
+		path: "/api/agents/sessions/:id/heartbeat",
+		response: heartbeatResponse,
+	},
+	/** Ends the session and releases its claims. */
+	endSession: {
+		method: "POST",
+		path: "/api/agents/sessions/:id/end",
+		response: agentSessionSchema,
 	},
 
 	importUr: {

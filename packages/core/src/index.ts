@@ -1,4 +1,4 @@
-export { STALE_AFTER_MS } from "./agents/presence.js";
+export { type Clock, STALE_AFTER_MS } from "./agents/presence.js";
 export { type Db, openDatabase } from "./db.js";
 export { ERROR_CODES, UrukError } from "./errors.js";
 export { createManagers, type Managers } from "./managers.js";

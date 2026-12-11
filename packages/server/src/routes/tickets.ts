@@ -16,7 +16,10 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 	mount(routes.getTicket, ({ params }) => m.tickets.get(params.ref));
 	mount(
 		routes.updateTicket,
-		({ params, body }) => m.tickets.get(m.tickets.update(params.ref, body).id),
+		({ params, body: { session_id, ...body } }) =>
+			m.tickets.get(
+				m.tickets.update(params.ref, { ...body, sessionId: session_id }).id,
+			),
 		// Before and after: a parent change touches the old and new chains.
 		({ params }) => {
 			const before = lineages(m, [params.ref]);
@@ -44,6 +47,24 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 				]);
 			};
 		},
+	);
+	mount(
+		routes.claimTicket,
+		({ params, body }) =>
+			m.tickets.get(
+				m.tickets.claim(params.ref, body.session_id, { force: body.force }).id,
+			),
+		({ params }) =>
+			() =>
+				ticketEvent(m, params.ref),
+	);
+	mount(
+		routes.releaseTicket,
+		({ params, body }) =>
+			m.tickets.get(m.tickets.release(params.ref, body.session_id).id),
+		({ params }) =>
+			() =>
+				ticketEvent(m, params.ref),
 	);
 	mount(
 		routes.rankTicket,

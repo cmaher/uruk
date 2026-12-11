@@ -39,6 +39,20 @@ describe("ClaimManager", () => {
 		expect(messages()).toEqual(["claimed by claude@mini#1"]);
 	});
 
+	test("held lists a session's tickets, or every claimed ticket", () => {
+		const { tickets, claims, session } = setup();
+		tickets.create({ project: "gs", title: "u" });
+		const a = session("a");
+		const b = session("b");
+		expect(claims.held()).toEqual([]);
+		tickets.claim("gs-1", a);
+		tickets.claim("gs-2", b);
+		expect(claims.held(a)).toEqual([
+			{ id: "gs-1", title: "t", status: "open" },
+		]);
+		expect(claims.held().map((t) => t.id)).toEqual(["gs-1", "gs-2"]);
+	});
+
 	test("re-claiming by the holder is a no-op", () => {
 		const { tickets, session, messages } = setup();
 		const a = session("a");
