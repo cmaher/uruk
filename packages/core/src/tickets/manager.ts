@@ -1,4 +1,6 @@
 import type { TicketQuery } from "@uruk/contract";
+import type { ClaimManager, ClaimOptions } from "../agents/claims.js";
+import type { Clock } from "../agents/presence.js";
 import type { Db } from "../db.js";
 import { type ErrorCode, UrukError } from "../errors.js";
 import {
@@ -44,6 +46,7 @@ import type {
 } from "./types.js";
 
 const OPEN: TicketStatus = "open";
+const IN_PROGRESS: TicketStatus = "in_progress";
 /** Tickets are siblings when they share `parent_id` (top-level: across all projects). */
 const RANK_SCOPE: RankScope = { table: "ticket", parentColumn: "parent_id" };
 
@@ -52,6 +55,8 @@ export class TicketManager {
 		private readonly db: Db,
 		private readonly projects: ProjectManager,
 		private readonly repos: RepoManager,
+		private readonly claims: ClaimManager,
+		private readonly clock: Clock,
 	) {}
 
 	/** Internal ID for a live external ID (`gs-42`) or a retired alias. Internal ids — never serialize. */
@@ -86,9 +91,11 @@ export class TicketManager {
 
 	/** The client view of an internal ID. */
 	ticket(id: number): Ticket {
-		const [ticket] = selectTickets(this.db, [
-			{ sql: "t.id = ?", params: [id] },
-		]);
+		const [ticket] = selectTickets(
+			this.db,
+			[{ sql: "t.id = ?", params: [id] }],
+			this.clock(),
+		);
 		if (!ticket) throw new UrukError("not_found", "ticket not found");
 		return ticket;
 	}
@@ -182,6 +189,9 @@ export class TicketManager {
 			next.status = status;
 		}
 		this.db.transaction(() => {
+			if (input.status !== undefined) {
+				this.applyClaim(current.id, next.status, input);
+			}
 			if (next.parent_id !== current.parent_id) {
 				next.rank = appendRank(this.db, RANK_SCOPE, next.parent_id, current.id);
 			}
@@ -232,7 +242,7 @@ export class TicketManager {
 			});
 		}
 		if (query.tree !== undefined) {
-			return selectTree(this.db, this.resolve(query.tree), where);
+			return selectTree(this.db, this.resolve(query.tree), where, this.clock());
 		}
 		if (query.parent !== undefined) {
 			where.push({
@@ -242,16 +252,36 @@ export class TicketManager {
 		} else if (!query.all) {
 			where.push({ sql: "t.parent_id IS NULL", params: [] });
 		}
-		return selectTickets(this.db, where);
+		return selectTickets(this.db, where, this.clock());
 	}
 
 	/** One page of tickets matching a parsed query, plus the total match count. */
 	query(query: TicketQuery, page: QueryPage = {}): QueryResult {
-		return queryTickets(this.db, query, page, {
-			projectId: (key) => this.projects.row(key).id,
-			ticketId: (ref) => this.resolve(ref),
-			featureId: (ref) => this.featureId(ref, "not_found"),
-		});
+		return queryTickets(
+			this.db,
+			query,
+			page,
+			{
+				projectId: (key) => this.projects.row(key).id,
+				ticketId: (ref) => this.resolve(ref),
+				featureId: (ref) => this.featureId(ref, "not_found"),
+			},
+			this.clock(),
+		);
+	}
+
+	/** Gives the ticket to agent session `sessionId` (see `ClaimManager.claim`). */
+	claim(ref: string, sessionId: number, options: ClaimOptions = {}): Ticket {
+		const id = this.resolve(ref);
+		this.claims.claim(id, sessionId, options);
+		return this.ticket(id);
+	}
+
+	/** Releases the ticket held by agent session `sessionId`. */
+	release(ref: string, sessionId: number): Ticket {
+		const id = this.resolve(ref);
+		this.claims.release(id, sessionId);
+		return this.ticket(id);
 	}
 
 	/**
@@ -317,6 +347,19 @@ export class TicketManager {
 			);
 		}
 		return repo.id;
+	}
+
+	/** in_progress from a session claims; closed releases; other statuses keep the claim. */
+	private applyClaim(
+		id: number,
+		status: TicketStatus,
+		input: UpdateTicket,
+	): void {
+		if (status === IN_PROGRESS && input.sessionId !== undefined) {
+			this.claims.claim(id, input.sessionId, { force: input.force });
+		} else if (status === CLOSED) {
+			this.claims.releaseOnClose(id, input.sessionId ?? null);
+		}
 	}
 
 	private assertNoOpenChildren(id: number, ref: string): void {

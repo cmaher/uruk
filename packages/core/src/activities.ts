@@ -43,17 +43,7 @@ export class ActivityManager {
 			message: input.message,
 			meta,
 		};
-		this.db
-			.prepare(
-				"INSERT INTO activity (ticket_id, timestamp, author, message, meta_json) VALUES (?, ?, ?, ?, ?)",
-			)
-			.run(
-				this.tickets.resolve(ref),
-				activity.timestamp,
-				activity.author,
-				activity.message,
-				JSON.stringify(activity.meta),
-			);
+		insertActivity(this.db, this.tickets.resolve(ref), activity);
 		return activity;
 	}
 
@@ -61,4 +51,21 @@ export class ActivityManager {
 	list(ref: string, author?: string): Activity[] {
 		return selectActivities(this.db, this.tickets.resolve(ref), author);
 	}
+}
+
+/** Appends `activity` to the ticket with internal ID `ticketId`. */
+export function insertActivity(
+	db: Db,
+	ticketId: number,
+	activity: Activity,
+): void {
+	db.prepare(
+		"INSERT INTO activity (ticket_id, timestamp, author, message, meta_json) VALUES (?, ?, ?, ?, ?)",
+	).run(
+		ticketId,
+		activity.timestamp,
+		activity.author,
+		activity.message,
+		JSON.stringify(activity.meta),
+	);
 }

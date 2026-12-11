@@ -1,3 +1,4 @@
+import type { Clock } from "./agents/presence.js";
 import type { Db } from "./db.js";
 import type { TicketStatus } from "./model.js";
 import type { TicketManager } from "./tickets/manager.js";
@@ -11,6 +12,7 @@ export class ReadyManager {
 	constructor(
 		private readonly db: Db,
 		private readonly tickets: TicketManager,
+		private readonly clock: Clock,
 	) {}
 
 	/**
@@ -19,11 +21,16 @@ export class ReadyManager {
 	 */
 	ready(parentRef: string): Ticket[] {
 		const parentId = this.tickets.resolve(parentRef);
-		const tree = selectTree(this.db, parentId, [
-			{ sql: "t.id != ?", params: [parentId] },
-			{ sql: "t.status = ?", params: [OPEN] },
-			{ sql: "t.id NOT IN (SELECT id FROM blocked)", params: [] },
-		]);
+		const tree = selectTree(
+			this.db,
+			parentId,
+			[
+				{ sql: "t.id != ?", params: [parentId] },
+				{ sql: "t.status = ?", params: [OPEN] },
+				{ sql: "t.id NOT IN (SELECT id FROM blocked)", params: [] },
+			],
+			this.clock(),
+		);
 		// Array.prototype.sort is stable, so tree order survives within a priority.
 		return tree
 			.sort((a, b) => a.priority - b.priority)

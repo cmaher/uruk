@@ -1,0 +1,183 @@
+import { describe, expect, test } from "vitest";
+import { errorCode, testClock, testManagers } from "../testing.js";
+
+function setup() {
+	const clock = testClock();
+	const m = testManagers(clock);
+	m.projects.add({ key: "gs", name: "GS" });
+	m.repos.add("gs", { name: "app" });
+	m.tickets.create({ project: "gs", title: "t" });
+	const register = (id = "s1", pid = 100) =>
+		m.sessions.register({
+			harness: "claude",
+			harnessSessionId: id,
+			host: "mini",
+			pid,
+			cwd: "/w",
+		});
+	return { ...m, clock, register };
+}
+
+function claimCount(m: ReturnType<typeof setup>): number {
+	return (
+		m.db.prepare("SELECT count(*) AS n FROM ticket_claim").get() as {
+			n: number;
+		}
+	).n;
+}
+
+describe("AgentSessionManager", () => {
+	test("register creates a named session", () => {
+		const { sessions } = setup();
+		const s = sessions.register({
+			harness: "codex",
+			harnessSessionId: "abc",
+			host: "zaddy",
+			pid: 42,
+			cwd: "/src/app",
+			repo: { project: "gs", name: "app" },
+			branch: "main",
+		});
+		expect(s).toEqual({
+			id: 1,
+			name: "codex@zaddy#1",
+			harness: "codex",
+			harness_session_id: "abc",
+			host: "zaddy",
+			pid: 42,
+			cwd: "/src/app",
+			project: "gs",
+			repo: "app",
+			branch: "main",
+			started_at: "2026-01-01T00:00:00.000Z",
+			last_seen_at: "2026-01-01T00:00:00.000Z",
+			ended_at: null,
+			stale: false,
+		});
+	});
+
+	test("re-registering refreshes the existing session", () => {
+		const { sessions, clock, register } = setup();
+		const first = register();
+		clock.advance(5);
+		const again = sessions.register({
+			harness: "claude",
+			harnessSessionId: "s1",
+			host: "mini",
+			pid: 200,
+			cwd: "/other",
+			branch: "feat",
+		});
+		expect(again).toMatchObject({
+			id: first.id,
+			pid: 200,
+			cwd: "/other",
+			branch: "feat",
+			started_at: first.started_at,
+			last_seen_at: "2026-01-01T00:05:00.000Z",
+		});
+		expect(register("s1", 300).id).toBe(first.id);
+		expect(register("s2").id).not.toBe(first.id);
+	});
+
+	test("register rejects bad input", () => {
+		const { sessions } = setup();
+		const base = {
+			harness: "claude",
+			harnessSessionId: "x",
+			host: "mini",
+			pid: 1,
+			cwd: "/w",
+		};
+		const code = (over: object) =>
+			errorCode(() => sessions.register({ ...base, ...over }));
+		expect(code({ harness: "vim" })).toBe("invalid_argument");
+		expect(code({ host: " " })).toBe("invalid_argument");
+		expect(code({ pid: 0 })).toBe("invalid_argument");
+		expect(code({ repo: { project: "gs", name: "nope" } })).toBe(
+			"invalid_argument",
+		);
+		expect(code({ repo: { project: "zz", name: "app" } })).toBe("not_found");
+	});
+
+	test("heartbeat refreshes last_seen and reports revival from stale", () => {
+		const { sessions, clock, register } = setup();
+		const s = register();
+		clock.advance(30);
+		expect(sessions.get(s.id).stale).toBe(false);
+		expect(sessions.heartbeat(s.id)).toEqual({ revived: false });
+		clock.advance(31);
+		expect(sessions.get(s.id).stale).toBe(true);
+		expect(sessions.heartbeat(s.id)).toEqual({ revived: true });
+		expect(sessions.get(s.id)).toMatchObject({
+			stale: false,
+			last_seen_at: "2026-01-01T01:01:00.000Z",
+		});
+	});
+
+	test("end releases claims with an activity; ended sessions are not_found", () => {
+		const m = setup();
+		const s = m.register();
+		m.tickets.claim("gs-1", s.id);
+		const ended = m.sessions.end(s.id);
+		expect(ended.ended_at).toBe("2026-01-01T00:00:00.000Z");
+		expect(claimCount(m)).toBe(0);
+		expect(m.tickets.get("gs-1").claim).toBeNull();
+		expect(m.activities.list("gs-1").at(-1)).toMatchObject({
+			author: "claude@mini#1",
+			message: "released by claude@mini#1 (session ended)",
+		});
+		expect(errorCode(() => m.sessions.heartbeat(s.id))).toBe("not_found");
+		expect(errorCode(() => m.sessions.end(s.id))).toBe("not_found");
+		expect(errorCode(() => m.sessions.heartbeat(99))).toBe("not_found");
+		expect(m.register().ended_at).toBeNull();
+	});
+
+	test("list hides ended sessions, and stale ones unless asked", () => {
+		const { sessions, clock, register } = setup();
+		const a = register("a");
+		clock.advance(40);
+		const b = register("b");
+		const c = register("c");
+		sessions.end(c.id);
+		const ids = (includeStale?: boolean) =>
+			sessions.list({ includeStale }).map((s) => s.id);
+		expect(ids()).toEqual([b.id]);
+		expect(ids(true)).toEqual([a.id, b.id]);
+	});
+
+	test("findByPid matches sessions not ended on the host, newest first", () => {
+		const { sessions, clock, register } = setup();
+		const old = register("old", 7);
+		clock.advance(40);
+		expect(sessions.findByPid("mini", 7)?.id).toBe(old.id);
+		const reused = register("new", 7);
+		expect(sessions.findByPid("mini", 7)?.id).toBe(reused.id);
+		expect(sessions.findByPid("other", 7)).toBeNull();
+		sessions.end(reused.id);
+		sessions.end(old.id);
+		expect(sessions.findByPid("mini", 7)).toBeNull();
+	});
+
+	test("register prunes sessions ended or unseen for a day, with their claims", () => {
+		const m = setup();
+		const idle = m.register("idle");
+		const done = m.register("done");
+		m.tickets.claim("gs-1", idle.id);
+		m.sessions.end(done.id);
+		m.clock.advance(24 * 60 - 1);
+		const keep = m.register("keep");
+		expect(m.sessions.list({ includeStale: true }).map((s) => s.id)).toEqual([
+			idle.id,
+			keep.id,
+		]);
+		m.clock.advance(2);
+		m.register("keep");
+		expect(errorCode(() => m.sessions.get(idle.id))).toBe("not_found");
+		expect(errorCode(() => m.sessions.get(done.id))).toBe("not_found");
+		expect(claimCount(m)).toBe(0);
+		expect(m.activities.list("gs-1").at(-1)?.message).toBe(
+			"released by claude@mini#1 (session pruned)",
+		);
+	});
+});

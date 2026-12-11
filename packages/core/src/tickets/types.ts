@@ -1,3 +1,4 @@
+import type { TicketClaim } from "../agents/presence.js";
 import type { EdgeKind, Priority, TicketStatus, TicketType } from "../model.js";
 
 /** A ticket as clients see it: every reference is an external ID. */
@@ -23,6 +24,8 @@ export interface Ticket {
 	children_closed: number;
 	/** True when a chain of unclosed blockers leads to this ticket. */
 	blocked: boolean;
+	/** The agent session holding the ticket, if any. */
+	claim: TicketClaim | null;
 }
 
 /** A list entry; `depth` (0 = the root) is set only for tree listings. */
@@ -76,8 +79,16 @@ export interface UpdateTicket {
 	parent?: string | null | undefined;
 	repo?: string | null | undefined;
 	feature?: string | null | undefined;
-	/** Allow closing a ticket that has open or in-progress children. */
+	/**
+	 * Allow closing a ticket that has open or in-progress children, and take
+	 * the claim from a live holder when `sessionId` sets in_progress.
+	 */
 	force?: boolean | undefined;
+	/**
+	 * The agent session making the change: in_progress claims the ticket for
+	 * it, closed releases the claim (closing releases it without one too).
+	 */
+	sessionId?: number | undefined;
 }
 
 export interface ListTickets {

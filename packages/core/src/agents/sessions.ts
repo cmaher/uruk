@@ -1,0 +1,243 @@
+/**
+ * `agent_session`: one row per harness session, registered and kept alive by
+ * hooks. Stale after `STALE_AFTER_MS` without a heartbeat (its claims can then
+ * be taken); ended or unseen sessions are pruned on register.
+ */
+import { insertActivity } from "../activities.js";
+import type { Db } from "../db.js";
+import { UrukError } from "../errors.js";
+import { type AgentHarness, parseHarness } from "../model.js";
+import type { ProjectManager } from "../projects.js";
+import type { RepoManager } from "../repos.js";
+import {
+	before,
+	type Clock,
+	isStale,
+	PRUNE_AFTER_MS,
+	STALE_AFTER_MS,
+	sessionName,
+} from "./presence.js";
+
+export interface AgentSession {
+	id: number;
+	/** `<harness>@<host>#<id>` */
+	name: string;
+	harness: AgentHarness;
+	harness_session_id: string;
+	host: string;
+	pid: number;
+	cwd: string;
+	/** Project key and repo name of the registered repo, if any. */
+	project: string | null;
+	repo: string | null;
+	branch: string | null;
+	started_at: string;
+	last_seen_at: string;
+	ended_at: string | null;
+	stale: boolean;
+}
+
+export interface RegisterSession {
+	harness: string;
+	harnessSessionId: string;
+	host: string;
+	pid: number;
+	cwd: string;
+	repo?: { project: string; name: string } | undefined;
+	branch?: string | null | undefined;
+}
+
+export interface ListSessions {
+	/** Include stale sessions; ended sessions are never listed. */
+	includeStale?: boolean | undefined;
+}
+
+type SessionRow = Omit<AgentSession, "name" | "stale">;
+
+const SELECT_SESSION = `SELECT s.id, s.harness, s.harness_session_id, s.host, s.pid, s.cwd,
+	(SELECT p.key FROM repo r JOIN project p ON p.id = r.project_id WHERE r.id = s.repo_id) AS project,
+	(SELECT r.name FROM repo r WHERE r.id = s.repo_id) AS repo,
+	s.branch, s.started_at, s.last_seen_at, s.ended_at
+	FROM agent_session s`;
+
+export class AgentSessionManager {
+	constructor(
+		private readonly db: Db,
+		private readonly projects: ProjectManager,
+		private readonly repos: RepoManager,
+		private readonly clock: Clock,
+	) {}
+
+	/**
+	 * Registers a session, or refreshes (and un-ends) the one with the same
+	 * harness, harness session id and host. Prunes old sessions first.
+	 */
+	register(input: RegisterSession): AgentSession {
+		const harness = parseHarness(input.harness);
+		const required: [string, string][] = [
+			["harness session id", input.harnessSessionId],
+			["host", input.host],
+			["cwd", input.cwd],
+		];
+		for (const [field, value] of required) {
+			if (value.trim() === "") {
+				throw new UrukError("invalid_argument", `${field} must not be empty`);
+			}
+		}
+		if (!Number.isInteger(input.pid) || input.pid <= 0) {
+			throw new UrukError(
+				"invalid_argument",
+				`pid must be a positive integer: ${input.pid}`,
+			);
+		}
+		const repoId = input.repo ? this.repoId(input.repo) : null;
+		const at = this.clock().toISOString();
+		const id = this.db.transaction(() => {
+			this.prune();
+			const row = this.db
+				.prepare(
+					`INSERT INTO agent_session (harness, harness_session_id, host, pid, cwd, repo_id, branch,
+					   started_at, last_seen_at)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+					 ON CONFLICT (harness, harness_session_id, host) DO UPDATE SET
+					   pid = excluded.pid, cwd = excluded.cwd, repo_id = excluded.repo_id,
+					   branch = excluded.branch, last_seen_at = excluded.last_seen_at, ended_at = NULL
+					 RETURNING id`,
+				)
+				.get(
+					harness,
+					input.harnessSessionId,
+					input.host,
+					input.pid,
+					input.cwd,
+					repoId,
+					input.branch ?? null,
+					at,
+					at,
+				) as { id: number };
+			return row.id;
+		})();
+		return this.get(id);
+	}
+
+	/** Marks the session seen now; `revived` when it had gone stale. */
+	heartbeat(id: number): { revived: boolean } {
+		const session = this.live(id);
+		this.db
+			.prepare("UPDATE agent_session SET last_seen_at = ? WHERE id = ?")
+			.run(this.clock().toISOString(), id);
+		return { revived: session.stale };
+	}
+
+	/** Ends the session and releases its claims. */
+	end(id: number): AgentSession {
+		const session = this.live(id);
+		this.db.transaction(() => {
+			this.releaseAll(session, "session ended");
+			this.db
+				.prepare("UPDATE agent_session SET ended_at = ? WHERE id = ?")
+				.run(this.clock().toISOString(), id);
+		})();
+		return this.get(id);
+	}
+
+	/** Sessions not ended, oldest first; stale ones only with `includeStale`. */
+	list(options: ListSessions = {}): AgentSession[] {
+		const rows = this.db
+			.prepare(
+				`${SELECT_SESSION} WHERE s.ended_at IS NULL AND (? OR s.last_seen_at >= ?) ORDER BY s.id`,
+			)
+			.all(
+				options.includeStale ? 1 : 0,
+				before(this.clock(), STALE_AFTER_MS),
+			) as SessionRow[];
+		return rows.map((row) => this.toSession(row));
+	}
+
+	/**
+	 * The session not ended whose harness process is `pid` on `host`; the most
+	 * recently seen when a reused pid matches several. Null when none.
+	 */
+	findByPid(host: string, pid: number): AgentSession | null {
+		const row = this.db
+			.prepare(
+				`${SELECT_SESSION} WHERE s.host = ? AND s.pid = ? AND s.ended_at IS NULL
+				 ORDER BY s.last_seen_at DESC, s.id DESC LIMIT 1`,
+			)
+			.get(host, pid) as SessionRow | undefined;
+		return row ? this.toSession(row) : null;
+	}
+
+	get(id: number): AgentSession {
+		const row = this.db.prepare(`${SELECT_SESSION} WHERE s.id = ?`).get(id) as
+			| SessionRow
+			| undefined;
+		if (!row) throw new UrukError("not_found", `session ${id} not found`);
+		return this.toSession(row);
+	}
+
+	/** A session that has not ended; not_found otherwise. */
+	live(id: number): AgentSession {
+		const session = this.get(id);
+		if (session.ended_at !== null) {
+			throw new UrukError("not_found", `session ${session.name} has ended`);
+		}
+		return session;
+	}
+
+	/** Deletes sessions ended, or unseen, for `PRUNE_AFTER_MS`, releasing their claims. */
+	private prune(): void {
+		const cutoff = before(this.clock(), PRUNE_AFTER_MS);
+		const rows = this.db
+			.prepare(
+				`${SELECT_SESSION} WHERE s.ended_at < ? OR s.last_seen_at < ? ORDER BY s.id`,
+			)
+			.all(cutoff, cutoff) as SessionRow[];
+		const remove = this.db.prepare("DELETE FROM agent_session WHERE id = ?");
+		for (const row of rows) {
+			this.releaseAll(this.toSession(row), "session pruned");
+			remove.run(row.id);
+		}
+	}
+
+	/** Releases every claim `session` holds, noting `reason` on each ticket. */
+	private releaseAll(session: AgentSession, reason: string): void {
+		const claims = this.db
+			.prepare("SELECT ticket_id FROM ticket_claim WHERE session_id = ?")
+			.all(session.id) as { ticket_id: number }[];
+		const timestamp = this.clock().toISOString();
+		for (const { ticket_id } of claims) {
+			insertActivity(this.db, ticket_id, {
+				timestamp,
+				author: session.name,
+				message: `released by ${session.name} (${reason})`,
+				meta: {},
+			});
+		}
+		this.db
+			.prepare("DELETE FROM ticket_claim WHERE session_id = ?")
+			.run(session.id);
+	}
+
+	private repoId(repo: { project: string; name: string }): number {
+		const found = this.repos.find(
+			this.projects.row(repo.project).id,
+			repo.name,
+		);
+		if (!found) {
+			throw new UrukError(
+				"invalid_argument",
+				`repo ${repo.name} does not belong to project ${repo.project}`,
+			);
+		}
+		return found.id;
+	}
+
+	private toSession(row: SessionRow): AgentSession {
+		return {
+			...row,
+			name: sessionName(row.harness, row.host, row.id),
+			stale: isStale(row.last_seen_at, this.clock()),
+		};
+	}
+}

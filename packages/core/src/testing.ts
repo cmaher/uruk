@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Clock } from "./agents/presence.js";
 import { type Db, openDatabase } from "./db.js";
 import { UrukError } from "./errors.js";
 import { createManagers, type Managers } from "./managers.js";
@@ -19,10 +20,22 @@ export function testDb(): Db {
 	return db;
 }
 
-/** Every manager over a fresh test DB, plus the DB itself. */
-export function testManagers(): Managers & { db: Db } {
+/** Every manager over a fresh test DB (and `clock`, if given), plus the DB itself. */
+export function testManagers(clock?: Clock): Managers & { db: Db } {
 	const db = testDb();
-	return { db, ...createManagers(db) };
+	return { db, ...createManagers(db, clock) };
+}
+
+/** A clock tests move by hand: `clock()` is now, `clock.advance(minutes)` moves it on. */
+export function testClock(
+	start = "2026-01-01T00:00:00.000Z",
+): Clock & { advance(minutes: number): void } {
+	let at = Date.parse(start);
+	return Object.assign(() => new Date(at), {
+		advance(minutes: number) {
+			at += minutes * 60 * 1000;
+		},
+	});
 }
 
 /** The `UrukError` code `fn` throws; fails when it throws nothing or something else. */

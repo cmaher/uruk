@@ -48,6 +48,21 @@ export function parseTicketStatus(value: string): TicketStatus {
 	return value as TicketStatus;
 }
 
+/** Agent harnesses whose sessions register with uruk. */
+export const AGENT_HARNESSES = ["claude", "codex", "agy"] as const;
+export type AgentHarness = (typeof AGENT_HARNESSES)[number];
+
+/** Checks that `value` is an agent harness. */
+export function parseHarness(value: string): AgentHarness {
+	if (!(AGENT_HARNESSES as readonly string[]).includes(value)) {
+		throw new UrukError(
+			"invalid_argument",
+			`unknown harness: ${value} (expected one of ${AGENT_HARNESSES.join(", ")})`,
+		);
+	}
+	return value as AgentHarness;
+}
+
 /** Status of features and roadmaps. */
 export const PLAN_STATUSES = [
 	"backlog",

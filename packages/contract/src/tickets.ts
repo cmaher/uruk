@@ -26,6 +26,24 @@ export const ticketRef = z.string().min(1);
 /** A feature (`F-3`) or roadmap (`R-1`) external ID. */
 export const planRef = z.string().min(1);
 
+/** Mirrors core's `AGENT_HARNESSES`. */
+export const AGENT_HARNESSES = ["claude", "codex", "agy"] as const;
+export const agentHarnessSchema = z.enum(AGENT_HARNESSES);
+
+/** The agent session holding a ticket. */
+export const ticketClaimSchema = z.object({
+	/** The session's number (the `#<n>` in its name). */
+	session: z.number().int(),
+	/** `<harness>@<host>#<session>` */
+	name: z.string(),
+	harness: agentHarnessSchema,
+	host: z.string(),
+	last_seen_at: timestamp,
+	/** No heartbeat for 30 minutes: another session may take the ticket. */
+	stale: z.boolean(),
+});
+export type TicketClaim = z.infer<typeof ticketClaimSchema>;
+
 export const ticketSchema = z.object({
 	id: z.string(),
 	project: projectKey,
@@ -45,6 +63,7 @@ export const ticketSchema = z.object({
 	children_closed: z.number().int(),
 	/** True when any transitive blocker is not closed. */
 	blocked: z.boolean(),
+	claim: ticketClaimSchema.nullable(),
 });
 export type Ticket = z.infer<typeof ticketSchema>;
 

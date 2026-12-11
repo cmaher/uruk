@@ -1,4 +1,7 @@
 import { ActivityManager } from "./activities.js";
+import { ClaimManager } from "./agents/claims.js";
+import { type Clock, systemClock } from "./agents/presence.js";
+import { AgentSessionManager } from "./agents/sessions.js";
 import { BrainIndexManager } from "./brain-index.js";
 import { BrainLinkManager } from "./brain-links.js";
 import { BrainManager } from "./brains.js";
@@ -17,6 +20,8 @@ import { TicketManager } from "./tickets/manager.js";
 import { ViewManager } from "./views.js";
 
 export interface Managers {
+	sessions: AgentSessionManager;
+	claims: ClaimManager;
 	brains: BrainManager;
 	brainIndex: BrainIndexManager;
 	brainLinks: BrainLinkManager;
@@ -35,16 +40,20 @@ export interface Managers {
 	settings: SettingsManager;
 }
 
-/** The composition root: wires every manager over one DB handle. */
-export function createManagers(db: Db): Managers {
+/** The composition root: wires every manager over one DB handle and clock. */
+export function createManagers(db: Db, clock: Clock = systemClock): Managers {
 	const brains = new BrainManager(db);
 	const projects = new ProjectManager(db, brains);
 	const repos = new RepoManager(db, projects);
-	const tickets = new TicketManager(db, projects, repos);
+	const sessions = new AgentSessionManager(db, projects, repos, clock);
+	const claims = new ClaimManager(db, sessions, clock);
+	const tickets = new TicketManager(db, projects, repos, claims, clock);
 	const roadmaps = new RoadmapManager(db);
 	const brainLinks = new BrainLinkManager(db, brains);
 	const settings = new SettingsManager(db);
 	return {
+		sessions,
+		claims,
 		brains,
 		brainIndex: new BrainIndexManager(db, brains, projects),
 		brainLinks,
@@ -55,7 +64,7 @@ export function createManagers(db: Db): Managers {
 		graph: new GraphManager(db, tickets),
 		meta: new MetaManager(db, tickets),
 		activities: new ActivityManager(db, tickets),
-		ready: new ReadyManager(db, tickets),
+		ready: new ReadyManager(db, tickets, clock),
 		features: new FeatureManager(db, roadmaps),
 		roadmaps,
 		importer: new ImportManager(db, projects, tickets),

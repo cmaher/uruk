@@ -1,0 +1,115 @@
+/**
+ * `ticket_claim`: which agent session holds a ticket (at most one, enforced by
+ * the primary key). Works on internal ticket IDs: `TicketManager` resolves
+ * refs and calls in here, so this manager does not depend on it.
+ */
+import { insertActivity } from "../activities.js";
+import type { Db } from "../db.js";
+import { UrukError } from "../errors.js";
+import { externalIdSql } from "../tickets/rollups.js";
+import type { Clock } from "./presence.js";
+import type { AgentSession, AgentSessionManager } from "./sessions.js";
+
+export interface ClaimOptions {
+	/** Take the ticket even from a live holder. */
+	force?: boolean | undefined;
+}
+
+export class ClaimManager {
+	constructor(
+		private readonly db: Db,
+		private readonly sessions: AgentSessionManager,
+		private readonly clock: Clock,
+	) {}
+
+	/**
+	 * Gives the ticket to `sessionId`. Re-claiming is a no-op; a live holder is
+	 * a `conflict` unless `force`; a stale holder is taken over.
+	 */
+	claim(ticketId: number, sessionId: number, options: ClaimOptions = {}): void {
+		const session = this.sessions.live(sessionId);
+		const holder = this.holder(ticketId);
+		if (holder?.id === session.id) return;
+		if (holder && !holder.stale && !options.force) {
+			throw new UrukError("conflict", this.heldMessage(ticketId, holder));
+		}
+		const at = this.clock().toISOString();
+		this.db.transaction(() => {
+			this.db
+				.prepare(
+					`INSERT INTO ticket_claim (ticket_id, session_id, claimed_at) VALUES (?, ?, ?)
+					 ON CONFLICT (ticket_id) DO UPDATE SET session_id = excluded.session_id,
+					   claimed_at = excluded.claimed_at`,
+				)
+				.run(ticketId, session.id, at);
+			const message = holder
+				? `taken over from ${holder.name} by ${session.name}`
+				: `claimed by ${session.name}`;
+			this.note(ticketId, session.name, message);
+		})();
+	}
+
+	/**
+	 * Releases the ticket held by `sessionId`; a no-op when unheld, a
+	 * `conflict` when another session holds it.
+	 */
+	release(ticketId: number, sessionId: number): void {
+		const session = this.sessions.live(sessionId);
+		const holder = this.holder(ticketId);
+		if (!holder) return;
+		if (holder.id !== session.id) {
+			throw new UrukError("conflict", this.heldMessage(ticketId, holder));
+		}
+		this.drop(ticketId, session.name, `released by ${session.name}`);
+	}
+
+	/** Releases whoever holds the ticket, because `closer` (null: no session) closed it. */
+	releaseOnClose(ticketId: number, closer: number | null): void {
+		const holder = this.holder(ticketId);
+		if (!holder) return;
+		if (closer === null) {
+			this.drop(ticketId, holder.name, `released from ${holder.name} on close`);
+			return;
+		}
+		const name = this.sessions.live(closer).name;
+		this.drop(ticketId, name, `released by ${name}`);
+	}
+
+	/** The session holding the ticket, or null. */
+	holder(ticketId: number): AgentSession | null {
+		const row = this.db
+			.prepare("SELECT session_id FROM ticket_claim WHERE ticket_id = ?")
+			.get(ticketId) as { session_id: number } | undefined;
+		return row ? this.sessions.get(row.session_id) : null;
+	}
+
+	private drop(ticketId: number, author: string, message: string): void {
+		this.db.transaction(() => {
+			this.db
+				.prepare("DELETE FROM ticket_claim WHERE ticket_id = ?")
+				.run(ticketId);
+			this.note(ticketId, author, message);
+		})();
+	}
+
+	private note(ticketId: number, author: string, message: string): void {
+		insertActivity(this.db, ticketId, {
+			timestamp: this.clock().toISOString(),
+			author,
+			message,
+			meta: {},
+		});
+	}
+
+	private heldMessage(ticketId: number, holder: AgentSession): string {
+		const { ref } = this.db
+			.prepare(
+				`SELECT ${externalIdSql("t")} AS ref FROM ticket t WHERE t.id = ?`,
+			)
+			.get(ticketId) as { ref: string };
+		const minutes = Math.floor(
+			(this.clock().getTime() - Date.parse(holder.last_seen_at)) / 60000,
+		);
+		return `${ref} is held by ${holder.name}, last seen ${minutes}m ago`;
+	}
+}

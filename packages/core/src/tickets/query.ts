@@ -105,6 +105,7 @@ export function queryTickets(
 	query: TicketQuery,
 	page: QueryPage,
 	refs: QueryRefs,
+	at: Date,
 ): QueryResult {
 	const limit = page.limit ?? DEFAULT_QUERY_LIMIT;
 	const offset = page.offset ?? 0;
@@ -114,7 +115,7 @@ export function queryTickets(
 	if (!Number.isInteger(offset) || offset < 0) {
 		throw new UrukError("invalid_argument", `offset must be >= 0: ${offset}`);
 	}
-	const clause = whereClause(conditions(query, refs, Date.now()));
+	const clause = whereClause(conditions(query, refs, at.getTime()));
 	const sort = query.sort ?? { field: "priority", desc: false };
 	const order = [
 		`${SORT_SQL[sort.field]} ${sort.desc ? "DESC" : "ASC"}`,
@@ -136,7 +137,7 @@ export function queryTickets(
 				 SELECT count(*) AS n FROM ticket t ${clause.sql}`,
 			)
 			.get(...clause.params) as { n: number };
-		return { tickets: rows.map(toTicket), total: n };
+		return { tickets: rows.map((row) => toTicket(row, at)), total: n };
 	})();
 }
 

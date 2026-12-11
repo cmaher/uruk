@@ -45,6 +45,14 @@ const ticket = {
 	children_total: 2,
 	children_closed: 1,
 	blocked: false,
+	claim: {
+		session: 3,
+		name: "claude@mini#3",
+		harness: "claude",
+		host: "mini",
+		last_seen_at: now,
+		stale: false,
+	},
 };
 const ticketCounts = { open: 1, in_progress: 0, in_review: 2, closed: 3 };
 const feature = {

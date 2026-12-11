@@ -1,3 +1,4 @@
+import { CLAIM_JSON_SQL, toClaim } from "../agents/presence.js";
 import type { EdgeKind, TicketStatus } from "../model.js";
 import type { TicketListItem } from "./types.js";
 
@@ -21,7 +22,8 @@ export function externalIdSql(alias: string): string {
 
 /**
  * Columns of a client-facing ticket plus its rollups, over `ticket t`.
- * Needs `blocked` in the WITH clause; `internal_id` is dropped by `toTicket`.
+ * Needs `blocked` in the WITH clause; `internal_id` is dropped by `toTicket`,
+ * which parses `claim`.
  */
 export const TICKET_SELECT = `SELECT
 	t.id AS internal_id,
@@ -33,16 +35,24 @@ export const TICKET_SELECT = `SELECT
 	t.type, t.status, t.priority, t.rank, t.title, t.body, t.branch, t.created_at, t.updated_at,
 	(SELECT count(*) FROM ticket c WHERE c.parent_id = t.id) AS children_total,
 	(SELECT count(*) FROM ticket c WHERE c.parent_id = t.id AND c.status = '${CLOSED}') AS children_closed,
-	t.id IN (SELECT id FROM blocked) AS blocked`;
+	t.id IN (SELECT id FROM blocked) AS blocked,
+	${CLAIM_JSON_SQL} AS claim`;
 
-export interface TicketQueryRow extends Omit<TicketListItem, "blocked"> {
+export interface TicketQueryRow
+	extends Omit<TicketListItem, "blocked" | "claim"> {
 	internal_id: number;
 	blocked: 0 | 1;
+	claim: string | null;
 }
 
-export function toTicket(row: TicketQueryRow): TicketListItem {
-	const { internal_id: _, blocked, depth, ...rest } = row;
-	const ticket: TicketListItem = { ...rest, blocked: blocked === 1 };
+/** The client view of a row; `at` (now) decides whether its claim is stale. */
+export function toTicket(row: TicketQueryRow, at: Date): TicketListItem {
+	const { internal_id: _, blocked, claim, depth, ...rest } = row;
+	const ticket: TicketListItem = {
+		...rest,
+		blocked: blocked === 1,
+		claim: toClaim(claim, at),
+	};
 	if (depth !== undefined && depth !== null) ticket.depth = depth;
 	return ticket;
 }

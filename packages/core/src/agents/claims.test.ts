@@ -1,0 +1,171 @@
+import { describe, expect, test } from "vitest";
+import { errorCode, testClock, testManagers } from "../testing.js";
+import { parseTicketQuery } from "../tickets/query.js";
+
+function setup() {
+	const clock = testClock();
+	const m = testManagers(clock);
+	m.projects.add({ key: "gs" });
+	m.tickets.create({ project: "gs", title: "t" });
+	const session = (id: string) =>
+		m.sessions.register({
+			harness: "claude",
+			harnessSessionId: id,
+			host: "mini",
+			pid: 1,
+			cwd: "/w",
+		}).id;
+	const messages = () => m.activities.list("gs-1").map((a) => a.message);
+	return { ...m, clock, session, messages };
+}
+
+describe("ClaimManager", () => {
+	test("claim shows on ticket output and writes an activity", () => {
+		const { tickets, session, messages } = setup();
+		expect(tickets.get("gs-1").claim).toBeNull();
+		const a = session("a");
+		expect(tickets.claim("gs-1", a).claim).toEqual({
+			session: a,
+			name: "claude@mini#1",
+			harness: "claude",
+			host: "mini",
+			last_seen_at: "2026-01-01T00:00:00.000Z",
+			stale: false,
+		});
+		expect(tickets.list({ all: true })[0]?.claim?.name).toBe("claude@mini#1");
+		expect(tickets.query(parseTicketQuery("")).tickets[0]?.claim?.session).toBe(
+			a,
+		);
+		expect(messages()).toEqual(["claimed by claude@mini#1"]);
+	});
+
+	test("re-claiming by the holder is a no-op", () => {
+		const { tickets, session, messages } = setup();
+		const a = session("a");
+		tickets.claim("gs-1", a);
+		tickets.claim("gs-1", a);
+		expect(messages()).toEqual(["claimed by claude@mini#1"]);
+	});
+
+	test("a live holder is a conflict unless forced", () => {
+		const { tickets, clock, session, messages } = setup();
+		const a = session("a");
+		const b = session("b");
+		tickets.claim("gs-1", a);
+		clock.advance(12);
+		expect(() => tickets.claim("gs-1", b)).toThrow(
+			"gs-1 is held by claude@mini#1, last seen 12m ago",
+		);
+		expect(errorCode(() => tickets.claim("gs-1", b))).toBe("conflict");
+		expect(tickets.claim("gs-1", b, { force: true }).claim?.session).toBe(b);
+		expect(messages()).toEqual([
+			"claimed by claude@mini#1",
+			"taken over from claude@mini#1 by claude@mini#2",
+		]);
+	});
+
+	test("a stale holder is taken over without force", () => {
+		const { tickets, clock, session, messages } = setup();
+		const a = session("a");
+		tickets.claim("gs-1", a);
+		clock.advance(31);
+		expect(tickets.get("gs-1").claim?.stale).toBe(true);
+		const b = session("b");
+		expect(tickets.claim("gs-1", b).claim).toMatchObject({
+			session: b,
+			stale: false,
+		});
+		expect(messages().at(-1)).toBe(
+			"taken over from claude@mini#1 by claude@mini#2",
+		);
+	});
+
+	test("release by the holder; conflict for others; no-op when unheld", () => {
+		const { tickets, session, messages } = setup();
+		const a = session("a");
+		const b = session("b");
+		expect(tickets.release("gs-1", a).claim).toBeNull();
+		tickets.claim("gs-1", a);
+		expect(errorCode(() => tickets.release("gs-1", b))).toBe("conflict");
+		expect(tickets.release("gs-1", a).claim).toBeNull();
+		expect(messages()).toEqual([
+			"claimed by claude@mini#1",
+			"released by claude@mini#1",
+		]);
+	});
+
+	test("ended or unknown sessions cannot claim", () => {
+		const { tickets, sessions, session } = setup();
+		const a = session("a");
+		sessions.end(a);
+		expect(errorCode(() => tickets.claim("gs-1", a))).toBe("not_found");
+		expect(errorCode(() => tickets.claim("gs-1", 99))).toBe("not_found");
+	});
+
+	test("session end releases its claims", () => {
+		const { tickets, sessions, session } = setup();
+		const a = session("a");
+		tickets.claim("gs-1", a);
+		sessions.end(a);
+		expect(tickets.get("gs-1").claim).toBeNull();
+	});
+});
+
+describe("status-driven claiming", () => {
+	test("in_progress with a session claims; in_review keeps; closed releases", () => {
+		const { tickets, session, messages } = setup();
+		const a = session("a");
+		tickets.update("gs-1", { status: "in_progress", sessionId: a });
+		expect(tickets.get("gs-1").claim?.session).toBe(a);
+		tickets.update("gs-1", { status: "in_review", sessionId: a });
+		expect(tickets.get("gs-1").claim?.session).toBe(a);
+		tickets.update("gs-1", { status: "open" });
+		expect(tickets.get("gs-1").claim?.session).toBe(a);
+		const closed = tickets.update("gs-1", { status: "closed", sessionId: a });
+		expect(closed.claim).toBeNull();
+		expect(messages()).toEqual([
+			"claimed by claude@mini#1",
+			"released by claude@mini#1",
+		]);
+	});
+
+	test("in_progress without a session claims nothing", () => {
+		const { tickets } = setup();
+		expect(tickets.update("gs-1", { status: "in_progress" }).claim).toBeNull();
+	});
+
+	test("closing without a session releases the holder", () => {
+		const { tickets, session, messages } = setup();
+		const a = session("a");
+		tickets.claim("gs-1", a);
+		expect(tickets.update("gs-1", { status: "closed" }).claim).toBeNull();
+		expect(messages().at(-1)).toBe("released from claude@mini#1 on close");
+	});
+
+	test("a conflicting claim leaves the ticket unchanged; force takes it", () => {
+		const { tickets, session } = setup();
+		const a = session("a");
+		const b = session("b");
+		tickets.claim("gs-1", a);
+		const update = {
+			status: "in_progress",
+			title: "new",
+			sessionId: b,
+		} as const;
+		expect(errorCode(() => tickets.update("gs-1", update))).toBe("conflict");
+		expect(tickets.get("gs-1")).toMatchObject({ status: "open", title: "t" });
+		const forced = tickets.update("gs-1", { ...update, force: true });
+		expect(forced).toMatchObject({ status: "in_progress", title: "new" });
+		expect(forced.claim?.session).toBe(b);
+	});
+
+	test("deleting the ticket drops its claim", () => {
+		const { tickets, projects, session, db } = setup();
+		tickets.claim("gs-1", session("a"));
+		projects.update("gs", { archived: true });
+		projects.delete("gs");
+		expect(db.prepare("SELECT count(*) AS n FROM ticket_claim").get()).toEqual({
+			n: 0,
+		});
+	});
+});

@@ -17,7 +17,11 @@ import type {
 } from "./types.js";
 
 /** Tickets matching every condition, ordered by priority then rank. */
-export function selectTickets(db: Db, where: Condition[]): TicketListItem[] {
+export function selectTickets(
+	db: Db,
+	where: Condition[],
+	at: Date,
+): TicketListItem[] {
 	const clause = whereClause(where);
 	const rows = db
 		.prepare(
@@ -26,7 +30,7 @@ export function selectTickets(db: Db, where: Condition[]): TicketListItem[] {
 			 ORDER BY t.priority, t.rank, t.id`,
 		)
 		.all(...clause.params) as TicketQueryRow[];
-	return rows.map(toTicket);
+	return rows.map((row) => toTicket(row, at));
 }
 
 /**
@@ -37,6 +41,7 @@ export function selectTree(
 	db: Db,
 	rootId: number,
 	where: Condition[],
+	at: Date,
 ): TicketListItem[] {
 	const clause = whereClause(where);
 	// Ranks use only [0-9A-Za-z], all of which sort after '/', so ordering by
@@ -55,7 +60,7 @@ export function selectTree(
 			 ORDER BY tree.path, t.id`,
 		)
 		.all(rootId, ...clause.params) as TicketQueryRow[];
-	return rows.map(toTicket);
+	return rows.map((row) => toTicket(row, at));
 }
 
 /**
