@@ -43,6 +43,12 @@ export async function runEvent(
 	const { data } = await deps.client.call(routes.heartbeatSession, {
 		params: { id: String(session.id) },
 	});
+	// A resumed conversation (agy fires no SessionStart then) runs under a new
+	// harness process: point the session at it, so CLI calls inside find it.
+	const pid = await harnessPid(adapter, deps);
+	if (pid !== null && pid !== session.pid) {
+		await register(adapter, input, deps, pid);
+	}
 	if (!data.revived) return [];
 	return [
 		`Your uruk session ${session.name} had lapsed (no heartbeat for 30 minutes) and is live again; other sessions could take its claims meanwhile.`,
@@ -50,16 +56,26 @@ export async function runEvent(
 	];
 }
 
-/** Registers (or refreshes) the session for the nearest harness ancestor. */
+/** The nearest ancestor that is the harness process, or null. */
+async function harnessPid(
+	adapter: HarnessAdapter,
+	deps: FlowDeps,
+): Promise<number | null> {
+	const proc = (await deps.ancestry()).find(
+		(p) => p.name === adapter.processName,
+	);
+	return proc?.pid ?? null;
+}
+
+/** Registers (or refreshes) the session for harness process `pid` (default: the nearest). */
 async function register(
 	adapter: HarnessAdapter,
 	input: HookInput,
 	deps: FlowDeps,
+	knownPid?: number,
 ): Promise<AgentSession> {
-	const harnessProc = (await deps.ancestry()).find(
-		(p) => p.name === adapter.processName,
-	);
-	if (!harnessProc) {
+	const pid = knownPid ?? (await harnessPid(adapter, deps));
+	if (pid === null) {
 		throw new Error(
 			`no ancestor process named ${adapter.processName} for ${describe(adapter, input)}`,
 		);
@@ -75,7 +91,7 @@ async function register(
 			harness: adapter.harness,
 			harness_session_id: input.harnessSessionId,
 			host: deps.host,
-			pid: harnessProc.pid,
+			pid,
 			cwd: input.cwd,
 			repo,
 			branch: repo ? await deps.branch(input.cwd) : undefined,

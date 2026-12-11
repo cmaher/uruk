@@ -26,6 +26,8 @@ export interface HookTest {
 	/** Runs the hook with `fixture` as stdin (its `/work` paths become `work`). */
 	hook(harness: string, event: string, fixture: string): Promise<string>;
 	stop(): Promise<void>;
+	/** Moves the fake harness process to `pid` (a resumed conversation). */
+	setHarnessPid(pid: number): void;
 }
 
 /** Per test: a fresh home with a running server, a registered project and repo. */
@@ -49,6 +51,7 @@ export function useHookTest(processName: string): () => HookTest {
 			params: { key: "gs" },
 			body: { name: "app", path: "." },
 		});
+		let harnessPid = HARNESS_PID;
 		const env = (fixture: string): HookEnv => ({
 			client: () => client,
 			stdin: async () => fixtureText(fixture, work),
@@ -57,7 +60,7 @@ export function useHookTest(processName: string): () => HookTest {
 				host: "mini",
 				ancestry: async () => [
 					{ pid: 100, name: "zsh" },
-					{ pid: HARNESS_PID, name: processName },
+					{ pid: harnessPid, name: processName },
 					{ pid: 1000, name: "login" },
 				],
 				branch: async () => "main",
@@ -68,6 +71,9 @@ export function useHookTest(processName: string): () => HookTest {
 			work,
 			client,
 			hook: (harness, event, fixture) => runHook(harness, event, env(fixture)),
+			setHarnessPid(pid) {
+				harnessPid = pid;
+			},
 			async stop() {
 				await server?.close();
 				server = undefined;

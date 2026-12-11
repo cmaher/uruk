@@ -23,6 +23,7 @@ import {
 	UnreachableError,
 	UsageError,
 } from "./errors.js";
+import { hookArgv, readStdin, runHookArgs, urukHome } from "./hooks/index.js";
 import { nonEmpty } from "./options.js";
 import { exitQuietlyOnEpipe, OUTPUT_FORMATS, outputFormat } from "./output.js";
 import { isLocalOnly, resolveTarget, type Target } from "./remote.js";
@@ -133,6 +134,19 @@ async function main(argv: readonly string[]): Promise<number> {
 		format: () => "text",
 		cwd: process.cwd(),
 	};
+	// A hook must never fail its harness (Claude Code reads exit 2 as "block"):
+	// it bypasses commander, so bad args or OUTPUT_FORMAT are logged, not errors.
+	const hookArgs = hookArgv(argv);
+	if (hookArgs) {
+		process.stdout.write(
+			await runHookArgs(hookArgs, {
+				client: () => ctx.client,
+				stdin: readStdin,
+				home: urukHome(),
+			}),
+		);
+		return EXIT.ok;
+	}
 	try {
 		const program = buildProgram(ctx);
 		if (argv.includes("--describe")) {

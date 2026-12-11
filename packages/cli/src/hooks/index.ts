@@ -63,6 +63,39 @@ export async function runHook(
 	}
 }
 
+/**
+ * The arguments after `agent hook` when argv runs a hook (any `--output`
+ * dropped: hooks print the harness's format), else null. `--help` and
+ * `--describe` go to commander.
+ */
+export function hookArgv(argv: readonly string[]): string[] | null {
+	if (argv.some((a) => ["--help", "-h", "--describe"].includes(a))) return null;
+	const args: string[] = [];
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i] as string;
+		if (arg === "--output") i++;
+		else if (!arg.startsWith("--output=")) args.push(arg);
+	}
+	return args[0] === "agent" && args[1] === "hook" ? args.slice(2) : null;
+}
+
+/** `runHook` for `agent hook <harness> <event>`; any other argument count is a logged failure. */
+export async function runHookArgs(
+	args: readonly string[],
+	env: HookEnv,
+): Promise<string> {
+	const [harness = "", event = ""] = args;
+	if (args.length !== 2) {
+		logFailure(
+			env.home,
+			`agent hook ${args.join(" ")}`.trim(),
+			new Error("expected `agent hook <harness> <event>`"),
+		);
+		return "";
+	}
+	return runHook(harness, event, env);
+}
+
 export function hookLogPath(home: string): string {
 	return join(home, "hook.log");
 }

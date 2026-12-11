@@ -159,24 +159,70 @@ test("failures print nothing and append a line to hook.log", async () => {
 	expect(log[2]).toContain("claude stop: unknown hook event stop");
 });
 
-test("server down: the built binary prints nothing, exits 0 and logs", async () => {
-	const { home, stop } = t();
-	await stop();
+/** Runs the built binary as a harness would: `input` on stdin, this test's home. */
+function runBin(
+	home: string,
+	args: string[],
+	input: string,
+	extraEnv: NodeJS.ProcessEnv = {},
+) {
 	const bin = fileURLToPath(new URL("../../dist/main.js", import.meta.url));
 	expect(existsSync(bin), "run `pnpm typecheck` (tsc -b) first").toBe(true);
 	const { OUTPUT_FORMAT: _format, URUK_URL: _url, ...env } = process.env;
+	return spawnSync(process.execPath, [bin, ...args], {
+		input,
+		env: { ...env, URUK_HOME: home, ...extraEnv },
+		encoding: "utf8",
+	});
+}
+
+function expectSilentSuccess(run: ReturnType<typeof runBin>): void {
+	expect(run.stdout).toBe("");
+	expect(run.stderr).toBe("");
+	expect(run.status).toBe(0);
+}
+
+test("server down: the built binary prints nothing, exits 0 and logs", async () => {
+	const { home, stop } = t();
+	await stop();
 	for (const input of [fixtureText("claude-session-start"), "{not json"]) {
-		const run = spawnSync(
-			process.execPath,
-			[bin, "agent", "hook", "claude", "start"],
-			{ input, env: { ...env, URUK_HOME: home }, encoding: "utf8" },
+		expectSilentSuccess(
+			runBin(home, ["agent", "hook", "claude", "start"], input),
 		);
-		expect(run.stdout).toBe("");
-		expect(run.stderr).toBe("");
-		expect(run.status).toBe(0);
 	}
 	const log = readFileSync(hookLogPath(home), "utf8").trim().split("\n");
 	expect(log).toHaveLength(2);
 	expect(log[0]).toMatch(/ claude start: /);
 	expect(log[1]).toMatch(/ claude start: .*JSON/);
+});
+
+test("bad OUTPUT_FORMAT, bad --output, a missing or an extra argument never fail the hook", async () => {
+	const { home, stop } = t();
+	await stop();
+	const input = fixtureText("claude-session-start");
+	const hook = ["agent", "hook", "claude", "start"];
+	expectSilentSuccess(runBin(home, hook, input, { OUTPUT_FORMAT: "xml" }));
+	expectSilentSuccess(runBin(home, ["--output", "xml", ...hook], input));
+	expectSilentSuccess(runBin(home, ["agent", "hook", "claude"], input));
+	expectSilentSuccess(runBin(home, [...hook, "extra"], input));
+	const log = readFileSync(hookLogPath(home), "utf8").trim().split("\n");
+	expect(log).toHaveLength(4);
+	// The first two reach the (stopped) server; output format plays no part.
+	expect(log[0]).toMatch(/ claude start: /);
+	expect(log[1]).toMatch(/ claude start: /);
+	expect(log[2]).toMatch(
+		/ agent hook claude: expected `agent hook <harness> <event>`$/,
+	);
+	expect(log[3]).toMatch(
+		/ agent hook claude start extra: expected `agent hook <harness> <event>`$/,
+	);
+});
+
+test("a beat from a new harness process (a resumed conversation) moves the session to it, silently", async () => {
+	const { hook, client, setHarnessPid } = t();
+	await hook("claude", "start", "claude-session-start");
+	setHarnessPid(5151);
+	expect(await hook("claude", "beat", "claude-post-tool-use")).toBe("");
+	const all = await sessions(client);
+	expect(all.map((s) => [s.id, s.pid])).toEqual([[1, 5151]]);
 });
