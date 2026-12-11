@@ -1,6 +1,9 @@
 #!/bin/sh
 # CI runs here, not in GitHub Actions. Installed by `pnpm install` (prepare sets core.hooksPath).
 set -e
+# Git exports GIT_DIR and friends to hooks (always from a worktree). Tests that run git in temp repos would
+# inherit them and act on this repo instead (even setting core.bare on it), so clear them first.
+unset $(git rev-parse --local-env-vars)
 pnpm check
 # Rust TUI; its contract test runs against packages/cli/dist, which pnpm check builds.
 cd tui
