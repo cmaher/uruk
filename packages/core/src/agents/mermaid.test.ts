@@ -121,6 +121,33 @@ describe("streamMermaid", () => {
 		);
 	});
 
+	test("line breaks and control characters fold to a space, so %% never starts a line", () => {
+		expect(escapeLabel("x\u2028%% y")).toBe("x %% y");
+		expect(escapeLabel("\u2029 %%")).toBe("  %%");
+		expect(escapeLabel("a\r\n\u0085b\tc\u0001d\u009fe")).toBe("a b c d e");
+		const text = streamMermaid({
+			nodes: [
+				node("gs-1", "x\u2028%% y", "ready", null, {
+					...claim(1),
+					name: "claude@h\u2029 %%#1",
+				}),
+			],
+			edges: [],
+		});
+		expect(text.split(/\r\n|[\r\n\u0085\u2028\u2029]/)).toHaveLength(
+			text.split("\n").length,
+		);
+		for (const line of text.split("\n")) expect(line).not.toMatch(/^\s*%%/);
+	});
+
+	test("colons are escaped, so fa: icons and style parsing leave labels alone", () => {
+		expect(escapeLabel("fa:fa-car a:b")).toBe("fa#58;fa-car a#58;b");
+	});
+
+	test("backslashes are escaped, so a literal \\n is not a line break", () => {
+		expect(escapeLabel("a\\nb")).toBe("a#92;nb");
+	});
+
 	test("ids are prefixed, so keywords and hyphenated keys stay distinct", () => {
 		expect(mermaidId("end-1")).toBe("t_end_1");
 		expect(mermaidId("my-proj-12")).toBe("t_my_proj_12");

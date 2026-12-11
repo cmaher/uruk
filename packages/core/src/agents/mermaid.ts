@@ -15,7 +15,12 @@ const CLASS_DEFS: Readonly<Record<StreamState, string>> = {
 		"fill:#fef3c7,stroke:#d97706,stroke-width:3px,stroke-dasharray:5 3,color:#78350f",
 };
 
-/** Characters that would end a quoted label, start an entity or inject markup. */
+/**
+ * Characters that would end a quoted label, start an entity, inject markup,
+ * or be rewritten by mermaid's pre-processing: `:` (style/classDef parsing
+ * can cut an entity at its `;`, and `fa:` makes an icon) and `\` (`\n`
+ * becomes a line break).
+ */
 const ENTITIES: Readonly<Record<string, string>> = {
 	'"': "#quot;",
 	"#": "#35;",
@@ -30,13 +35,19 @@ const ENTITIES: Readonly<Record<string, string>> = {
 	"}": "#125;",
 	"|": "#124;",
 	"`": "#96;",
+	":": "#58;",
+	"\\": "#92;",
 };
 
-/** `text` safe inside a mermaid `"..."` label; newlines become spaces. */
+/**
+ * `text` safe inside a mermaid `"..."` label. Line breaks and control
+ * characters (C0, C1, U+2028, U+2029) become one space: mermaid strips any
+ * line starting with `%%` as a comment, which would cut the label open.
+ */
 export function escapeLabel(text: string): string {
 	return text
-		.replace(/[\r\n]+/g, " ")
-		.replace(/["#&<>[\](){}|`]/g, (c) => ENTITIES[c] ?? c);
+		.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
+		.replace(/["#&<>[\](){}|`:\\]/g, (c) => ENTITIES[c] ?? c);
 }
 
 /** A mermaid-safe node id: `t_` plus the ticket id with `-` as `_` (never a keyword). */
