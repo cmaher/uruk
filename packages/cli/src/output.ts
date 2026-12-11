@@ -77,3 +77,8 @@ export function fields(
 		.map(([k, v]) => `${`${k}:`.padEnd(width)}${v}`)
 		.join("\n");
 }
+
+/** `text` on one line: each run of line breaks and control characters becomes one space. */
+export function oneLine(text: string): string {
+	return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ");
+}

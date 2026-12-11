@@ -7,6 +7,7 @@ import {
 } from "@uruk/contract";
 import { exec } from "../bin.js";
 import type { Client } from "../client.js";
+import { oneLine } from "../output.js";
 import type { HarnessAdapter, HookEvent, HookInput } from "./types.js";
 
 /** A process and its `ps -o comm=` basename. */
@@ -22,6 +23,8 @@ export interface FlowDeps {
 	ancestry(): Promise<Proc[]>;
 	/** The checked-out branch of a directory, or null. */
 	branch(cwd: string): Promise<string | null>;
+	/** Records a failure the event survives (hook.log). */
+	warn(err: unknown): void;
 }
 
 /** Runs `event`; returns the lines to tell the agent (none: stay silent). */
@@ -43,13 +46,9 @@ export async function runEvent(
 	}
 	// beat: a session the server never saw (or pruned) registers now and is told who it is.
 	if (!session) return started(adapter, input, deps);
+	await followHarness(adapter, input, session, deps);
+	// The heartbeat marks the mail it returns read: nothing may throw after it.
 	const data = await heartbeat(session, deps);
-	// A resumed conversation (agy fires no SessionStart then) runs under a new
-	// harness process: point the session at it, so CLI calls inside find it.
-	const pid = await harnessPid(adapter, deps);
-	if (pid !== null && pid !== session.pid) {
-		await register(adapter, input, deps, pid);
-	}
 	const revival = data.revived
 		? [
 				`Your uruk session ${session.name} had lapsed (no heartbeat for 30 minutes) and is live again; other sessions could take its claims meanwhile.`,
@@ -57,6 +56,28 @@ export async function runEvent(
 			]
 		: [];
 	return [...revival, ...mailLines(data)];
+}
+
+/**
+ * A resumed conversation (agy fires no SessionStart then) runs under a new
+ * harness process: point the session at it, so CLI calls inside find it.
+ * Runs before the heartbeat, and a failure is only logged, so it never costs
+ * the beat its mail.
+ */
+async function followHarness(
+	adapter: HarnessAdapter,
+	input: HookInput,
+	session: AgentSession,
+	deps: FlowDeps,
+): Promise<void> {
+	try {
+		const pid = await harnessPid(adapter, deps);
+		if (pid !== null && pid !== session.pid) {
+			await register(adapter, input, deps, pid);
+		}
+	} catch (err) {
+		deps.warn(err);
+	}
 }
 
 /** Registers the session; tells it who it is, how to claim and mail, and its pending mail. */
@@ -80,13 +101,13 @@ async function heartbeat(
 	return data;
 }
 
-/** One line per delivered message, then how to read the rest. */
+/** One line per delivered message (line breaks and controls folded, so none can fake another line), then how to read the rest. */
 export function mailLines(
 	data: Pick<HeartbeatResponse, "messages" | "more">,
 ): string[] {
 	const lines = data.messages.map(
 		(m) =>
-			`[uruk mail] from ${m.from ?? "human"}${m.ticket ? ` re ${m.ticket}` : ""}: ${m.body}`,
+			`[uruk mail] from ${oneLine(m.from ?? "human")}${m.ticket ? ` re ${oneLine(m.ticket)}` : ""}: ${oneLine(m.body)}`,
 	);
 	if (data.more > 0) lines.push(`+${data.more} more, run uruk agent inbox`);
 	return lines;

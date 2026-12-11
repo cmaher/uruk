@@ -34,7 +34,7 @@ export interface HookEnv {
 	stdin(): Promise<string>;
 	/** `$URUK_HOME`, else `~/.uruk`; where hook.log goes. */
 	home: string;
-	deps?: Partial<Omit<FlowDeps, "client">>;
+	deps?: Partial<Omit<FlowDeps, "client" | "warn">>;
 }
 
 /** Runs the hook; returns the stdout to print ("" on any failure, which is logged). */
@@ -55,6 +55,7 @@ export async function runHook(
 				env.deps?.ancestry ??
 				(async () => psAncestry(ancestors(process.pid, await psTable()))),
 			branch: env.deps?.branch ?? gitBranch,
+			warn: (err) => logFailure(env.home, `${harness} ${event}`, err),
 		});
 		return adapter.render(input, lines);
 	} catch (err) {

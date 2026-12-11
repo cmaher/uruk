@@ -174,6 +174,20 @@ test("agent send mails from the calling session or a human; inbox needs a sessio
 		2,
 	);
 
+	// Text output folds line breaks and controls: one line per message. JSON keeps the body.
+	const raw = "two\nlines\u001b[2J\r\nend";
+	expect((await run(["agent", "send", mine.name, "--", raw])).stdout).toBe(
+		`Sent to ${mine.name}\n`,
+	);
+	expect((await run(["agent", "inbox"])).stdout).toBe(
+		`from ${mine.name} 0m ago: two lines [2J end\n`,
+	);
+	expect((await json<AgentMessage[]>(["agent", "inbox"]))[0]?.body).toBe(raw);
+	expect(
+		(await json<AgentMessage>(["agent", "send", mine.name, "--", "-dash"]))
+			.body,
+	).toBe("-dash");
+
 	const ended = await run(["agent", "send", "claude@mini#99", "x"]);
 	expect(ended.code).toBe(1);
 	expect(ended.stderr).toContain("error[not_found]");

@@ -1,7 +1,7 @@
 import { type AgentMessage, routes } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
-import { emit } from "../output.js";
+import { emit, oneLine } from "../output.js";
 import { optionalSession, requireSession } from "../session.js";
 import { minutesAgo } from "./ticket/format.js";
 
@@ -10,7 +10,7 @@ export function registerMail(agent: Command, ctx: Ctx): void {
 	agent
 		.command("send <to> <text>")
 		.description(
-			"Mail a session (<harness>@<host>#<id>) or a ticket's holder (delivered when it is next claimed if unheld); sent from the calling session, else as a human",
+			'Mail a session (<harness>@<host>#<id>) or a ticket\'s holder (delivered when it is next claimed if unheld); sent from the calling session, else as a human. Text starting with - goes after --: uruk agent send <to> -- "<text>"',
 		)
 		.action(async (to: string, text: string) => {
 			const session = await optionalSession(ctx);
@@ -42,7 +42,7 @@ export function registerMail(agent: Command, ctx: Ctx): void {
 		});
 }
 
-/** One line per message: `from <name|human> [re <ticket>] <age>: <body>`. */
+/** One line per message (line breaks and controls folded): `from <name|human> [re <ticket>] <age>: <body>`. */
 export function formatInbox(
 	messages: readonly AgentMessage[],
 	now: Date,
@@ -51,7 +51,7 @@ export function formatInbox(
 	return messages
 		.map(
 			(m) =>
-				`from ${m.from ?? "human"}${m.to_ticket ? ` re ${m.to_ticket}` : ""} ${minutesAgo(m.created_at, now)}: ${m.body}`,
+				`from ${oneLine(m.from ?? "human")}${m.to_ticket ? ` re ${oneLine(m.to_ticket)}` : ""} ${minutesAgo(m.created_at, now)}: ${oneLine(m.body)}`,
 		)
 		.join("\n");
 }
