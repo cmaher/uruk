@@ -72,4 +72,11 @@ test("streams: a claim shows up live as a graph; a node opens its ticket", async
 			() => (window as { streamsMarker?: boolean }).streamsMarker,
 		),
 	).toBe(true);
+
+	// Enter on a keyboard-focused node opens it too (not the global "open row").
+	await page.goBack();
+	const node = graph.locator("svg a").filter({ hasText: child });
+	await node.focus();
+	await page.keyboard.press("Enter");
+	await expect(page).toHaveURL(new RegExp(`/t/${child}$`));
 });

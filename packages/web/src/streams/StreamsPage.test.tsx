@@ -8,8 +8,8 @@ import { StreamsPage } from "./StreamsPage.js";
 
 const mermaid = vi.hoisted(() => ({
 	initialize: vi.fn(),
-	render: vi.fn(async (_id: string, text: string) => ({
-		svg: `<svg data-source="${text.split("\n")[0]}"><a href="/t/uk-2"><g><text>uk-2</text></g></a></svg>`,
+	render: vi.fn(async (id: string, text: string) => ({
+		svg: `<svg id="${id}" data-source="${text.split("\n")[0]}"><a href="/t/uk-2"><g><text>uk-2</text></g></a></svg>`,
 	})),
 }));
 vi.mock("mermaid", () => ({ default: mermaid }));
@@ -105,8 +105,16 @@ describe("StreamsPage", () => {
 		await screen.findByRole("article", { name: "stream uk-1" });
 	});
 
-	it("shows a render failure in place", async () => {
-		mermaid.render.mockRejectedValueOnce(new Error("Parse error"));
+	it("shows a render failure in place, leaving nothing of mermaid's in the page", async () => {
+		let failedId = "";
+		mermaid.render.mockImplementationOnce(async (id: string) => {
+			// As mermaid does: a temporary container in <body> for the render.
+			failedId = id;
+			const temp = document.createElement("div");
+			temp.id = `d${id}`;
+			document.body.append(temp);
+			throw new Error("Parse error");
+		});
 		const fake = fakeApi({
 			"GET /api/streams": () => ({ streams: [STREAM], idle: [] }),
 		});
@@ -114,6 +122,56 @@ describe("StreamsPage", () => {
 		expect((await screen.findByRole("alert")).textContent).toContain(
 			"Parse error",
 		);
+		expect(mermaid.initialize).toHaveBeenCalledWith(
+			expect.objectContaining({ suppressErrorRendering: true }),
+		);
+		expect(document.getElementById(`d${failedId}`)).toBeNull();
+	});
+
+	it("keeps the shown graph until a re-render replaces it", async () => {
+		let text = STREAM.mermaid;
+		const fake = fakeApi({
+			"GET /api/streams": () => ({
+				streams: [{ ...STREAM, mermaid: text }],
+				idle: [],
+			}),
+		});
+		const { queryClient } = renderAt(ROUTES, "/streams", fake.fetchImpl);
+		const graph = await screen.findByRole("img", { name: "graph of uk-1" });
+		await waitFor(() => expect(graph.querySelector("svg")).toBeTruthy());
+		// mermaid removes any element with the render id before it renders.
+		const clashes: boolean[] = [];
+		mermaid.render.mockImplementationOnce(async (id: string, src: string) => {
+			clashes.push(document.getElementById(id) !== null);
+			return { svg: `<svg id="${id}" data-source="${src}"></svg>` };
+		});
+		text = "flowchart LR\n  t_uk_3";
+		await invalidateForChange(queryClient, "ticket", ["uk-3"]);
+		await waitFor(() =>
+			expect(graph.querySelector("svg")?.dataset.source).toBe(text),
+		);
+		expect(clashes).toEqual([false]);
+	});
+
+	it("leaves modified and middle clicks on a node to the browser", async () => {
+		const fake = fakeApi({
+			"GET /api/streams": () => ({ streams: [STREAM], idle: [] }),
+		});
+		const { router } = renderAt(ROUTES, "/streams", fake.fetchImpl);
+		const graph = await screen.findByRole("img", { name: "graph of uk-1" });
+		await waitFor(() => expect(graph.querySelector("text")).toBeTruthy());
+		const node = graph.querySelector("text") as Element;
+		for (const init of [
+			{ metaKey: true },
+			{ ctrlKey: true },
+			{ shiftKey: true },
+			{ altKey: true },
+			{ button: 1 },
+		]) {
+			// fireEvent returns false when the handler prevented the default.
+			expect(fireEvent.click(node, init)).toBe(true);
+		}
+		expect(router.state.location.pathname).toBe("/streams");
 	});
 });
 

@@ -45,25 +45,35 @@ export function linkPath(target: EventTarget | null): string | null {
 export function Mermaid({ text, label }: { text: string; label: string }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const id = `mermaid-${useId().replace(/[^A-Za-z0-9]/g, "")}`;
+	const runs = useRef(0);
 	const scheme = useScheme();
 	const navigate = useNavigate();
 	const [error, setError] = useState<string | null>(null);
 	useEffect(() => {
 		let live = true;
+		// mermaid first removes any element with the render id: a fresh one per
+		// run keeps the shown SVG until the new one replaces it.
+		runs.current += 1;
+		const renderId = `${id}-${runs.current}`;
 		void (async () => {
 			const { default: mermaid } = await import("mermaid");
 			mermaid.initialize({
 				startOnLoad: false,
 				securityLevel: "strict",
+				suppressErrorRendering: true,
 				theme: scheme === "dark" ? "dark" : "default",
 			});
 			try {
-				const { svg } = await mermaid.render(id, text);
+				const { svg } = await mermaid.render(renderId, text);
 				if (!live || !ref.current) return;
 				// mermaid's strict mode has sanitised the SVG (DOMPurify).
 				ref.current.innerHTML = svg;
 				setError(null);
 			} catch (err) {
+				// Whatever mermaid left in <body> for this run.
+				for (const stray of [renderId, `d${renderId}`]) {
+					document.getElementById(stray)?.remove();
+				}
 				if (live) setError(err instanceof Error ? err.message : String(err));
 			}
 		})();
@@ -72,6 +82,11 @@ export function Mermaid({ text, label }: { text: string; label: string }) {
 		};
 	}, [id, text, scheme]);
 	const onClick = (event: MouseEvent) => {
+		// Modified and middle clicks keep the browser's own link handling.
+		const plain =
+			event.button === 0 &&
+			!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+		if (!plain) return;
 		const path = linkPath(event.target);
 		if (!path) return;
 		event.preventDefault();

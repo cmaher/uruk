@@ -138,6 +138,24 @@ describe("global shortcuts", () => {
 		press("0");
 		expect(selectTab).toHaveBeenCalledOnce();
 	});
+	it("leave Enter on a focused SVG link (mermaid's xlink:href) to the link", async () => {
+		setup();
+		await screen.findByTestId("canonical");
+		const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+		const link = document.createElementNS("http://www.w3.org/2000/svg", "a");
+		link.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", "/t/x-1");
+		const label = document.createElementNS(
+			"http://www.w3.org/2000/svg",
+			"text",
+		);
+		link.append(label);
+		svg.append(link);
+		document.body.append(svg);
+		// fireEvent returns false when a handler prevented the default.
+		expect(fireEvent.keyDown(label, { key: "Enter" })).toBe(true);
+		svg.remove();
+	});
+
 	it("are ignored while a picker popover is open", async () => {
 		setup();
 		fireEvent.click(

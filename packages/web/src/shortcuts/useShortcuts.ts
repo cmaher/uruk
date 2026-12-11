@@ -22,13 +22,18 @@ export function shortcutsBlocked(target: EventTarget | null): boolean {
 	);
 }
 
-/** Enter on a focused button or link activates it; it is not "open row". */
+const XLINK = "http://www.w3.org/1999/xlink";
+
+/**
+ * Enter on a focused button or link activates it; it is not "open row".
+ * Links include SVG ones (mermaid's `xlink:href`), hence any Element.
+ */
 function activatesControl(e: KeyboardEvent): boolean {
-	return (
-		e.key === "Enter" &&
-		e.target instanceof HTMLElement &&
-		e.target.closest("button, a[href], summary, [role='button']") !== null
-	);
+	if (e.key !== "Enter" || !(e.target instanceof Element)) return false;
+	if (e.target.closest("button, a[href], summary, [role='button']")) {
+		return true;
+	}
+	return e.target.closest("a")?.hasAttributeNS(XLINK, "href") ?? false;
 }
 
 /** Global single-key shortcuts from the registry (see `registry.ts`). */
