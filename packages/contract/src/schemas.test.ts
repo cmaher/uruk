@@ -46,7 +46,7 @@ const ticket = {
 	children_closed: 1,
 	blocked: false,
 };
-const ticketCounts = { open: 1, in_progress: 0, closed: 3 };
+const ticketCounts = { open: 1, in_progress: 0, in_review: 2, closed: 3 };
 const feature = {
 	id: "F-3",
 	roadmap: "R-1",

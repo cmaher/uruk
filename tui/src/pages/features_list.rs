@@ -70,7 +70,7 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
             ("Status", Constraint::Length(13)),
             ("Title", Constraint::Fill(1)),
             ("Roadmap", Constraint::Length(9)),
-            ("Tickets o/i/c", Constraint::Length(14)),
+            ("Tickets o/i/r/c", Constraint::Length(16)),
         ];
         table(&columns, list.items.iter().map(feature_cells).collect())
     });

@@ -29,7 +29,12 @@ export function normalizeTicketType(value: string): TicketType {
 	return type;
 }
 
-export const TICKET_STATUSES = ["open", "in_progress", "closed"] as const;
+export const TICKET_STATUSES = [
+	"open",
+	"in_progress",
+	"in_review",
+	"closed",
+] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
 /** Checks that `value` is a ticket status. */

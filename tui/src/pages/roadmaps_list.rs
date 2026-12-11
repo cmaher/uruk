@@ -66,7 +66,7 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
             ("Title", Constraint::Fill(1)),
             ("Parent", Constraint::Length(8)),
             ("Features", Constraint::Length(9)),
-            ("Tickets o/i/c", Constraint::Length(14)),
+            ("Tickets o/i/r/c", Constraint::Length(16)),
         ];
         let rows = list.items.iter().enumerate();
         let rows = rows.map(|(i, r)| roadmap_cells(r, roadmap_depth(&list.items, i)));

@@ -156,6 +156,7 @@ pub fn handle_ticket_table_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec
         NavMsg::TicketListType => handle_type(model),
         NavMsg::TicketListClose => handle_close(model),
         NavMsg::TicketListOpen => handle_open(model),
+        NavMsg::TicketListReview => handle_review(model),
         NavMsg::TicketListGoto => handle_goto(model),
         NavMsg::TicketListCreate => crate::create_ticket::start_create_flow(model),
         NavMsg::TicketListEdit => handle_edit(model),
@@ -497,6 +498,18 @@ fn handle_open(model: Model) -> (Model, Vec<Cmd>) {
     }
 }
 
+/// Mark the selected ticket in review.
+fn handle_review(model: Model) -> (Model, Vec<Cmd>) {
+    if let Some(ticket) = model.ticket_list.table.selected_ticket() {
+        let msg = Msg::TicketOp(TicketOpMsg::Review {
+            ticket_id: ticket.id.clone(),
+        });
+        crate::update::update(model, msg)
+    } else {
+        (model, vec![])
+    }
+}
+
 /// Edit the selected ticket in $EDITOR.
 fn handle_edit(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = model.ticket_list.table.selected_ticket() {
@@ -575,6 +588,11 @@ impl InputHandler for TicketListHandler {
             FooterCommand {
                 key_label: "P".to_string(),
                 description: "Priority".to_string(),
+                common: false,
+            },
+            FooterCommand {
+                key_label: "R".to_string(),
+                description: "Review".to_string(),
                 common: false,
             },
             FooterCommand {
@@ -669,6 +687,7 @@ fn handle_operation_key(key: KeyEvent) -> Option<Msg> {
         KeyCode::Char('T') => Some(Msg::Nav(NavMsg::TicketListType)),
         KeyCode::Char('X') => Some(Msg::Nav(NavMsg::TicketListClose)),
         KeyCode::Char('O') => Some(Msg::Nav(NavMsg::TicketListOpen)),
+        KeyCode::Char('R') => Some(Msg::Nav(NavMsg::TicketListReview)),
         KeyCode::Char('E') => Some(Msg::Nav(NavMsg::TicketListEdit)),
         KeyCode::Char('C') => Some(Msg::Nav(NavMsg::TicketListCreate)),
         _ => None,

@@ -178,6 +178,7 @@ fn handle_nav(model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
             | NavMsg::TicketListPriority
             | NavMsg::TicketListClose
             | NavMsg::TicketListOpen
+            | NavMsg::TicketListReview
             | NavMsg::TicketListGoto
             | NavMsg::TicketListCreate
             | NavMsg::TicketListEdit
@@ -199,6 +200,7 @@ fn handle_nav(model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
             | NavMsg::TicketDetailPriority
             | NavMsg::TicketDetailClose
             | NavMsg::TicketDetailOpen
+            | NavMsg::TicketDetailReview
             | NavMsg::TicketDetailGoto
             | NavMsg::TicketDetailToggleClosed
             | NavMsg::TicketDetailOpenDescription

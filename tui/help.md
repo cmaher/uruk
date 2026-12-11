@@ -6,7 +6,7 @@ A keyboard-driven terminal UI for uruk tickets.
 
 * `Enter`/`Space` opens a ticket; `q`/`Esc` goes back
 * `C` creates a ticket in `$EDITOR` (in the working directory's project, or one you pick in the same filtering picker); `E` edits the selected ticket
-* `P` sets priority, `T` sets type, `X` closes, `O` reopens
+* `P` sets priority, `T` sets type, `X` closes, `O` reopens, `R` marks in review
 * `g` opens the goto menu; `r` refreshes
 * `v` picks a saved view; `/` edits the query (Enter runs it)
 * Started in a uruk project, the list shows only that project's tickets (the header says `<project> ▸ <view>`) unless the query names a project

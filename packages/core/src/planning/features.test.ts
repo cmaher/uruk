@@ -52,9 +52,11 @@ describe("FeatureManager", () => {
 		tickets.create({ project: "ur", title: "3", feature: "F-1" });
 		tickets.create({ project: "gs", title: "other" });
 		tickets.update("ur-2", { status: "closed" });
+		tickets.update("ur-1", { status: "in_review" });
 		expect(features.get("F-1").ticket_counts).toEqual({
-			open: 2,
+			open: 1,
 			in_progress: 0,
+			in_review: 1,
 			closed: 1,
 		});
 	});

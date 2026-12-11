@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 pub enum TicketStatus {
     Open,
     InProgress,
+    InReview,
     Closed,
     #[serde(other)]
     Unknown,
@@ -177,6 +178,7 @@ pub struct View {
 pub struct TicketCounts {
     pub open: u32,
     pub in_progress: u32,
+    pub in_review: u32,
     pub closed: u32,
 }
 

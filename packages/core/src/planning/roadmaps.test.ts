@@ -60,10 +60,16 @@ describe("RoadmapManager", () => {
 			completed: 1,
 			canceled: 0,
 		});
-		expect(top.ticket_counts).toEqual({ open: 1, in_progress: 0, closed: 1 });
+		expect(top.ticket_counts).toEqual({
+			open: 1,
+			in_progress: 0,
+			in_review: 0,
+			closed: 1,
+		});
 		expect(roadmaps.get("R-2").ticket_counts).toEqual({
 			open: 0,
 			in_progress: 0,
+			in_review: 0,
 			closed: 1,
 		});
 	});

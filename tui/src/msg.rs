@@ -303,6 +303,8 @@ pub enum NavMsg {
     TicketListClose,
     /// Re-open the selected ticket in the list.
     TicketListOpen,
+    /// Mark the selected ticket in the list in review.
+    TicketListReview,
     /// Open the goto menu for the selected ticket.
     TicketListGoto,
     /// Create a new ticket (opens the create ticket flow).
@@ -335,6 +337,8 @@ pub enum NavMsg {
     TicketDetailClose,
     /// Reopen the selected child in the detail.
     TicketDetailOpen,
+    /// Mark the selected child in the detail in review.
+    TicketDetailReview,
     /// Open the goto menu for the selected child.
     TicketDetailGoto,
     /// Toggle show/hide closed children filter.
@@ -463,6 +467,10 @@ pub enum TicketOpMsg {
     },
     /// Reopen a ticket.
     Open {
+        ticket_id: String,
+    },
+    /// Mark a ticket in review (PR up, waiting on CI or merge).
+    Review {
         ticket_id: String,
     },
     SetPriority {

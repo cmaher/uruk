@@ -56,6 +56,7 @@ pub fn handle_ticket_detail_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Ve
         NavMsg::TicketDetailType => handle_detail_type(model),
         NavMsg::TicketDetailClose => handle_detail_close(model),
         NavMsg::TicketDetailOpen => handle_detail_open(model),
+        NavMsg::TicketDetailReview => handle_detail_review(model),
         NavMsg::TicketDetailGoto => handle_detail_goto(model),
         NavMsg::TicketDetailToggleClosed => handle_toggle_closed(model),
         NavMsg::TicketDetailOpenDescription => handle_open_description(model),
@@ -207,6 +208,18 @@ fn handle_detail_close(model: Model) -> (Model, Vec<Cmd>) {
 fn handle_detail_open(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = selected_child(&model) {
         let msg = Msg::TicketOp(TicketOpMsg::Open {
+            ticket_id: ticket.id.clone(),
+        });
+        crate::update::update(model, msg)
+    } else {
+        (model, vec![])
+    }
+}
+
+/// Mark the selected child in review.
+fn handle_detail_review(model: Model) -> (Model, Vec<Cmd>) {
+    if let Some(ticket) = selected_child(&model) {
+        let msg = Msg::TicketOp(TicketOpMsg::Review {
             ticket_id: ticket.id.clone(),
         });
         crate::update::update(model, msg)
@@ -473,6 +486,11 @@ impl InputHandler for TicketDetailHandler {
                 common: false,
             },
             FooterCommand {
+                key_label: "R".to_string(),
+                description: "Review".to_string(),
+                common: false,
+            },
+            FooterCommand {
                 key_label: "T".to_string(),
                 description: "Type".to_string(),
                 common: false,
@@ -560,6 +578,7 @@ fn handle_detail_operation_key(key: KeyEvent) -> Option<Msg> {
         KeyCode::Char('K') => Some(Msg::Nav(NavMsg::TicketDetailRank { delta: -1 })),
         KeyCode::Char('O') => Some(Msg::Nav(NavMsg::TicketDetailOpen)),
         KeyCode::Char('P') => Some(Msg::Nav(NavMsg::TicketDetailPriority)),
+        KeyCode::Char('R') => Some(Msg::Nav(NavMsg::TicketDetailReview)),
         KeyCode::Char('T') => Some(Msg::Nav(NavMsg::TicketDetailType)),
         KeyCode::Char('X') => Some(Msg::Nav(NavMsg::TicketDetailClose)),
         _ => None,
@@ -897,6 +916,20 @@ mod tests {
             sent_op(&cmds),
             Some(TicketOpMsg::Open { ticket_id }) if ticket_id == "ur-child-1"
         ));
+    }
+
+    #[test]
+    fn shift_r_marks_the_selected_child_in_review() {
+        let msg = handle_detail_operation_key(key(KeyCode::Char('R')));
+        assert!(matches!(msg, Some(Msg::Nav(NavMsg::TicketDetailReview))));
+        let (model, cmds) =
+            handle_ticket_detail_nav(model_with_detail(), NavMsg::TicketDetailReview);
+        assert!(matches!(
+            sent_op(&cmds),
+            Some(TicketOpMsg::Review { ticket_id }) if ticket_id == "ur-child-1"
+        ));
+        let child = &model.ticket_detail.as_ref().unwrap().children_table.tickets[0];
+        assert_eq!(child.ticket.status, urukui::api::TicketStatus::InReview);
     }
 
     #[test]

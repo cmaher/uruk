@@ -140,6 +140,7 @@ async fn exercise(c: &UrukClient, key: &str, home: &Path) {
     let one_closed = TicketCounts {
         open: 0,
         in_progress: 0,
+        in_review: 0,
         closed: 1,
     };
     assert_eq!(feature.ticket_counts, one_closed);
@@ -238,7 +239,10 @@ async fn exercise_counts(c: &UrukClient, key: &str) {
         }
     }
     let feature = first.unwrap();
-    for (n, status) in ["open", "in_progress", "closed"].iter().enumerate() {
+    for (n, status) in ["open", "in_progress", "in_review", "closed"]
+        .iter()
+        .enumerate()
+    {
         for _ in 0..=n {
             let body = json!({"project": key, "title": status, "feature": feature});
             let t: TicketDetail = post(c, &["api", "tickets"], body).await;
@@ -256,7 +260,8 @@ async fn exercise_counts(c: &UrukClient, key: &str) {
     let tickets = TicketCounts {
         open: 1,
         in_progress: 2,
-        closed: 3,
+        in_review: 3,
+        closed: 4,
     };
     assert_eq!(
         c.get_feature(&feature).await.unwrap().ticket_counts,
@@ -539,8 +544,8 @@ async fn exercise_views_and_settings(c: &UrukClient, key: &str) {
         "views not in rank order"
     );
     let page = c.query_tickets(&view.query, 100, 0).await.unwrap();
-    // 3 from exercise_tickets, 1 in the repo, 6 for the ticket counts.
-    assert_eq!(page.total, 10);
+    // 3 from exercise_tickets, 1 in the repo, 10 for the ticket counts.
+    assert_eq!(page.total, 14);
     assert!(page.tickets.iter().all(|t| t.project == key));
     match c.query_tickets("status:", 10, 0).await {
         Err(ClientError::Api(e)) => assert_eq!(e.code, "invalid_argument"),

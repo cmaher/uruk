@@ -26,7 +26,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | Command | Purpose |
 |---|---|
 | `uruk ticket list` | Open top-level tickets in the cwd's project |
-| `uruk ticket list --status open,in_progress` | Status filter (comma list): open, in_progress, closed |
+| `uruk ticket list --status open,in_progress` | Status filter (comma list): open, in_progress, in_review, closed |
 | `uruk ticket list --type design` | Type filter |
 | `uruk ticket list -p <key>[,<key>]` | Specific project(s) |
 | `uruk ticket list --all` | Every project |
@@ -44,7 +44,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | Key | Values |
 |---|---|
 | `project` | keys (no implicit cwd project in query mode) |
-| `status` | open, in_progress, closed, `all` (default open,in_progress) |
+| `status` | open, in_progress, in_review, closed, `all` (default open,in_progress) |
 | `type`, `prio`/`priority` | `prio:<=1`, `prio:0,1`, `>N`, `<N`, `>=N` |
 | `feature`, `parent`, `repo` | refs or `none` (`parent:none` = top-level) |
 | `under` | all descendants of a ticket |
@@ -70,6 +70,7 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 | Command | Purpose |
 |---|---|
 | `uruk ticket update <id> --status in_progress` | Start work |
+| `uruk ticket update <id> --status in_review` | PR up, waiting on CI or merge |
 | `uruk ticket close <id>` / `open <id>` | Close / reopen (`close --force` with open children) |
 | `uruk ticket update <id> --title … --body … --priority … --type …` | Edit fields |
 | `uruk ticket update <id> --parent <id>` / `--unparent` | Re-parent / detach |

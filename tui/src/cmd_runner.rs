@@ -350,6 +350,11 @@ async fn run_ticket_op(
             client.update_ticket(ticket_id, &req).await?;
             Ok(Some(format!("{ticket_id} → open")))
         }
+        TicketOpMsg::Review { ticket_id } => {
+            let req = status_update(TicketStatus::InReview, None);
+            client.update_ticket(ticket_id, &req).await?;
+            Ok(Some(format!("{ticket_id} → in review")))
+        }
         TicketOpMsg::SetPriority {
             ticket_id,
             priority,

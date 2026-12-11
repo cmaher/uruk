@@ -1,4 +1,8 @@
-import type { TicketDetail, TicketListItem } from "@uruk/contract";
+import {
+	TICKET_STATUSES,
+	type TicketDetail,
+	type TicketListItem,
+} from "@uruk/contract";
 import { Link } from "react-router";
 import {
 	apiKey,
@@ -10,7 +14,7 @@ import { AddForm } from "../components/AddForm.js";
 import { RankList } from "../components/RankList.js";
 import { byRank, useOptimisticRank } from "../components/rank.js";
 
-const ALL_STATUSES = "open,in_progress,closed";
+const ALL_STATUSES = TICKET_STATUSES.join(",");
 
 /** Direct children in rank order: drag (or Alt+↑/↓) to rank, plus "add child". */
 export function Children({ ticket }: { ticket: TicketDetail }) {

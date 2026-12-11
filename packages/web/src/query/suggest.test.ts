@@ -15,6 +15,7 @@ describe("suggest", () => {
 		expect(inserts("status:")).toEqual([
 			"status:open",
 			"status:in_progress",
+			"status:in_review",
 			"status:closed",
 			"status:all",
 		]);

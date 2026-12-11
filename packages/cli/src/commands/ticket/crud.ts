@@ -76,7 +76,7 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.option("--type <type>", TYPE_HELP)
 		.option(
 			"--status <list>",
-			"comma-separated: open, in_progress, closed (default open; every status with --tree)",
+			"comma-separated: open, in_progress, in_review, closed (default open; every status with --tree)",
 			nonEmpty,
 		)
 		.option("--children", "include child tickets, not only top-level ones")
@@ -120,7 +120,11 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.argument("<id>", "ticket ID")
 		.option("--title <title>", "new title")
 		.option("--body <text>", "new body")
-		.option("--status <status>", "open, in_progress or closed", nonEmpty)
+		.option(
+			"--status <status>",
+			"open, in_progress, in_review or closed",
+			nonEmpty,
+		)
 		.option("--priority <n>", "new priority (0-4)", integer)
 		.option("--type <type>", TYPE_HELP)
 		.option("--parent <id>", "new parent ticket ID")

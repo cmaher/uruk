@@ -4,7 +4,12 @@ import { projectKey } from "./projects.js";
 
 /** Mirrors of the core enum unions (checked against core by a server test). */
 export const TICKET_TYPES = ["task", "design", "reminder"] as const;
-export const TICKET_STATUSES = ["open", "in_progress", "closed"] as const;
+export const TICKET_STATUSES = [
+	"open",
+	"in_progress",
+	"in_review",
+	"closed",
+] as const;
 export const EDGE_KINDS = ["blocks", "relates_to"] as const;
 
 export const ticketTypeSchema = z.enum(TICKET_TYPES);

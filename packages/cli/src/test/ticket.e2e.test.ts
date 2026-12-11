@@ -145,6 +145,14 @@ test("update, list filters, rank, meta, activities and links", async () => {
 	expect(
 		(await json<TicketDetail>(["ticket", "update", x, "--no-branch"])).branch,
 	).toBeNull();
+	expect(
+		(await json<TicketDetail>(["ticket", "update", x, "--status", "in_review"]))
+			.status,
+	).toBe("in_review");
+	expect((await json<TicketDetail>(["ticket", "show", x])).status).toBe(
+		"in_review",
+	);
+	await json(["ticket", "update", x, "--status", "in_progress"]);
 
 	const open = await json<TicketListItem[]>(["ticket", "list"], { cwd });
 	expect(open.map((t) => t.id)).toEqual([y]);
