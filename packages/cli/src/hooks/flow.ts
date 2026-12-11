@@ -1,5 +1,10 @@
 /** What each hook event does against the server, harness-independent. */
-import { type AgentSession, type HeldTicket, routes } from "@uruk/contract";
+import {
+	type AgentSession,
+	type HeartbeatResponse,
+	type HeldTicket,
+	routes,
+} from "@uruk/contract";
 import { exec } from "../bin.js";
 import type { Client } from "../client.js";
 import type { HarnessAdapter, HookEvent, HookInput } from "./types.js";
@@ -26,9 +31,7 @@ export async function runEvent(
 	input: HookInput,
 	deps: FlowDeps,
 ): Promise<string[]> {
-	if (event === "start") {
-		return startLines(await register(adapter, input, deps));
-	}
+	if (event === "start") return started(adapter, input, deps);
 	const session = await findSession(adapter, input, deps);
 	if (event === "end") {
 		if (!session)
@@ -39,21 +42,54 @@ export async function runEvent(
 		return [];
 	}
 	// beat: a session the server never saw (or pruned) registers now and is told who it is.
-	if (!session) return startLines(await register(adapter, input, deps));
-	const { data } = await deps.client.call(routes.heartbeatSession, {
-		params: { id: String(session.id) },
-	});
+	if (!session) return started(adapter, input, deps);
+	const data = await heartbeat(session, deps);
 	// A resumed conversation (agy fires no SessionStart then) runs under a new
 	// harness process: point the session at it, so CLI calls inside find it.
 	const pid = await harnessPid(adapter, deps);
 	if (pid !== null && pid !== session.pid) {
 		await register(adapter, input, deps, pid);
 	}
-	if (!data.revived) return [];
-	return [
-		`Your uruk session ${session.name} had lapsed (no heartbeat for 30 minutes) and is live again; other sessions could take its claims meanwhile.`,
-		holding(data.claims),
-	];
+	const revival = data.revived
+		? [
+				`Your uruk session ${session.name} had lapsed (no heartbeat for 30 minutes) and is live again; other sessions could take its claims meanwhile.`,
+				holding(data.claims),
+			]
+		: [];
+	return [...revival, ...mailLines(data)];
+}
+
+/** Registers the session; tells it who it is, how to claim and mail, and its pending mail. */
+async function started(
+	adapter: HarnessAdapter,
+	input: HookInput,
+	deps: FlowDeps,
+): Promise<string[]> {
+	const session = await register(adapter, input, deps);
+	return [...startLines(session), ...mailLines(await heartbeat(session, deps))];
+}
+
+/** Heartbeats the session, which also takes (marks read) its oldest pending mail. */
+async function heartbeat(
+	session: AgentSession,
+	deps: FlowDeps,
+): Promise<HeartbeatResponse> {
+	const { data } = await deps.client.call(routes.heartbeatSession, {
+		params: { id: String(session.id) },
+	});
+	return data;
+}
+
+/** One line per delivered message, then how to read the rest. */
+export function mailLines(
+	data: Pick<HeartbeatResponse, "messages" | "more">,
+): string[] {
+	const lines = data.messages.map(
+		(m) =>
+			`[uruk mail] from ${m.from ?? "human"}${m.ticket ? ` re ${m.ticket}` : ""}: ${m.body}`,
+	);
+	if (data.more > 0) lines.push(`+${data.more} more, run uruk agent inbox`);
+	return lines;
 }
 
 /** The nearest ancestor that is the harness process, or null. */
@@ -122,7 +158,7 @@ function startLines(session: AgentSession): string[] {
 	return [
 		`You are uruk agent session ${session.name}.`,
 		holding(session.claims),
-		"Setting a ticket in_progress (`uruk ticket update <id> --status in_progress`) claims it; `uruk ticket claim <id>` claims without a status change; `uruk agent ls` shows who holds what.",
+		'Setting a ticket in_progress (`uruk ticket update <id> --status in_progress`) claims it; `uruk ticket claim <id>` claims without a status change; `uruk agent ls` shows who holds what; `uruk agent send <ticket|session> "..."` mails a ticket\'s holder or a session.',
 	];
 }
 

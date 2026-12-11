@@ -38,3 +38,23 @@ test("agy: cwd falls back to the first workspace path", () => {
 		"hook input has no string `cwd`",
 	);
 });
+
+test("agy: PreInvocation injects mail as a system message", async () => {
+	const { hook, client } = t();
+	await hook("agy", "start", "agy-session-start");
+	await client.call(routes.sendMessage, {
+		body: { to: "agy@mini#1", body: "please rebase" },
+	});
+	expect(await hook("agy", "beat", "agy-pre-invocation")).toBe(
+		`${JSON.stringify({
+			injectSteps: [
+				{
+					systemMessage: {
+						systemMessage: "[uruk mail] from human: please rebase",
+					},
+				},
+			],
+		})}\n`,
+	);
+	expect(await hook("agy", "beat", "agy-pre-invocation")).toBe("{}\n");
+});

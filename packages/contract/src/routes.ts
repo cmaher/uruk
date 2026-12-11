@@ -1,14 +1,18 @@
 import type { z } from "zod";
 import {
+	agentMessageSchema,
 	agentSessionListResponse,
 	agentSessionSchema,
 	claimTicketRequest,
 	heartbeatResponse,
+	inboxQuery,
+	inboxResponse,
 	listSessionsQuery,
 	listStreamsQuery,
 	registerSessionRequest,
 	releaseTicketRequest,
 	releaseTicketResponse,
+	sendMessageRequest,
 	sessionByPidQuery,
 	sessionByPidResponse,
 	streamsResponse,
@@ -499,6 +503,20 @@ export const routes = {
 		method: "POST",
 		path: "/api/agents/sessions/:id/end",
 		response: agentSessionSchema,
+	},
+	/** The session's unread mail, oldest first (not marked read); `all` adds what it was sent or read. */
+	sessionInbox: {
+		method: "GET",
+		path: "/api/agents/sessions/:id/inbox",
+		query: inboxQuery,
+		response: inboxResponse,
+	},
+	/** Sends mail to a session or a ticket's holder. */
+	sendMessage: {
+		method: "POST",
+		path: "/api/agents/messages",
+		body: sendMessageRequest,
+		response: agentMessageSchema,
 	},
 	/** Work streams in flight and the idle sessions. */
 	listStreams: {

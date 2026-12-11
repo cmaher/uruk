@@ -71,10 +71,22 @@ export const agentSessionListResponse = z.array(agentSessionSchema);
 /** The session not ended whose harness process is `pid` on `host`, or null. */
 export const sessionByPidResponse = agentSessionSchema.nullable();
 
+/** Mail delivered by a heartbeat (marked read): sender name (null: a human) and ticket ref for ticket mail. */
+export const deliveredMessageSchema = z.object({
+	from: z.string().nullable(),
+	ticket: z.string().nullable(),
+	body: z.string(),
+});
+export type DeliveredMessage = z.infer<typeof deliveredMessageSchema>;
+
 export const heartbeatResponse = z.object({
 	/** The session had gone stale; its claims may have been taken meanwhile. */
 	revived: z.boolean(),
 	claims: z.array(heldTicketSchema),
+	/** The oldest pending mail, within the delivery caps (3 messages, about 2 KB). */
+	messages: z.array(deliveredMessageSchema),
+	/** Pending mail left after this delivery. */
+	more: z.number().int(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
@@ -147,3 +159,35 @@ export const streamsResponse = z.object({
 	idle: z.array(agentSessionSchema),
 });
 export type StreamsResponse = z.infer<typeof streamsResponse>;
+
+/** Mail between agent sessions (mirrors core's `AgentMessage`). */
+export const agentMessageSchema = z.object({
+	id: z.number().int(),
+	/** Sender session name; null when a human sent it (or the sender was pruned). */
+	from: z.string().nullable(),
+	to_session: z.string().nullable(),
+	/** Ticket ref for ticket mail, delivered to whoever holds the ticket. */
+	to_ticket: z.string().nullable(),
+	body: z.string(),
+	created_at: timestamp,
+	read_at: timestamp.nullable(),
+	read_by: z.string().nullable(),
+});
+export type AgentMessage = z.infer<typeof agentMessageSchema>;
+
+/**
+ * `to` is a session name (`<harness>@<host>#<id>`; ended sessions get no mail)
+ * or a ticket ref (open tickets only). No `from_session_id`: a human sent it.
+ */
+export const sendMessageRequest = z.strictObject({
+	from_session_id: z.number().int().positive().optional(),
+	to: z.string().min(1),
+	body: z.string().min(1),
+});
+
+/** `all` adds mail already read. */
+export const inboxQuery = z.strictObject({
+	all: queryBoolean.optional(),
+});
+
+export const inboxResponse = z.array(agentMessageSchema);

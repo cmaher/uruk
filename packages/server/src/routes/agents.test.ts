@@ -211,6 +211,8 @@ test("heartbeat returns claims; end releases them with events", async () => {
 	expect(await t.ok(routes.heartbeatSession, { id: String(a.id) })).toEqual({
 		revived: false,
 		claims: [{ id: "gs-2", title: "child", status: "open" }],
+		messages: [],
+		more: 0,
 	});
 	expect(events).toEqual([]);
 	const listed = await t.ok(routes.listSessions, {}, { query: {} });
@@ -251,6 +253,100 @@ test("register publishes claims released by pruning", async () => {
 	await register("b");
 	expect(events).toEqual([{ kind: "ticket", ids: ["gs-2", "gs-1"] }]);
 	expect((await t.ok(routes.getTicket, { ref: "gs-2" })).claim).toBeNull();
+});
+
+test("mail to a session, a ticket's holder and from a human; heartbeats deliver it within caps", async () => {
+	const a = await register("a");
+	const b = await register("b");
+	const sent = await t.ok(
+		routes.sendMessage,
+		{},
+		{ body: { from_session_id: a.id, to: "claude@mini#2", body: "hi b" } },
+	);
+	expect(sent).toMatchObject({
+		from: "claude@mini#1",
+		to_session: "claude@mini#2",
+		to_ticket: null,
+		body: "hi b",
+		read_at: null,
+	});
+	// Ticket mail waits for a holder; human mail has no sender.
+	await t.ok(routes.sendMessage, {}, { body: { to: "gs-2", body: "re 2" } });
+	await t.ok(
+		routes.claimTicket,
+		{ ref: "gs-2" },
+		{ body: { session_id: b.id } },
+	);
+	for (const n of [1, 2, 3]) {
+		await t.ok(
+			routes.sendMessage,
+			{},
+			{ body: { to: "claude@mini#2", body: `n${n}` } },
+		);
+	}
+	expect(
+		(await t.ok(routes.sessionInbox, { id: "2" }, { query: {} })).map(
+			(msg) => msg.body,
+		),
+	).toEqual(["hi b", "re 2", "n1", "n2", "n3"]);
+	events.length = 0;
+	const beat = await t.ok(routes.heartbeatSession, { id: "2" });
+	expect(beat.messages).toEqual([
+		{ from: "claude@mini#1", ticket: null, body: "hi b" },
+		{ from: null, ticket: "gs-2", body: "re 2" },
+		{ from: null, ticket: null, body: "n1" },
+	]);
+	expect(beat.more).toBe(2);
+	expect(events).toEqual([]);
+	expect(
+		(await t.ok(routes.sessionInbox, { id: "2" }, { query: {} })).map(
+			(msg) => msg.body,
+		),
+	).toEqual(["n2", "n3"]);
+	const all = await t.ok(
+		routes.sessionInbox,
+		{ id: "2" },
+		{ query: { all: "true" } },
+	);
+	expect(all).toHaveLength(5);
+	expect(all[0]).toMatchObject({ read_by: "claude@mini#2" });
+	expect(await t.ok(routes.sessionInbox, { id: "1" }, { query: {} })).toEqual(
+		[],
+	);
+});
+
+test("mail errors: ended, unknown or misnamed sessions, unknown and closed tickets", async () => {
+	const a = await register("a");
+	await t.ok(routes.endSession, { id: String(a.id) });
+	const send = (to: string, body = "x") =>
+		t.fail(routes.sendMessage, {}, { body: { to, body } });
+	expect(await send("claude@mini#1")).toMatchObject({
+		status: 404,
+		message: "session claude@mini#1 has ended",
+	});
+	expect(await send("codex@mini#1")).toMatchObject({
+		status: 404,
+		message: "session codex@mini#1 not found",
+	});
+	expect(await send("claude@mini#9")).toMatchObject({ status: 404 });
+	expect(await send("claude@mini")).toMatchObject({
+		status: 400,
+		code: "invalid_argument",
+	});
+	expect(await send("gs-99")).toMatchObject({ status: 404 });
+	await t.ok(
+		routes.updateTicket,
+		{ ref: "gs-2" },
+		{ body: { status: "closed" } },
+	);
+	expect(await send("gs-2")).toMatchObject({ status: 409, code: "conflict" });
+	expect(await send("gs-1", "")).toMatchObject({ status: 400 });
+	expect(
+		await t.fail(routes.sessionInbox, { id: "x" }, { query: {} }),
+	).toMatchObject({ status: 400 });
+	expect(
+		await t.fail(routes.sessionInbox, { id: "9" }, { query: {} }),
+	).toMatchObject({ status: 404 });
 });
 
 test("streams: in-flight epics with derived states and mermaid, idle sessions, project filter", async () => {

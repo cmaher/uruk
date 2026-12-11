@@ -40,3 +40,20 @@ test("Codex: a beat that registers answers with the PostToolUse JSON form", asyn
 	};
 	expect(out.hookSpecificOutput.hookEventName).toBe("PostToolUse");
 });
+
+test("Codex: a beat injects mail as PostToolUse additionalContext", async () => {
+	const { hook, client } = t();
+	await hook("codex", "start", "codex-session-start");
+	await client.call(routes.sendMessage, {
+		body: { to: "codex@mini#1", body: "please rebase" },
+	});
+	expect(await hook("codex", "beat", "codex-post-tool-use")).toBe(
+		`${JSON.stringify({
+			hookSpecificOutput: {
+				hookEventName: "PostToolUse",
+				additionalContext: "[uruk mail] from human: please rebase",
+			},
+		})}\n`,
+	);
+	expect(await hook("codex", "beat", "codex-post-tool-use")).toBe("");
+});

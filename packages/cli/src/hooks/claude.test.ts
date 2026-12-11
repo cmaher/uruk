@@ -13,7 +13,7 @@ import { fixtureText, HARNESS_PID, useHookTest } from "./test-support.js";
 const t = useHookTest("claude");
 
 const HOW_TO =
-	"Setting a ticket in_progress (`uruk ticket update <id> --status in_progress`) claims it; `uruk ticket claim <id>` claims without a status change; `uruk agent ls` shows who holds what.";
+	'Setting a ticket in_progress (`uruk ticket update <id> --status in_progress`) claims it; `uruk ticket claim <id>` claims without a status change; `uruk agent ls` shows who holds what; `uruk agent send <ticket|session> "..."` mails a ticket\'s holder or a session.';
 
 function context(event: string, ...lines: string[]): string {
 	return `${JSON.stringify({
@@ -99,6 +99,44 @@ test("a beat for a session the server does not know registers it and says who it
 	expect(await sessions(client)).toHaveLength(1);
 });
 
+test("start and beat deliver pending mail, at most 3 at a time, then how to read the rest", async () => {
+	const { hook, client } = t();
+	await hook("claude", "start", "claude-session-start");
+	const ticket = (
+		await client.call(routes.createTicket, {
+			body: { project: "gs", title: "Fix login" },
+		})
+	).data;
+	await client.call(routes.claimTicket, {
+		params: { ref: ticket.id },
+		body: { session_id: 1 },
+	});
+	const send = (to: string, body: string) =>
+		client.call(routes.sendMessage, { body: { to, body } });
+	await send(ticket.id, "login is flaky");
+	for (const n of [1, 2, 3, 4]) await send("claude@mini#1", `note ${n}`);
+	expect(await hook("claude", "beat", "claude-post-tool-use")).toBe(
+		context(
+			"PostToolUse",
+			`[uruk mail] from human re ${ticket.id}: login is flaky`,
+			"[uruk mail] from human: note 1",
+			"[uruk mail] from human: note 2",
+			"+2 more, run uruk agent inbox",
+		),
+	);
+	expect(await hook("claude", "start", "claude-session-start")).toBe(
+		context(
+			"SessionStart",
+			"You are uruk agent session claude@mini#1.",
+			`It holds: ${ticket.id} (open) Fix login.`,
+			HOW_TO,
+			"[uruk mail] from human: note 3",
+			"[uruk mail] from human: note 4",
+		),
+	);
+	expect(await hook("claude", "beat", "claude-user-prompt-submit")).toBe("");
+});
+
 test("SessionEnd ends the session and prints nothing", async () => {
 	const { hook, client } = t();
 	await hook("claude", "start", "claude-session-start");
@@ -106,7 +144,7 @@ test("SessionEnd ends the session and prints nothing", async () => {
 	expect(await sessions(client)).toEqual([]);
 });
 
-test("a revived session is told it lapsed and what it still holds", async () => {
+test("a revived session is told it lapsed, what it still holds, then its mail", async () => {
 	const replies: Record<string, unknown> = {
 		"GET /api/agents/sessions": [
 			{
@@ -119,6 +157,8 @@ test("a revived session is told it lapsed and what it still holds", async () => 
 		"POST /api/agents/sessions/3/heartbeat": {
 			revived: true,
 			claims: [{ id: "gs-7", title: "Fix login", status: "in_progress" }],
+			messages: [{ from: "codex@zaddy#2", ticket: "gs-7", body: "rebased" }],
+			more: 0,
 		},
 	};
 	const transport: Transport = {
@@ -142,6 +182,7 @@ test("a revived session is told it lapsed and what it still holds", async () => 
 	expect(lines).toEqual([
 		"Your uruk session claude@mini#3 had lapsed (no heartbeat for 30 minutes) and is live again; other sessions could take its claims meanwhile.",
 		"It holds: gs-7 (in_progress) Fix login.",
+		"[uruk mail] from codex@zaddy#2 re gs-7: rebased",
 	]);
 });
 

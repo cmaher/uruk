@@ -1,4 +1,9 @@
-import { type AgentSession, routes, type TicketDetail } from "@uruk/contract";
+import {
+	type AgentMessage,
+	type AgentSession,
+	routes,
+	type TicketDetail,
+} from "@uruk/contract";
 import { expect, test } from "vitest";
 import { Client } from "../client.js";
 import { localHost } from "../session.js";
@@ -127,4 +132,49 @@ test("a failed session lookup warns and the status change goes ahead unclaimed",
 	expect(res.stdout).toBe(`Updated ${a}\n`);
 	expect((await json<TicketDetail>(["ticket", "show", a])).claim).toBeNull();
 	expect((await run(["ticket", "claim", a], noPs)).code).toBe(1);
+});
+
+test("agent send mails from the calling session or a human; inbox needs a session", async () => {
+	const { json, run, socketPath } = e2e();
+	const client = new Client(new SocketTransport(socketPath));
+	await json(["project", "add", "gs"]);
+	const a = (await json<TicketDetail>(["ticket", "create", "A", "-p", "gs"]))
+		.id;
+	const other = await register(client, "other", 999_999);
+
+	// No session yet: sent as a human; inbox is a usage error.
+	const human = await json<AgentMessage>([
+		"agent",
+		"send",
+		other.name,
+		"from a human",
+	]);
+	expect(human).toMatchObject({ from: null, to_session: other.name });
+	expect((await run(["agent", "inbox"])).code).toBe(2);
+
+	const mine = await register(client, "mine");
+	expect((await run(["agent", "send", a, "about A"])).stdout).toBe(
+		`Sent to ${a}\n`,
+	);
+	await client.call(routes.claimTicket, {
+		params: { ref: a },
+		body: { session_id: mine.id },
+	});
+	await client.call(routes.sendMessage, {
+		body: { from_session_id: other.id, to: mine.name, body: "hello mine" },
+	});
+	expect((await run(["agent", "inbox"])).stdout).toBe(
+		`from ${mine.name} re ${a} 0m ago: about A\nfrom ${other.name} 0m ago: hello mine\n`,
+	);
+	await client.call(routes.heartbeatSession, {
+		params: { id: String(mine.id) },
+	});
+	expect((await run(["agent", "inbox"])).stdout).toBe("No mail.\n");
+	expect(await json<AgentMessage[]>(["agent", "inbox", "--all"])).toHaveLength(
+		2,
+	);
+
+	const ended = await run(["agent", "send", "claude@mini#99", "x"]);
+	expect(ended.code).toBe(1);
+	expect(ended.stderr).toContain("error[not_found]");
 });
