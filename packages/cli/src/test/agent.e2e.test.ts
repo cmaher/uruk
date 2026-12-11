@@ -1,7 +1,7 @@
-import { hostname } from "node:os";
 import { type AgentSession, routes, type TicketDetail } from "@uruk/contract";
 import { expect, test } from "vitest";
 import { Client } from "../client.js";
+import { localHost } from "../session.js";
 import { SocketTransport } from "../transport.js";
 import { useE2e } from "./harness.js";
 
@@ -13,7 +13,7 @@ async function register(client: Client, id: string, pid = process.pid) {
 		body: {
 			harness: "claude",
 			harness_session_id: id,
-			host: hostname(),
+			host: localHost(),
 			pid,
 			cwd: "/w",
 		},
@@ -41,7 +41,9 @@ test("status changes claim only inside a session; claim, release, show and agent
 	expect(plain.claim).toBeNull();
 	const outside = await run(["ticket", "claim", a]);
 	expect(outside.code).toBe(2);
-	expect(outside.stderr).toContain("not inside a registered agent session");
+	expect(outside.stderr).toContain(
+		"no ancestor process is a registered agent session on this host (sessions are registered by the uruk agent hooks)",
+	);
 
 	const mine = await register(client, "mine");
 	const other = await register(client, "other", 999_999);
@@ -68,7 +70,7 @@ test("status changes claim only inside a session; claim, release, show and agent
 	const conflict = await run(["ticket", "claim", b]);
 	expect(conflict.code).toBe(1);
 	expect(conflict.stderr).toContain(
-		`error[conflict]: ${b} is held by ${other.name}, last seen 0m ago`,
+		`error[conflict]: ${b} is held by ${other.name}, last seen 0m ago; use --force to take it over\n`,
 	);
 	expect((await run(["ticket", "claim", b, "--force"])).stdout).toBe(
 		`Claimed ${b}\n`,
@@ -93,6 +95,9 @@ test("status changes claim only inside a session; claim, release, show and agent
 	expect(held.tickets.map((t) => t.id).sort()).toEqual([a, b].sort());
 
 	expect((await run(["ticket", "release", b])).stdout).toBe(`Released ${b}\n`);
+	expect((await run(["ticket", "release", b])).stdout).toBe(
+		`${b} was not held\n`,
+	);
 	const closed = await json<TicketDetail>(["ticket", "close", a]);
 	expect(closed.claim).toBeNull();
 	const activities = (await json<TicketDetail>(["ticket", "show", a]))
@@ -102,4 +107,24 @@ test("status changes claim only inside a session; claim, release, show and agent
 	await client.call(routes.endSession, { params: { id: String(mine.id) } });
 	expect((await run(["ticket", "release", b])).code).toBe(2);
 	expect((await run(["agent", "ls"])).stdout).not.toContain(mine.name);
+});
+
+test("a failed session lookup warns and the status change goes ahead unclaimed", async () => {
+	const { json, run, socketPath } = e2e();
+	const client = new Client(new SocketTransport(socketPath));
+	await json(["project", "add", "gs"]);
+	const a = (await json<TicketDetail>(["ticket", "create", "A", "-p", "gs"]))
+		.id;
+	await register(client, "mine");
+	// No PATH: `ps` cannot run.
+	const noPs = { env: { PATH: "" } };
+	const res = await run(
+		["ticket", "update", a, "--status", "in_progress"],
+		noPs,
+	);
+	expect(res.code).toBe(0);
+	expect(res.stderr).toMatch(/^warning: could not detect agent session: ps/);
+	expect(res.stdout).toBe(`Updated ${a}\n`);
+	expect((await json<TicketDetail>(["ticket", "show", a])).claim).toBeNull();
+	expect((await run(["ticket", "claim", a], noPs)).code).toBe(1);
 });

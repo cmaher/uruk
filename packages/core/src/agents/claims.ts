@@ -49,7 +49,10 @@ export class ClaimManager {
 		const holder = this.holder(ticketId);
 		if (holder?.id === session.id) return;
 		if (holder && !holder.stale && !options.force) {
-			throw new UrukError("conflict", this.heldMessage(ticketId, holder));
+			throw new UrukError(
+				"conflict",
+				`${this.heldMessage(ticketId, holder)}; use --force to take it over`,
+			);
 		}
 		const at = this.clock().toISOString();
 		this.db.transaction(() => {
@@ -68,36 +71,44 @@ export class ClaimManager {
 	}
 
 	/**
-	 * Releases the ticket held by `sessionId`; a no-op when unheld, a
-	 * `conflict` when another session holds it.
+	 * Releases the ticket held by `sessionId`: false (and no activity) when
+	 * unheld, a `conflict` when another session holds it.
 	 */
-	release(ticketId: number, sessionId: number): void {
+	release(ticketId: number, sessionId: number): boolean {
 		const session = this.sessions.live(sessionId);
 		const holder = this.holder(ticketId);
-		if (!holder) return;
+		if (!holder) return false;
 		if (holder.id !== session.id) {
 			throw new UrukError("conflict", this.heldMessage(ticketId, holder));
 		}
 		this.drop(ticketId, session.name, `released by ${session.name}`);
+		return true;
 	}
 
-	/** Releases whoever holds the ticket, because `closer` (null: no session) closed it. */
-	releaseOnClose(ticketId: number, closer: number | null): void {
+	/**
+	 * Releases whoever holds the ticket because `by` (null: no session) closed
+	 * or reopened it (`on`).
+	 */
+	releaseOnStatus(
+		ticketId: number,
+		on: "close" | "reopen",
+		by: number | null,
+	): void {
 		const holder = this.holder(ticketId);
 		if (!holder) return;
-		if (closer === null) {
+		if (by === null) {
 			this.drop(
 				ticketId,
 				holder.name,
-				`claim of ${holder.name} released on close`,
+				`claim of ${holder.name} released on ${on}`,
 			);
 			return;
 		}
-		const name = this.sessions.live(closer).name;
+		const name = this.sessions.live(by).name;
 		const message =
-			closer === holder.id
+			by === holder.id
 				? `released by ${name}`
-				: `claim of ${holder.name} released on close by ${name}`;
+				: `claim of ${holder.name} released on ${on} by ${name}`;
 		this.drop(ticketId, name, message);
 	}
 

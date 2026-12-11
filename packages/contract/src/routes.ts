@@ -7,6 +7,7 @@ import {
 	listSessionsQuery,
 	registerSessionRequest,
 	releaseTicketRequest,
+	releaseTicketResponse,
 	sessionByPidQuery,
 	sessionByPidResponse,
 } from "./agents.js";
@@ -393,12 +394,12 @@ export const routes = {
 		body: claimTicketRequest,
 		response: ticketDetailSchema,
 	},
-	/** Releases the session's claim; `conflict` when another session holds it. */
+	/** Releases the session's claim (a no-op when unheld); `conflict` when another session holds it. */
 	releaseTicket: {
 		method: "POST",
 		path: "/api/tickets/:ref/release",
 		body: releaseTicketRequest,
-		response: ticketDetailSchema,
+		response: releaseTicketResponse,
 	},
 	readyTickets: {
 		method: "GET",

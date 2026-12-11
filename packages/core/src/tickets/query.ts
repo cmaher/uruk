@@ -283,10 +283,11 @@ function valueConditions(
 		case "claimed":
 			return filter.values.map((v) => CLAIMED_SQL[v]);
 		case "holder":
-			return filter.values.map((holder) => ({
-				sql: HOLDER_SQL,
-				params: [holder, holder, holder],
-			}));
+			return filter.values.map((holder) =>
+				holder === null
+					? CLAIMED_SQL.no
+					: { sql: HOLDER_SQL, params: [holder, holder, holder] },
+			);
 		case "created":
 		case "updated": {
 			const column = DATE_COLUMN[filter.key];

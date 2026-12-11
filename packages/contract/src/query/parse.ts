@@ -178,7 +178,7 @@ const FILTER_PARSERS: { [K in FilterKey]: ValueParser<unknown> } = {
 	meta: parseMeta,
 	is: parseIs,
 	claimed: parseClaimed,
-	holder: (text) => text,
+	holder: orNone((text) => text),
 	created: parseDate,
 	updated: parseDate,
 };

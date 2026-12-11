@@ -51,7 +51,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | `meta` | `key` or `key=value` |
 | `is` | `blocked`, `ready`, `top` |
 | `claimed` | `yes`, `no`: held by an agent session (stale claims count) |
-| `holder` | the holding session's harness, host or name: `holder:agy`, `holder:zaddy-wsl`, `holder:claude@mini#3` |
+| `holder` | the holding session's harness, host or name: `holder:agy`, `holder:zaddy-wsl`, `holder:claude@mini#3` (host = the short host name, before the first `.`); `holder:none` = unheld |
 | `created`, `updated` | `<14d`, `>2h`, `>=2026-01-01` |
 | `sort` | priority (default), rank, updated, created, title; `-` = desc |
 
@@ -71,8 +71,8 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 
 | Command | Purpose |
 |---|---|
-| `uruk ticket update <id> --status in_progress` | Start work; inside an agent session (Claude Code, Codex, agy with uruk hooks) it also claims the ticket for that session (a ticket a live session holds is a `conflict` naming the holder; `--force` takes it). `closed` releases the claim, `in_review` keeps it |
-| `uruk ticket claim <id> [--force]` / `release <id>` | Claim or release without a status change (only inside an agent session; exit 2 otherwise). `ticket show` prints `Held by: <name> (last seen Nm ago[, stale])` |
+| `uruk ticket update <id> --status in_progress` | Start work; inside an agent session (Claude Code, Codex, agy with uruk hooks) it also claims the ticket for that session (a ticket a live session holds is a `conflict` naming the holder; `--force` takes it). `closed` and moving back to `open` release the claim, `in_review` keeps it |
+| `uruk ticket claim <id> [--force]` / `release <id>` | Claim or release without a status change (only inside an agent session; exit 2 otherwise; releasing an unheld ticket prints `<id> was not held`). `ticket show` prints `Held by: <name> (last seen Nm ago[, stale])` |
 | `uruk agent ls [--all]` | Live agent sessions (`--all`: stale too) with what each holds |
 | `uruk ticket update <id> --status in_review` | PR up, waiting on CI or merge |
 | `uruk ticket close <id>` / `open <id>` | Close / reopen (`close --force` with open children) |

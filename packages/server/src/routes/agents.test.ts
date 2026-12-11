@@ -124,7 +124,9 @@ test("claim and release emit ticket events with ancestors; conflicts name the ho
 		{ body: { session_id: b.id } },
 	);
 	expect(conflict).toMatchObject({ status: 409, code: "conflict" });
-	expect(conflict.message).toMatch(/held by claude@mini#1, last seen 0m ago/);
+	expect(conflict.message).toBe(
+		"gs-2 is held by claude@mini#1, last seen 0m ago; use --force to take it over",
+	);
 	expect(
 		await t.fail(
 			routes.releaseTicket,
@@ -145,8 +147,28 @@ test("claim and release emit ticket events with ancestors; conflicts name the ho
 		{ ref: "gs-2" },
 		{ body: { session_id: b.id } },
 	);
-	expect(released.claim).toBeNull();
+	expect(released.released).toBe(true);
+	expect(released.ticket.claim).toBeNull();
 	expect(events).toHaveLength(3);
+
+	// Releasing an unheld ticket changes nothing and publishes nothing.
+	expect(
+		await t.ok(
+			routes.releaseTicket,
+			{ ref: "gs-2" },
+			{ body: { session_id: b.id } },
+		),
+	).toMatchObject({ released: false, ticket: { id: "gs-2", claim: null } });
+	expect(events).toHaveLength(3);
+	expect(
+		(await t.ok(routes.getTicket, { ref: "gs-2" })).activities.map(
+			(a) => a.message,
+		),
+	).toEqual([
+		"claimed by claude@mini#1",
+		"taken over from claude@mini#1 by claude@mini#2",
+		"released by claude@mini#2",
+	]);
 	expect(
 		await t.fail(
 			routes.claimTicket,

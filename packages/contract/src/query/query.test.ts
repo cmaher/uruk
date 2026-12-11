@@ -153,6 +153,8 @@ describe("parseQuery keys", () => {
 		expect(formatQuery(ok("-holder:Agy claimed:no"))).toBe(
 			"-holder:Agy claimed:no",
 		);
+		expect(filter("holder:None,agy").values).toEqual([null, "agy"]);
+		expect(formatQuery(ok("holder:NONE"))).toBe("holder:none");
 	});
 
 	it("created / updated relative and absolute", () => {
@@ -396,7 +398,7 @@ describe("formatQuery", () => {
 			meta: ["k", "k=v", '"k=v w"'],
 			is: ["blocked", "ready", "top"],
 			claimed: ["yes", "no"],
-			holder: ["agy", "zaddy-wsl", "claude@mini#3"],
+			holder: ["agy", "zaddy-wsl", "claude@mini#3", "none"],
 			created: ["<7d", ">2h", ">=2026-01-31", "<=2025-12-01"],
 			updated: ["<14d", ">=2026-03-01"],
 		};

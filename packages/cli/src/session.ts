@@ -57,6 +57,14 @@ export function nearestSession(
 	return null;
 }
 
+/**
+ * This machine's host name as sessions record it: up to the first `.`
+ * (`mini`, not `mini.local`), so session names stay short.
+ */
+export function localHost(name: string = hostname()): string {
+	return name.split(".")[0] || name;
+}
+
 /** The calling agent session, or null outside one. One request: this host's sessions. */
 export async function callingSession(
 	ctx: Ctx,
@@ -65,10 +73,29 @@ export async function callingSession(
 	const [table, { data: sessions }] = await Promise.all([
 		readTable(),
 		ctx.client.call(routes.listSessions, {
-			query: { all: "true", host: hostname() },
+			query: { all: "true", host: localHost() },
 		}),
 	]);
 	return nearestSession(ancestors(process.pid, table), sessions);
+}
+
+/**
+ * The calling session for a status change, or null. A failed lookup (no
+ * `ps`, an older server) is a warning on stderr, not an error: the change
+ * goes ahead without a session and claims nothing.
+ */
+export async function optionalSession(
+	ctx: Ctx,
+	readTable: ProcessTable = psTable,
+): Promise<AgentSession | null> {
+	try {
+		return await callingSession(ctx, readTable);
+	} catch (err) {
+		process.stderr.write(
+			`warning: could not detect agent session: ${err instanceof Error ? err.message : String(err)}\n`,
+		);
+		return null;
+	}
 }
 
 /** The calling session's id; a usage error outside a session. */
@@ -76,7 +103,7 @@ export async function requireSession(ctx: Ctx): Promise<number> {
 	const session = await callingSession(ctx);
 	if (session === null) {
 		throw new UsageError(
-			"not inside a registered agent session (no ancestor process is a live harness session on this host)",
+			"not inside an agent session: no ancestor process is a registered agent session on this host (sessions are registered by the uruk agent hooks)",
 		);
 	}
 	return session.id;

@@ -60,11 +60,16 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 	);
 	mount(
 		routes.releaseTicket,
-		({ params, body }) =>
-			m.tickets.get(m.tickets.release(params.ref, body.session_id).id),
+		({ params, body }) => {
+			const { ticket, released } = m.tickets.release(
+				params.ref,
+				body.session_id,
+			);
+			return { released, ticket: m.tickets.get(ticket.id) };
+		},
 		({ params }) =>
-			() =>
-				ticketEvent(m, params.ref),
+			({ released }) =>
+				released ? ticketEvent(m, params.ref) : [],
 	);
 	mount(
 		routes.rankTicket,

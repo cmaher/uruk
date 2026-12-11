@@ -177,6 +177,9 @@ describe("TicketManager.query", () => {
 		expect(q("holder:claude@mini#99 holder:nobody")).toEqual([]);
 		expect(q("holder:mini,agy")).toEqual(["gs-2", "gs-3"]);
 		expect(q("-holder:agy claimed:yes")).toEqual(["gs-2"]);
+		expect(q("holder:none")).toEqual(q("claimed:no"));
+		expect(q("holder:none,agy")).toEqual(["gs-1", "gs-3", "ur-1", "gs-5"]);
+		expect(q("-holder:none")).toEqual(["gs-2", "gs-3"]);
 	});
 
 	test("relative and absolute dates", () => {

@@ -1,10 +1,34 @@
-import { hostname } from "node:os";
 import type { AgentSession } from "@uruk/contract";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { Client } from "./client.js";
 import type { Ctx } from "./context.js";
-import { ancestors, callingSession, nearestSession } from "./session.js";
+import {
+	ancestors,
+	callingSession,
+	localHost,
+	nearestSession,
+	optionalSession,
+} from "./session.js";
 import type { Outgoing, Transport } from "./transport.js";
+
+// A fully qualified host name, as macOS often reports it.
+vi.mock("node:os", async (original) => ({
+	...(await original<typeof import("node:os")>()),
+	hostname: () => "mini.local",
+}));
+
+/** A ctx whose server answers every request with `sessions`, recording requests. */
+function fakeCtx(sessions: AgentSession[]): { ctx: Ctx; sent: Outgoing[] } {
+	const sent: Outgoing[] = [];
+	const transport: Transport = {
+		label: "fake",
+		async send(req) {
+			sent.push(req);
+			return { status: 200, text: JSON.stringify({ data: sessions }) };
+		},
+	};
+	return { ctx: { client: new Client(transport) } as Ctx, sent };
+}
 
 function session(
 	id: number,
@@ -78,20 +102,17 @@ describe("nearestSession", () => {
 	});
 });
 
+describe("localHost", () => {
+	test("is the host name up to the first dot", () => {
+		expect(localHost("mini.local")).toBe("mini");
+		expect(localHost("zaddy-wsl")).toBe("zaddy-wsl");
+		expect(localHost()).toBe("mini");
+	});
+});
+
 describe("callingSession", () => {
-	test("asks for this host's sessions once and matches the process ancestry", async () => {
-		const sent: Outgoing[] = [];
-		const transport: Transport = {
-			label: "fake",
-			async send(req) {
-				sent.push(req);
-				return {
-					status: 200,
-					text: JSON.stringify({ data: [session(3, 4242)] }),
-				};
-			},
-		};
-		const ctx = { client: new Client(transport) } as Ctx;
+	test("asks for this short host's sessions once and matches the process ancestry", async () => {
+		const { ctx, sent } = fakeCtx([session(3, 4242)]);
 		const table = new Map([
 			[process.pid, 4242],
 			[4242, 1],
@@ -100,7 +121,25 @@ describe("callingSession", () => {
 		expect(
 			await callingSession(ctx, async () => new Map([[process.pid, 1]])),
 		).toBeNull();
-		const path = `/api/agents/sessions?${new URLSearchParams({ all: "true", host: hostname() })}`;
+		const path = "/api/agents/sessions?all=true&host=mini";
 		expect(sent.map((r) => r.path)).toEqual([path, path]);
+	});
+});
+
+describe("optionalSession", () => {
+	test("a failed lookup warns and yields no session", async () => {
+		const { ctx } = fakeCtx([session(3, 4242)]);
+		const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+		try {
+			const failing = async (): Promise<Map<number, number>> => {
+				throw new Error("ps failed: not permitted");
+			};
+			expect(await optionalSession(ctx, failing)).toBeNull();
+			expect(stderr).toHaveBeenCalledWith(
+				"warning: could not detect agent session: ps failed: not permitted\n",
+			);
+		} finally {
+			stderr.mockRestore();
+		}
 	});
 });

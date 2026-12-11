@@ -104,8 +104,8 @@ export type QueryFilter = { negated: boolean } & (
 	| { key: "meta"; values: MetaValue[] }
 	| { key: "is"; values: IsValue[] }
 	| { key: "claimed"; values: ClaimedValue[] }
-	/** The holding session's harness, host or full name (`claude@mini#3`). */
-	| { key: "holder"; values: string[] }
+	/** The holding session's harness, host or full name (`claude@mini#3`); `none` = unheld. */
+	| { key: "holder"; values: (string | null)[] }
 	| { key: "created" | "updated"; values: DateValue[] }
 );
 export type FilterKey = QueryFilter["key"];

@@ -78,7 +78,7 @@ describe("ClaimManager", () => {
 		tickets.claim("gs-1", a);
 		clock.advance(12);
 		expect(() => tickets.claim("gs-1", b)).toThrow(
-			"gs-1 is held by claude@mini#1, last seen 12m ago",
+			"gs-1 is held by claude@mini#1, last seen 12m ago; use --force to take it over",
 		);
 		expect(errorCode(() => tickets.claim("gs-1", b))).toBe("conflict");
 		expect(tickets.claim("gs-1", b, { force: true }).claim?.session).toBe(b);
@@ -108,10 +108,19 @@ describe("ClaimManager", () => {
 		const { tickets, session, messages } = setup();
 		const a = session("a");
 		const b = session("b");
-		expect(tickets.release("gs-1", a).claim).toBeNull();
+		expect(tickets.release("gs-1", a)).toMatchObject({
+			released: false,
+			ticket: { claim: null },
+		});
+		expect(messages()).toEqual([]);
 		tickets.claim("gs-1", a);
-		expect(errorCode(() => tickets.release("gs-1", b))).toBe("conflict");
-		expect(tickets.release("gs-1", a).claim).toBeNull();
+		expect(() => tickets.release("gs-1", b)).toThrow(
+			/^gs-1 is held by claude@mini#1, last seen 0m ago$/,
+		);
+		expect(tickets.release("gs-1", a)).toMatchObject({
+			released: true,
+			ticket: { claim: null },
+		});
 		expect(messages()).toEqual([
 			"claimed by claude@mini#1",
 			"released by claude@mini#1",
@@ -143,8 +152,6 @@ describe("status-driven claiming", () => {
 		expect(tickets.get("gs-1").claim?.session).toBe(a);
 		tickets.update("gs-1", { status: "in_review", sessionId: a });
 		expect(tickets.get("gs-1").claim?.session).toBe(a);
-		tickets.update("gs-1", { status: "open" });
-		expect(tickets.get("gs-1").claim?.session).toBe(a);
 		const closed = tickets.update("gs-1", { status: "closed", sessionId: a });
 		expect(closed.claim).toBeNull();
 		expect(messages()).toEqual([
@@ -156,6 +163,31 @@ describe("status-driven claiming", () => {
 	test("in_progress without a session claims nothing", () => {
 		const { tickets } = setup();
 		expect(tickets.update("gs-1", { status: "in_progress" }).claim).toBeNull();
+	});
+
+	test("moving back to open releases, naming holder and reopener", () => {
+		const { tickets, session, messages } = setup();
+		const a = session("a");
+		const b = session("b");
+		tickets.update("gs-1", { status: "in_progress", sessionId: a });
+		expect(tickets.update("gs-1", { status: "open" }).claim).toBeNull();
+		expect(messages().at(-1)).toBe("claim of claude@mini#1 released on reopen");
+		tickets.update("gs-1", { status: "in_review" });
+		tickets.claim("gs-1", a);
+		tickets.update("gs-1", { status: "open", sessionId: b });
+		expect(messages().at(-1)).toBe(
+			"claim of claude@mini#1 released on reopen by claude@mini#2",
+		);
+		tickets.update("gs-1", { status: "in_progress", sessionId: a });
+		tickets.update("gs-1", { status: "open", sessionId: a });
+		expect(messages().at(-1)).toBe("released by claude@mini#1");
+	});
+
+	test("an open ticket claimed without a status change keeps its claim on open", () => {
+		const { tickets, session } = setup();
+		const a = session("a");
+		tickets.claim("gs-1", a);
+		expect(tickets.update("gs-1", { status: "open" }).claim?.session).toBe(a);
 	});
 
 	test("closing without a session releases the holder", () => {

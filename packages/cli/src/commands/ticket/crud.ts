@@ -12,7 +12,7 @@ import {
 } from "../../options.js";
 import { emit } from "../../output.js";
 import { noProject, projectKey, resolveCwd } from "../../resolve.js";
-import { callingSession, requireSession } from "../../session.js";
+import { optionalSession, requireSession } from "../../session.js";
 import { formatTicketDetail, formatTicketList } from "./format.js";
 import { listByQuery, type QueryOpts, queryMode } from "./query.js";
 
@@ -239,7 +239,9 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 				params: { ref: id },
 				body: { session_id: await requireSession(ctx) },
 			});
-			emit(ctx.format(), reply, (t) => `Released ${t.id}`);
+			emit(ctx.format(), reply, ({ released, ticket }) =>
+				released ? `Released ${ticket.id}` : `${ticket.id} was not held`,
+			);
 		});
 
 	rankCommand(ticket, ctx, "ticket", routes.rankTicket);
@@ -326,13 +328,13 @@ async function listProjects(
 	return projectKey(ctx, undefined, " or --all");
 }
 
-/** A status change carries the calling agent session, so in_progress claims and closed releases. */
+/** A status change carries the calling agent session (in_progress claims; closed and open release). */
 async function update(
 	ctx: Ctx,
 	id: string,
 	body: UpdateTicketRequest,
 ): Promise<Ticket> {
-	const session = body.status === undefined ? null : await callingSession(ctx);
+	const session = body.status === undefined ? null : await optionalSession(ctx);
 	const reply = await ctx.client.call(routes.updateTicket, {
 		params: { ref: id },
 		body: session ? { ...body, session_id: session.id } : body,

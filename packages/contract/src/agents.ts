@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { queryBoolean, timestamp } from "./envelope.js";
 import { projectKey } from "./projects.js";
-import { agentHarnessSchema, ticketStatusSchema } from "./tickets.js";
+import {
+	agentHarnessSchema,
+	ticketDetailSchema,
+	ticketStatusSchema,
+} from "./tickets.js";
 
 /** A ticket an agent session holds. */
 export const heldTicketSchema = z.object({
@@ -82,3 +86,10 @@ export const claimTicketRequest = z.strictObject({
 export const releaseTicketRequest = z.strictObject({
 	session_id: z.number().int().positive(),
 });
+
+/** `released` is false when the ticket was not held (nothing changed). */
+export const releaseTicketResponse = z.object({
+	released: z.boolean(),
+	ticket: ticketDetailSchema,
+});
+export type ReleaseTicketResponse = z.infer<typeof releaseTicketResponse>;

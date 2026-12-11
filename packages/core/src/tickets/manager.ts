@@ -214,7 +214,7 @@ export class TicketManager {
 				);
 			// After the row update, so a closed ticket reopened as in_progress can be claimed.
 			if (input.status !== undefined) {
-				this.applyClaim(current.id, next.status, input);
+				this.applyClaim(current.id, current.status, next.status, input);
 			}
 		})();
 		return this.ticket(current.id);
@@ -279,11 +279,17 @@ export class TicketManager {
 		return this.ticket(id);
 	}
 
-	/** Releases the ticket held by agent session `sessionId`. */
-	release(ref: string, sessionId: number): Ticket {
+	/**
+	 * Releases the ticket held by agent session `sessionId`; `released` is
+	 * false when nothing was held.
+	 */
+	release(
+		ref: string,
+		sessionId: number,
+	): { ticket: Ticket; released: boolean } {
 		const id = this.resolve(ref);
-		this.claims.release(id, sessionId);
-		return this.ticket(id);
+		const released = this.claims.release(id, sessionId);
+		return { ticket: this.ticket(id), released };
 	}
 
 	/**
@@ -351,16 +357,23 @@ export class TicketManager {
 		return repo.id;
 	}
 
-	/** in_progress from a session claims; closed releases; other statuses keep the claim. */
+	/**
+	 * in_progress from a session claims; closed, and moving back to open,
+	 * release; in_review (and open to open) keep the claim.
+	 */
 	private applyClaim(
 		id: number,
+		from: TicketStatus,
 		status: TicketStatus,
 		input: UpdateTicket,
 	): void {
-		if (status === IN_PROGRESS && input.sessionId !== undefined) {
-			this.claims.claim(id, input.sessionId, { force: input.force });
+		const by = input.sessionId ?? null;
+		if (status === IN_PROGRESS && by !== null) {
+			this.claims.claim(id, by, { force: input.force });
 		} else if (status === CLOSED) {
-			this.claims.releaseOnClose(id, input.sessionId ?? null);
+			this.claims.releaseOnStatus(id, "close", by);
+		} else if (status === OPEN && from !== OPEN) {
+			this.claims.releaseOnStatus(id, "reopen", by);
 		}
 	}
 
