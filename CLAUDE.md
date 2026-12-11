@@ -16,7 +16,7 @@ pnpm workspace (`packages/*`):
 
 Each package and `tui/` has its own `CLAUDE.md`.
 
-`skills/` holds hand-written agent skills for using uruk, linked into agent skill directories via dotfiles (see `skills/CLAUDE.md`).
+`skills/` holds hand-written agent skills for using uruk, linked into agent skill directories by skillz (see `skills/CLAUDE.md`).
 
 ## Code Style
 
