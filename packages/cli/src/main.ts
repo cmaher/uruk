@@ -2,6 +2,7 @@
 import { DreamError } from "@uruk/dream";
 import { Command, CommanderError, Option } from "commander";
 import { Client, DEFAULT_TIMEOUT_MS } from "./client.js";
+import { registerAgent } from "./commands/agent.js";
 import { registerBrain } from "./commands/brain/index.js";
 import { registerDream } from "./commands/dream.js";
 import { registerFeature } from "./commands/feature.js";
@@ -60,6 +61,7 @@ function buildProgram(ctx: Ctx): Command {
 	registerBrain(program, ctx);
 	registerDream(program, ctx);
 	registerTicket(program, ctx);
+	registerAgent(program, ctx);
 	registerFeature(program, ctx);
 	registerRoadmap(program, ctx);
 	registerImport(program, ctx);

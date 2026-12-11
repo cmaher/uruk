@@ -1,0 +1,83 @@
+/**
+ * Which agent session a CLI call runs in: the nearest ancestor process whose
+ * pid is a registered harness session (not ended) on this host. None means a
+ * human at a shell, and nothing is claimed.
+ */
+import { hostname } from "node:os";
+import { type AgentSession, routes } from "@uruk/contract";
+import { exec } from "./bin.js";
+import type { Ctx } from "./context.js";
+import { UsageError } from "./errors.js";
+
+/** pid -> parent pid for every process on this machine. */
+export type ProcessTable = () => Promise<ReadonlyMap<number, number>>;
+
+/** The process table from `ps`. */
+export const psTable: ProcessTable = async () => {
+	const out = await exec("ps", ["-A", "-o", "pid=,ppid="], { label: "ps" });
+	const table = new Map<number, number>();
+	for (const line of out.split("\n")) {
+		const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+		if (pid !== undefined && ppid !== undefined && pid > 0 && ppid >= 0) {
+			table.set(pid, ppid);
+		}
+	}
+	return table;
+};
+
+/** The ancestors of `pid`, nearest first, stopping below pid 1 or at a missing or repeated entry. */
+export function ancestors(
+	pid: number,
+	table: ReadonlyMap<number, number>,
+): number[] {
+	const chain: number[] = [];
+	for (let p = table.get(pid); p !== undefined && p > 1; p = table.get(p)) {
+		if (chain.includes(p)) break;
+		chain.push(p);
+	}
+	return chain;
+}
+
+/**
+ * The session of the nearest ancestor in `chain`; among sessions sharing that
+ * pid (a reused pid), the most recently seen.
+ */
+export function nearestSession(
+	chain: readonly number[],
+	sessions: readonly AgentSession[],
+): AgentSession | null {
+	for (const pid of chain) {
+		const matches = sessions
+			.filter((s) => s.pid === pid)
+			.sort(
+				(a, b) => b.last_seen_at.localeCompare(a.last_seen_at) || b.id - a.id,
+			);
+		if (matches[0]) return matches[0];
+	}
+	return null;
+}
+
+/** The calling agent session, or null outside one. One request: this host's sessions. */
+export async function callingSession(
+	ctx: Ctx,
+	readTable: ProcessTable = psTable,
+): Promise<AgentSession | null> {
+	const [table, { data: sessions }] = await Promise.all([
+		readTable(),
+		ctx.client.call(routes.listSessions, {
+			query: { all: "true", host: hostname() },
+		}),
+	]);
+	return nearestSession(ancestors(process.pid, table), sessions);
+}
+
+/** The calling session's id; a usage error outside a session. */
+export async function requireSession(ctx: Ctx): Promise<number> {
+	const session = await callingSession(ctx);
+	if (session === null) {
+		throw new UsageError(
+			"not inside a registered agent session (no ancestor process is a live harness session on this host)",
+		);
+	}
+	return session.id;
+}

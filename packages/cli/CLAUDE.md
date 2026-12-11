@@ -19,6 +19,8 @@ Remote mode: `URUK_URL` or `[remote] url` in config.toml make the client `fetch`
 
 `uruk dream start` runs the Rex CLI (`$REX`, else `rex` on PATH; missing is exit 2 and records nothing; `src/rex.ts`, argv only): `rex ls --json`, `rex new <brain> -c <root> --json` when no session has the brain's name, then `rex run -s <brain> -c <root> --label dream --focus=false --json -- claude "/brain:dream <brain>"`, and records the block as a dream run. `uruk dream due` reindexes the brain first, so new cross-section links count. `uruk ticket close` prints a one-line nudge on stderr when an active working stream of the ticket's checked-out brain cites it (`src/dream-nudge.ts`; a failed check is a warning, the close still succeeds). Tests stub rex; never run the real one.
 
+Agent sessions (`src/session.ts`): a status change (`ticket update --status`, `close`, `open`), `ticket claim` and `ticket release` find the calling session by walking this process's ancestors in the `ps` table and taking the nearest pid that is a session (not ended) on this host (`os.hostname()`), with one request for the host's sessions; none means a human, and status changes then claim nothing (`claim`/`release` are exit 2). Unit tests inject a fake process table; e2e tests register a session for the test process, the CLI's parent.
+
 Config is loaded lazily, so `--help` and `--describe` work without a server or a valid config.
 
 Tests are e2e: start `startServer` on a temp `URUK_HOME`, spawn the built binary, assert on JSON output and exit codes.

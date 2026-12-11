@@ -1,5 +1,6 @@
 import type {
 	Activity,
+	TicketClaim,
 	TicketDetail,
 	TicketEdge,
 	TicketListItem,
@@ -7,7 +8,10 @@ import type {
 import { fields, table } from "../../output.js";
 
 /** `show`: header fields, body, metadata, activities, then edges (ur's layout). */
-export function formatTicketDetail(t: TicketDetail): string {
+export function formatTicketDetail(
+	t: TicketDetail,
+	now: Date = new Date(),
+): string {
 	const sections = [
 		fields([
 			["ID", t.id],
@@ -27,6 +31,7 @@ export function formatTicketDetail(t: TicketDetail): string {
 					: null,
 			],
 			["Blocked", t.blocked ? "yes" : null],
+			["Held by", t.claim ? heldBy(t.claim, now) : null],
 			["Created", t.created_at],
 			["Updated", t.updated_at],
 		]),
@@ -50,6 +55,20 @@ export function formatTicketDetail(t: TicketDetail): string {
 	}
 	sections.push(...formatEdges(t.edges));
 	return sections.join("\n\n");
+}
+
+/** `<name> (last seen Nm ago[, stale])` */
+export function heldBy(claim: TicketClaim, now: Date): string {
+	return `${claim.name} (last seen ${minutesAgo(claim.last_seen_at, now)}${claim.stale ? ", stale" : ""})`;
+}
+
+/** `Nm ago`, never negative (clocks may disagree with a remote server). */
+export function minutesAgo(at: string, now: Date): string {
+	const minutes = Math.max(
+		0,
+		Math.floor((now.getTime() - Date.parse(at)) / 60000),
+	);
+	return `${minutes}m ago`;
 }
 
 function formatEdges(edges: readonly TicketEdge[]): string[] {

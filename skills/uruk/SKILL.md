@@ -71,7 +71,9 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 
 | Command | Purpose |
 |---|---|
-| `uruk ticket update <id> --status in_progress` | Start work |
+| `uruk ticket update <id> --status in_progress` | Start work; inside an agent session (Claude Code, Codex, agy with uruk hooks) it also claims the ticket for that session (a ticket a live session holds is a `conflict` naming the holder; `--force` takes it). `closed` releases the claim, `in_review` keeps it |
+| `uruk ticket claim <id> [--force]` / `release <id>` | Claim or release without a status change (only inside an agent session; exit 2 otherwise). `ticket show` prints `Held by: <name> (last seen Nm ago[, stale])` |
+| `uruk agent ls [--all]` | Live agent sessions (`--all`: stale too) with what each holds |
 | `uruk ticket update <id> --status in_review` | PR up, waiting on CI or merge |
 | `uruk ticket close <id>` / `open <id>` | Close / reopen (`close --force` with open children) |
 | `uruk ticket update <id> --title … --body … --priority … --type …` | Edit fields |
