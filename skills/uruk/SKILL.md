@@ -74,6 +74,7 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 | `uruk ticket update <id> --status in_progress` | Start work; inside an agent session (Claude Code, Codex, agy with uruk hooks) it also claims the ticket for that session (a ticket a live session holds is a `conflict` naming the holder; `--force` takes it). `closed` and moving back to `open` release the claim, `in_review` keeps it |
 | `uruk ticket claim <id> [--force]` / `release <id>` | Claim or release without a status change (only inside an agent session; exit 2 otherwise; releasing an unheld ticket prints `<id> was not held`). `ticket show` prints `Held by: <name> (last seen Nm ago[, stale])` |
 | `uruk agent ls [--all]` | Live agent sessions (`--all`: stale too) with what each holds |
+| `uruk agent streams [-p key] [--mermaid]` | Work streams in flight: epics with claimed or in_progress/in_review work, plus idle sessions; `--mermaid` prints each as a flowchart |
 | `uruk agent send <to> "<text>"` | Mail a session (`claude@mini#3`, see `agent ls`) or a ticket (`gs-12`: delivered to whoever holds it, or its next claimer). Sent from the calling session, else as a human. Ended sessions and closed tickets get no mail |
 | `uruk agent inbox [--all]` | The calling session's unread mail (`--all`: read too); inside an agent session only. Hooks also inject up to 3 pending messages as `[uruk mail] from <name\|human> re <ticket>: …` on start and each beat, marking them read |
 | `uruk ticket update <id> --status in_review` | PR up, waiting on CI or merge |
@@ -86,6 +87,8 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 | `uruk ticket rank <id> --before <id>` / `--after <id>` | Order among siblings |
 | `uruk ticket add-activity <id> "text" [--author <name>]` | Timestamped note |
 | `uruk ticket list-activities <id> [--author <name>]` | Notes, oldest first |
+
+Agent sessions are registered by harness hooks, not by hand: Claude Code, Codex and agy run `uruk agent hook <harness> <start|beat|end>` (wired up in dotfiles), which registers the session on start, heartbeats it on each prompt or tool round and ends it on exit. A session with no beat for 30 minutes goes stale (agy has no end hook, so its sessions go stale instead of ending); a stale holder's claim can be taken without `--force`. Outside a hooked session there is no session: claims and `agent inbox` exit 2.
 
 ## Dependencies, Links, Metadata
 
