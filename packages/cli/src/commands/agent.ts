@@ -3,12 +3,14 @@ import type { Command } from "commander";
 import type { Ctx } from "../context.js";
 import { readStdin, runHook, urukHome } from "../hooks/index.js";
 import { emit, table } from "../output.js";
+import { registerStreams } from "./agent-streams.js";
 import { minutesAgo } from "./ticket/format.js";
 
 export function registerAgent(program: Command, ctx: Ctx): void {
 	const agent = program
 		.command("agent")
 		.description("Agent sessions (Claude Code, Codex, agy) and their claims");
+	registerStreams(agent, ctx);
 
 	agent
 		.command("ls")
