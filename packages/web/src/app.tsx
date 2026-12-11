@@ -11,6 +11,7 @@ import { FeaturePage } from "./planning/FeaturePage.js";
 import { RoadmapsPage } from "./planning/RoadmapsPage.js";
 import { ProjectsPage } from "./projects/ProjectsPage.js";
 import { Layout } from "./shell/Layout.js";
+import { StreamsPage } from "./streams/StreamsPage.js";
 import { TicketPage } from "./ticket/TicketPage.js";
 import { ToastContext, Toaster, type ToastStore } from "./toast.js";
 import { HomeRedirect, ViewPage } from "./views/ViewPage.js";
@@ -25,6 +26,7 @@ export const routeTree = [
 			{ path: "roadmaps", element: <RoadmapsPage /> },
 			{ path: "features/:id", element: <FeaturePage /> },
 			{ path: "projects", element: <ProjectsPage /> },
+			{ path: "streams", element: <StreamsPage /> },
 			{ path: "*", element: <Navigate to="/" replace /> },
 		],
 	},

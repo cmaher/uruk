@@ -45,6 +45,9 @@ export function Layout() {
 					<NavLink to="/roadmaps" className="btn btn-ghost btn-sm">
 						Roadmaps
 					</NavLink>
+					<NavLink to="/streams" className="btn btn-ghost btn-sm">
+						Streams
+					</NavLink>
 					<NavLink to="/projects" className="btn btn-ghost btn-sm">
 						Projects
 					</NavLink>

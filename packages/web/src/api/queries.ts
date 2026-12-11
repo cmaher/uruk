@@ -107,6 +107,7 @@ const AFFECTS: Readonly<
 			"getFeature",
 			"listRoadmaps",
 			"getRoadmap",
+			"listStreams",
 		],
 	},
 	feature: {
