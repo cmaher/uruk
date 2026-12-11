@@ -1,0 +1,151 @@
+/** What each hook event does against the server, harness-independent. */
+import { type AgentSession, type HeldTicket, routes } from "@uruk/contract";
+import { exec } from "../bin.js";
+import type { Client } from "../client.js";
+import type { HarnessAdapter, HookEvent, HookInput } from "./types.js";
+
+/** A process and its `ps -o comm=` basename. */
+export interface Proc {
+	pid: number;
+	name: string;
+}
+
+export interface FlowDeps {
+	client: Client;
+	host: string;
+	/** This process's ancestors, nearest first. */
+	ancestry(): Promise<Proc[]>;
+	/** The checked-out branch of a directory, or null. */
+	branch(cwd: string): Promise<string | null>;
+}
+
+/** Runs `event`; returns the lines to tell the agent (none: stay silent). */
+export async function runEvent(
+	adapter: HarnessAdapter,
+	event: HookEvent,
+	input: HookInput,
+	deps: FlowDeps,
+): Promise<string[]> {
+	if (event === "start") {
+		return startLines(await register(adapter, input, deps));
+	}
+	const session = await findSession(adapter, input, deps);
+	if (event === "end") {
+		if (!session)
+			throw new Error(`no live session for ${describe(adapter, input)}`);
+		await deps.client.call(routes.endSession, {
+			params: { id: String(session.id) },
+		});
+		return [];
+	}
+	// beat: a session the server never saw (or pruned) registers now and is told who it is.
+	if (!session) return startLines(await register(adapter, input, deps));
+	const { data } = await deps.client.call(routes.heartbeatSession, {
+		params: { id: String(session.id) },
+	});
+	if (!data.revived) return [];
+	return [
+		`Your uruk session ${session.name} had lapsed (no heartbeat for 30 minutes) and is live again; other sessions could take its claims meanwhile.`,
+		holding(data.claims),
+	];
+}
+
+/** Registers (or refreshes) the session for the nearest harness ancestor. */
+async function register(
+	adapter: HarnessAdapter,
+	input: HookInput,
+	deps: FlowDeps,
+): Promise<AgentSession> {
+	const harnessProc = (await deps.ancestry()).find(
+		(p) => p.name === adapter.processName,
+	);
+	if (!harnessProc) {
+		throw new Error(
+			`no ancestor process named ${adapter.processName} for ${describe(adapter, input)}`,
+		);
+	}
+	const { data: where } = await deps.client.call(routes.resolveCwd, {
+		query: { cwd: input.cwd },
+	});
+	const repo = where?.repo
+		? { project: where.repo.project, name: where.repo.name }
+		: undefined;
+	const { data } = await deps.client.call(routes.registerSession, {
+		body: {
+			harness: adapter.harness,
+			harness_session_id: input.harnessSessionId,
+			host: deps.host,
+			pid: harnessProc.pid,
+			cwd: input.cwd,
+			repo,
+			branch: repo ? await deps.branch(input.cwd) : undefined,
+		},
+	});
+	return data;
+}
+
+/** The session (not ended) for this harness session id on this host, or null. */
+async function findSession(
+	adapter: HarnessAdapter,
+	input: HookInput,
+	deps: FlowDeps,
+): Promise<AgentSession | null> {
+	const { data } = await deps.client.call(routes.listSessions, {
+		query: { all: "true", host: deps.host },
+	});
+	return (
+		data.find(
+			(s) =>
+				s.harness === adapter.harness &&
+				s.harness_session_id === input.harnessSessionId,
+		) ?? null
+	);
+}
+
+function startLines(session: AgentSession): string[] {
+	return [
+		`You are uruk agent session ${session.name}.`,
+		holding(session.claims),
+		"Setting a ticket in_progress (`uruk ticket update <id> --status in_progress`) claims it; `uruk ticket claim <id>` claims without a status change; `uruk agent ls` shows who holds what.",
+	];
+}
+
+function holding(claims: readonly HeldTicket[]): string {
+	if (claims.length === 0) return "It holds no tickets.";
+	return `It holds: ${claims.map((t) => `${t.id} (${t.status}) ${t.title}`).join("; ")}.`;
+}
+
+function describe(adapter: HarnessAdapter, input: HookInput): string {
+	return `${adapter.harness} session ${input.harnessSessionId}`;
+}
+
+/**
+ * `git rev-parse --abbrev-ref HEAD`; null on a detached HEAD, and when git
+ * fails (a registered repo need not be a git checkout).
+ */
+export async function gitBranch(cwd: string): Promise<string | null> {
+	const out = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+		cwd,
+		timeoutMs: 1000,
+	}).catch(() => "HEAD");
+	const name = out.trim();
+	return name === "HEAD" || name === "" ? null : name;
+}
+
+/** `chain` (from session.ts's `ancestors`) with each process's name, from one `ps -p`. */
+export async function psAncestry(chain: readonly number[]): Promise<Proc[]> {
+	if (chain.length === 0) return [];
+	const out = await exec("ps", ["-o", "pid=,comm=", "-p", chain.join(",")], {
+		label: "ps",
+	});
+	const names = new Map<number, string>();
+	for (const line of out.split("\n")) {
+		const m = /^\s*(\d+)\s+(.+)$/.exec(line);
+		if (m?.[1] && m[2]) names.set(Number(m[1]), basename(m[2].trim()));
+	}
+	return chain.map((pid) => ({ pid, name: names.get(pid) ?? "" }));
+}
+
+function basename(comm: string): string {
+	return comm.slice(comm.lastIndexOf("/") + 1);
+}

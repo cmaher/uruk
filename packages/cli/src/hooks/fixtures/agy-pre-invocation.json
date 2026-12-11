@@ -1,0 +1,12 @@
+{
+	"invocationNum": 0,
+	"initialNumSteps": 10,
+	"conversationId": "ec33ebf9-0cba-4100-8142-c61503f6c587",
+	"workspacePaths": ["/work"],
+	"transcriptPath": "/work/.gemini/antigravity-cli/transcript.jsonl",
+	"artifactDirectoryPath": "/work/.gemini/antigravity-cli/artifacts",
+	"modelName": "auto",
+	"lastUserInput": "Fix the failing unit test",
+	"hookEventName": "PreInvocation",
+	"cwd": "/work"
+}

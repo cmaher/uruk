@@ -1,0 +1,182 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { type AgentSession, routes } from "@uruk/contract";
+import { expect, test } from "vitest";
+import { Client } from "../client.js";
+import type { Transport } from "../transport.js";
+import { claude } from "./claude.js";
+import { runEvent } from "./flow.js";
+import { hookLogPath } from "./index.js";
+import { fixtureText, HARNESS_PID, useHookTest } from "./test-support.js";
+
+const t = useHookTest("claude");
+
+const HOW_TO =
+	"Setting a ticket in_progress (`uruk ticket update <id> --status in_progress`) claims it; `uruk ticket claim <id>` claims without a status change; `uruk agent ls` shows who holds what.";
+
+function context(event: string, ...lines: string[]): string {
+	return `${JSON.stringify({
+		hookSpecificOutput: {
+			hookEventName: event,
+			additionalContext: lines.join("\n"),
+		},
+	})}\n`;
+}
+
+async function sessions(client: Client): Promise<AgentSession[]> {
+	return (await client.call(routes.listSessions, { query: { all: "true" } }))
+		.data;
+}
+
+test("SessionStart registers the harness ancestor and injects identity, holdings and how to claim", async () => {
+	const { hook, client, work } = t();
+	expect(await hook("claude", "start", "claude-session-start")).toBe(
+		context(
+			"SessionStart",
+			"You are uruk agent session claude@mini#1.",
+			"It holds no tickets.",
+			HOW_TO,
+		),
+	);
+	const [session] = await sessions(client);
+	expect(session).toMatchObject({
+		harness: "claude",
+		harness_session_id: "0b9c5a52-5f0e-4a8e-9d2c-3f1e6b7a1c01",
+		host: "mini",
+		pid: HARNESS_PID,
+		cwd: work,
+		project: "gs",
+		repo: "app",
+		branch: "main",
+	});
+});
+
+test("re-running start for the same Claude session reuses it and lists what it holds", async () => {
+	const { hook, client } = t();
+	await hook("claude", "start", "claude-session-start");
+	const ticket = (
+		await client.call(routes.createTicket, {
+			body: { project: "gs", title: "Fix login" },
+		})
+	).data;
+	await client.call(routes.claimTicket, {
+		params: { ref: ticket.id },
+		body: { session_id: 1 },
+	});
+	expect(await hook("claude", "start", "claude-session-start")).toBe(
+		context(
+			"SessionStart",
+			"You are uruk agent session claude@mini#1.",
+			`It holds: ${ticket.id} (open) Fix login.`,
+			HOW_TO,
+		),
+	);
+	expect((await sessions(client)).map((s) => s.id)).toEqual([1]);
+});
+
+test("UserPromptSubmit and PostToolUse heartbeat silently", async () => {
+	const { hook, client } = t();
+	await hook("claude", "start", "claude-session-start");
+	const before = (await sessions(client))[0]?.last_seen_at;
+	expect(await hook("claude", "beat", "claude-user-prompt-submit")).toBe("");
+	expect(await hook("claude", "beat", "claude-post-tool-use")).toBe("");
+	const after = await sessions(client);
+	expect(after).toHaveLength(1);
+	expect((after[0]?.last_seen_at ?? "") >= (before ?? "")).toBe(true);
+});
+
+test("a beat for a session the server does not know registers it and says who it is", async () => {
+	const { hook, client } = t();
+	expect(await hook("claude", "beat", "claude-post-tool-use")).toBe(
+		context(
+			"PostToolUse",
+			"You are uruk agent session claude@mini#1.",
+			"It holds no tickets.",
+			HOW_TO,
+		),
+	);
+	expect(await sessions(client)).toHaveLength(1);
+});
+
+test("SessionEnd ends the session and prints nothing", async () => {
+	const { hook, client } = t();
+	await hook("claude", "start", "claude-session-start");
+	expect(await hook("claude", "end", "claude-session-end")).toBe("");
+	expect(await sessions(client)).toEqual([]);
+});
+
+test("a revived session is told it lapsed and what it still holds", async () => {
+	const replies: Record<string, unknown> = {
+		"GET /api/agents/sessions": [
+			{
+				id: 3,
+				name: "claude@mini#3",
+				harness: "claude",
+				harness_session_id: "s",
+			},
+		],
+		"POST /api/agents/sessions/3/heartbeat": {
+			revived: true,
+			claims: [{ id: "gs-7", title: "Fix login", status: "in_progress" }],
+		},
+	};
+	const transport: Transport = {
+		label: "fake",
+		async send(req) {
+			const data = replies[`${req.method} ${req.path.split("?")[0]}`];
+			return { status: 200, text: JSON.stringify({ data }) };
+		},
+	};
+	const lines = await runEvent(
+		claude,
+		"beat",
+		{ harnessSessionId: "s", cwd: "/w", harnessEvent: "PostToolUse" },
+		{
+			client: new Client(transport),
+			host: "mini",
+			ancestry: async () => [],
+			branch: async () => null,
+		},
+	);
+	expect(lines).toEqual([
+		"Your uruk session claude@mini#3 had lapsed (no heartbeat for 30 minutes) and is live again; other sessions could take its claims meanwhile.",
+		"It holds: gs-7 (in_progress) Fix login.",
+	]);
+});
+
+test("failures print nothing and append a line to hook.log", async () => {
+	const { hook, home } = t();
+	expect(await hook("claude", "end", "claude-session-end")).toBe("");
+	expect(await hook("nope", "start", "claude-session-start")).toBe("");
+	expect(await hook("claude", "stop", "claude-session-start")).toBe("");
+	const log = readFileSync(hookLogPath(home), "utf8").trim().split("\n");
+	expect(log).toHaveLength(3);
+	expect(log[0]).toMatch(
+		/^\d{4}-\d\d-\d\dT[\d:.]+Z claude end: no live session for claude session 0b9c5a52-5f0e-4a8e-9d2c-3f1e6b7a1c01$/,
+	);
+	expect(log[1]).toContain("nope start: unknown harness nope");
+	expect(log[2]).toContain("claude stop: unknown hook event stop");
+});
+
+test("server down: the built binary prints nothing, exits 0 and logs", async () => {
+	const { home, stop } = t();
+	await stop();
+	const bin = fileURLToPath(new URL("../../dist/main.js", import.meta.url));
+	expect(existsSync(bin), "run `pnpm typecheck` (tsc -b) first").toBe(true);
+	const { OUTPUT_FORMAT: _format, URUK_URL: _url, ...env } = process.env;
+	for (const input of [fixtureText("claude-session-start"), "{not json"]) {
+		const run = spawnSync(
+			process.execPath,
+			[bin, "agent", "hook", "claude", "start"],
+			{ input, env: { ...env, URUK_HOME: home }, encoding: "utf8" },
+		);
+		expect(run.stdout).toBe("");
+		expect(run.stderr).toBe("");
+		expect(run.status).toBe(0);
+	}
+	const log = readFileSync(hookLogPath(home), "utf8").trim().split("\n");
+	expect(log).toHaveLength(2);
+	expect(log[0]).toMatch(/ claude start: /);
+	expect(log[1]).toMatch(/ claude start: .*JSON/);
+});

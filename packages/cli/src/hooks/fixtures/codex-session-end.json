@@ -1,0 +1,8 @@
+{
+	"session_id": "019b0c3e-7d41-7c22-9a1f-5e2d8c4b6a10",
+	"transcript_path": null,
+	"cwd": "/work",
+	"hook_event_name": "SessionEnd",
+	"model": "gpt-5.5-codex",
+	"reason": "other"
+}
