@@ -1,0 +1,61 @@
+{
+	"changes_since": {
+		"reference/orphan.md": {
+			"example-repo": {
+				"branch": "origin/master",
+				"commits": 1,
+				"paths": [
+					"src/b.txt"
+				],
+				"reviewed_on": "2025-01-01",
+				"since": "860c8979232595ae871ed1326f7b5a0e5dd0a7e2",
+				"sources": []
+			}
+		}
+	},
+	"docs": [
+		{
+			"changed_reviews": 0,
+			"due": "2025-01-31",
+			"file": "reference/orphan.md",
+			"interval_days": 30,
+			"last_reviewed": "2025-01-01",
+			"last_verified": null,
+			"overdue_days": 676,
+			"reviews": 1
+		},
+		{
+			"changed_reviews": 0,
+			"due": "2027-01-07",
+			"file": "reference/deep/leaf.md",
+			"interval_days": 30,
+			"last_reviewed": "2026-12-08",
+			"last_verified": "2025-06-01",
+			"overdue_days": -30,
+			"reviews": 1
+		},
+		{
+			"changed_reviews": 0,
+			"due": "2027-01-07",
+			"file": "reference/indexed.md",
+			"interval_days": 30,
+			"last_reviewed": "2026-12-08",
+			"last_verified": null,
+			"overdue_days": -30,
+			"reviews": 1
+		},
+		{
+			"changed_reviews": 0,
+			"due": "2027-01-07",
+			"file": "reference/unindexed.md",
+			"interval_days": 30,
+			"last_reviewed": null,
+			"last_verified": null,
+			"overdue_days": -30,
+			"reviews": 0
+		}
+	],
+	"pick": [
+		"reference/orphan.md"
+	]
+}

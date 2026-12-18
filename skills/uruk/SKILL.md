@@ -1,0 +1,166 @@
+---
+name: uruk
+description: Use when creating, listing, updating, closing, or searching tickets/tasks/bugs/TODOs, managing dependencies, planning features/roadmaps, tracking work items, registering projects, managing or syncing brains, searching brain notes, or running/troubleshooting the uruk server — uses uruk
+---
+
+# uruk: Tickets, Features, Roadmaps
+
+Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` (launchd agent `dev.uruk.server`) over `~/.uruk/server.sock`. If a command exits 3 ("uruk-server not running"), the server is down — see [Server](#server).
+
+- **Project from cwd:** commands default to the project whose registered root contains the current directory (and its repo). Outside a registered root, pass `-p <key>`. Register a root with `uruk project update <key> --root <dir>` (new project: `uruk project add <key> --root <dir>`).
+- **IDs:** `<project>-<n>` (e.g. `ur-250`). IDs from old ur (`ur-f49c`) and IDs retired by moves/renames still resolve as aliases — always use whatever ID you were given; output shows the current one.
+- **JSON:** `--output json` prints `{"data": …}` (e.g. `create` → `data.id`); errors go to stderr as `error[<code>]: msg`. Exit codes: 0 ok, 1 server error, 2 usage, 3 server unreachable.
+
+## Creating Tickets
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket create "title"` | Create a task (type `task`, priority 2) |
+| `uruk ticket create "title" --type design --priority 1` | Types: task, design, reminder. Priority 0=critical … 4=backlog |
+| `uruk ticket create "title" --body "description"` | With description |
+| `uruk ticket create "title" --parent <id>` | As child of a parent (epic) |
+| `uruk ticket create "title" --repo <name> --feature F-3 --branch <b>` | Repo in the project, feature, branch |
+
+## Querying Tickets
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket list` | Open top-level tickets in the cwd's project |
+| `uruk ticket list --status open,in_progress` | Status filter (comma list): open, in_progress, in_review, closed |
+| `uruk ticket list --type design` | Type filter |
+| `uruk ticket list -p <key>[,<key>]` | Specific project(s) |
+| `uruk ticket list --all` | Every project |
+| `uruk ticket list --children` | Include child tickets, not just top-level |
+| `uruk ticket list --parent <id>` | Direct children of a ticket |
+| `uruk ticket list --tree <id>` | A ticket and all its descendants (every status unless `--status`) |
+| `uruk ticket list --feature F-3` | Tickets in a feature |
+| `uruk ticket show <id>` | Full detail: body, meta, edges, activities, child counts, blocked |
+| `uruk ticket ready <parent-id>` | Open, unblocked descendants by priority then rank — "what's next" |
+
+### Query language (`-q`) and saved views (`--view`)
+
+`uruk ticket list -q '<query>'` searches with the query language instead of the filter flags — every project unless the query has a `project:` term. Archived projects' tickets match only a scoped query: one with a non-negated `project:`, `parent:`, `under:` or `feature:` term naming something (`-project:x` and `parent:none` don't scope) (mixing `-q`/`--view` with `-p`, `--status`, `--type`, `--all`, `--children`, `--parent`, `--tree` or `--feature` is exit 2). Terms are whitespace-separated and ANDed; `key:a,b` ORs values; `-key:v` negates; bare words and `"phrases"` are full-text (prefix) search, and `-word` / `-"phrase"` exclude tickets matching them (a dash inside a word, `foo-bar`, is not negation; a lone `-` is an error).
+
+| Key | Values |
+|---|---|
+| `project` | keys (no implicit cwd project in query mode) |
+| `status` | open, in_progress, in_review, closed, `all` (default open,in_progress,in_review) |
+| `type`, `prio`/`priority` | `prio:<=1`, `prio:0,1`, `>N`, `<N`, `>=N` |
+| `feature`, `parent`, `repo` | refs or `none` (`parent:none` = top-level) |
+| `under` | all descendants of a ticket |
+| `meta` | `key` or `key=value` |
+| `is` | `blocked`, `ready`, `top` |
+| `claimed` | `yes`, `no`: held by an agent session (stale claims count) |
+| `holder` | the holding session's harness, host or name: `holder:agy`, `holder:desk-wsl`, `holder:claude@laptop#3` (host = the short host name, before the first `.`); `holder:none` = unheld |
+| `created`, `updated` | `<14d`, `>2h`, `>=2026-01-01` |
+| `sort` | priority (default), rank, updated, created, title; `-` = desc |
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket list -q 'project:ur is:ready prio:<=1'` | Query; output `{tickets,total}` in JSON |
+| `uruk ticket list --view Ready` / `--view V-2` | A saved view's query; with `-q` the two are ANDed (the view keeps its status, default open,in_progress,in_review) and a `sort:` in `-q` overrides the view's sort |
+| `uruk ticket list -q '…' --limit 50 --offset 50` | Paging (default 200, max 500); `(showing A-B of TOTAL)` on stderr when the page is not everything, `(showing 0 of TOTAL)` past the end |
+| `uruk view list` / `show <name\|V-n>` | Saved views (the web UI's tabs), in tab order |
+| `uruk view create --name N --query Q [--columns id,title,…] [-p key]` | `-p` prefixes `project:key` to the query (refused if the query already has a `project:` term); the query is checked before saving |
+| `uruk view update <ref> [--name] [--query] [--columns]` / `delete <ref>` | Edit or remove |
+| `uruk view rank <ref> --before <ref>` / `--after <ref>` | Reorder tabs |
+
+A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers under the bad terms; an unknown view is exit 1 `not_found`.
+
+## Updating Tickets
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket update <id> --status in_progress` | Start work; inside an agent session (Claude Code, Codex, agy with uruk hooks) it also claims the ticket for that session (a ticket a live session holds is a `conflict` naming the holder; `--force` takes it). `closed` and moving back to `open` release the claim, `in_review` keeps it |
+| `uruk ticket claim <id> [--force]` / `release <id>` | Claim or release without a status change (only inside an agent session; exit 2 otherwise; releasing an unheld ticket prints `<id> was not held`). `ticket show` prints `Held by: <name> (last seen Nm ago[, stale])` |
+| `uruk agent ls [--all]` | Live agent sessions (`--all`: stale too) with what each holds |
+| `uruk agent streams [-p key] [--mermaid]` | Work streams in flight: epics with claimed or in_progress/in_review work, plus idle sessions; `--mermaid` prints each as a flowchart |
+| `uruk agent send <to> "<text>"` | Mail a session (`claude@laptop#3`, see `agent ls`) or a ticket (`gs-12`: delivered to whoever holds it, or its next claimer; mail to a ticket you hold yourself comes back to you on your next beat). Sent from the calling session, else as a human. Ended sessions and closed tickets get no mail. Text starting with `-`: `uruk agent send <to> -- "<text>"` |
+| `uruk agent inbox [--all]` | The calling session's unread mail (`--all`: read too); inside an agent session only. Hooks also inject up to 3 pending messages as `[uruk mail] from <name\|human> re <ticket>: …` on start and each beat, marking them read |
+| `uruk ticket update <id> --status in_review` | PR up, waiting on CI or merge |
+| `uruk ticket close <id>` / `open <id>` | Close / reopen (`close --force` with open children) |
+| `uruk ticket update <id> --title … --body … --priority … --type …` | Edit fields |
+| `uruk ticket update <id> --parent <id>` / `--unparent` | Re-parent / detach |
+| `uruk ticket update <id> --branch <b>` / `--no-branch` | Branch |
+| `uruk ticket update <id> --repo <name>` / `--feature F-n` | Repo / feature (`--no-repo`, `--no-feature` clear) |
+| `uruk ticket move <id> <project> [--no-children]` | Move to another project (re-keys; old ID stays an alias) |
+| `uruk ticket rank <id> --before <id>` / `--after <id>` | Order among siblings |
+| `uruk ticket add-activity <id> "text" [--author <name>]` | Timestamped note |
+| `uruk ticket list-activities <id> [--author <name>]` | Notes, oldest first |
+
+Agent sessions are registered by harness hooks, not by hand: Claude Code, Codex and agy run `uruk agent hook <harness> <start|beat|end>` (wired up in dotfiles), which registers the session on start, heartbeats it on each prompt or tool round and ends it on exit. A session with no beat for 30 minutes goes stale (agy has no end hook, so its sessions go stale instead of ending); a stale holder's claim can be taken without `--force`. Outside a hooked session there is no session: claims and `agent inbox` exit 2.
+
+## Dependencies, Links, Metadata
+
+| Command | Purpose |
+|---|---|
+| `uruk ticket add-block <id> <blocker>` | `<blocker>` blocks `<id>` |
+| `uruk ticket remove-block <id> <blocker>` | Remove blocking dependency |
+| `uruk ticket add-link <id> <other>` / `remove-link` | Symmetric "relates to" link |
+| `uruk ticket set-meta <id> <key> <value>` / `delete-meta <id> <key>` | Metadata |
+
+## Planning: Features and Roadmaps
+
+Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features and nest. Statuses: backlog, planned, in_progress, completed, canceled.
+
+| Command | Purpose |
+|---|---|
+| `uruk feature create "title" [--roadmap R-1] [--status planned]` | New feature |
+| `uruk feature list [--roadmap R-1]` / `show F-3` | Features with ticket progress |
+| `uruk feature update F-3 --status in_progress` / `--roadmap R-2` / `--no-roadmap` | Edit a feature |
+| `uruk roadmap create "title" [--parent R-1]` / `list` / `show R-1` | Roadmaps |
+| `uruk feature rank F-3 --before F-2` | Order features within a roadmap (`roadmap rank` likewise) |
+
+## Projects
+
+| Command | Purpose |
+|---|---|
+| `uruk project init <key> [--root <dir>] [--brain <name>] [--github] [--name <n>]` | One idempotent setup: git init, private GitHub repo (`--github`), registration, brain section. Root defaults to cwd; prefer the `project:new` skill |
+| `uruk project show [key] --output json` | Project (default: cwd's) incl. `brain`, `brain_section` (default `projects/<key>`) and absolute `brain_dir` |
+| `uruk project update <key> --brain <name> [--section <rel>]` / `--no-brain` | Set or clear the project's brain section |
+| `uruk project archive <key>` / `unarchive <key>` | Hide a project from the web UI's pickers (or restore it); its tickets, IDs and queries keep working. `project list` shows every project with an ARCHIVED date; JSON has `archived_at`. Unscoped queries (`-q`, `--view`, the web views) skip archived projects' tickets; `project:`/`parent:`/`under:`/`feature:` terms, `-p <key>` and `--all` still include them |
+| `uruk project delete <key> --confirm <key>` | Permanently delete an **archived** project with its tickets, edges, activities, meta, aliases and repo rows (children in other projects become top-level; the key is free again). Without a matching `--confirm` it prints the counts and exits 2. Brains, files and views are untouched |
+
+## Brain
+
+Brains are git repos of markdown (one, `main`, holds every project): top `CLAUDE.md`, one `DREAM.md`, `shared/`, and a `projects/<key>/` section per project. uruk registers them, maps projects to sections, and indexes them for search; content stays in git. Reading and writing knowledge is the `brain` skill; consolidation is `brain:dream` (it drives `uruk dream <sub> --brain <name>`; `uruk dream --help` lists subcommands).
+
+| Command | Purpose |
+|---|---|
+| `uruk brain list` / `show <name>` | Registered brains: path, remote, `default_for` |
+| `uruk brain search "<words>" [--brain <name>] [--project <key> \| --shared] [--limit <n>]` | Full-text search, best first (all words match; `word*` prefix) |
+| `uruk brain add <name> [--path <dir>] [--remote <url>] [--default-for <dir>]` | Register an existing checkout (creates nothing; `--path` defaults to `~/.uruk/brain`, where the main brain lives); `update` / `remove` (never deletes files) |
+| `uruk brain clone <name> --remote <url> [--path <dir>] [--sections shared,projects/<key>]` | Clone (sparse with `--sections`) and register; `--path` defaults to `~/.uruk/brain` (refused if another brain is there) |
+| `uruk brain sections <name> [add\|remove <section>...]` | Show or change the sparse-checkout sections |
+| `uruk brain sync [<name> \| --all]` | Pull --rebase, push, reindex; stops on a conflict (resolve by hand) |
+| `uruk brain reindex [name]` | Rescan markdown into the search index |
+| `uruk brain import-ur [--dry-run] [--map <key>=<brain>...]` | Import old ur brains into `projects/<key>` sections (sources only read) |
+| `uruk dream path --brain <name>` / `--project <key>` | Brain root / a project's `brain_dir` |
+
+## Server
+
+`uruk-server` runs as a per-user launchd agent (`dev.uruk.server`) owning `~/.uruk/uruk.db`.
+
+| Command | Purpose |
+|---|---|
+| `make -C ~/projects/uruk install` | Build and install a standalone copy (`~/.local/share/uruk`, with its own node) and put `uruk` on PATH (`~/.local/bin/uruk`); rerun to update |
+| `make -C ~/projects/uruk service` | Install, then load the launchd agent running the installed copy |
+| `make -C ~/projects/uruk service-status` | State, pid, last exit |
+| `make -C ~/projects/uruk service-restart` | Restart (after `make install`, so it runs the new code) |
+| `make -C ~/projects/uruk service-uninstall` | Unload and remove the agent |
+| `uruk server` | Run the server in the foreground instead (Ctrl-C stops it) |
+| `uruk web [--open]` | Web UI URL (needs `http_port` in `~/.uruk/config.toml`); `make -C ~/projects/uruk tailnet` also serves it on the tailnet |
+| `urukui` | Terminal UI for tickets, features and roadmaps (finds the server like `uruk`; `~` in-app for keys; installed by `make install`) |
+
+- **Log:** `~/.uruk/server.log`.
+- **Remote:** `URUK_URL=https://<machine>.<tailnet>.ts.net:<port>` (or `[remote] url` in config.toml) points the CLI at another machine's server; commands that touch local files (`web`, `dream`, `brain clone/sections/sync/import-ur`, `project init`) refuse there. uruk has no authentication — no tokens or logins.
+- **"no project for <dir>"** (exit 2): the cwd is outside every registered root — pass `-p <key>` or register it (`uruk project add <key> --root <dir>` / `uruk project update <key> --root <dir>`). `uruk project list` shows keys and roots.
+
+## Guidelines
+
+1. **"What should I work on next"** → `uruk ticket ready <epic>`. Skip entries that still have open children (`children_closed < children_total` in JSON) — those are sub-epics; their own children appear in the list.
+2. **Add dependencies proactively** — if a ticket clearly depends on another, `add-block`.
+3. **Use full IDs** (`ur-250`, not `250`).
+4. **Check flags with `--help` or `--describe`** before guessing — uruk has no `--wip`, `approve`, `dispatchable` or `status` commands (those were ur's).
+
+$ARGUMENTS

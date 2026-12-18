@@ -1,0 +1,15 @@
+{
+	"argv": [
+		"sh",
+		"-c",
+		"echo MERGED"
+	],
+	"done": true,
+	"ref": {
+		"groups": {},
+		"id": "nope",
+		"kind": "pr",
+		"problem": "matches no pattern"
+	},
+	"state": "MERGED"
+}

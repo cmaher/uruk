@@ -1,0 +1,11 @@
+{"type":"user","origin":{"kind":"human"},"cwd":"/w","timestamp":"2026-01-09T10:00:00Z","message":{"content":"why is X slow?<system-reminder>noise</system-reminder>"}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"big output"}]}}
+{"type":"user","origin":{"kind":"task-notification"},"message":{"content":"<task-notification>x</task-notification>"}}
+{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"hmm"}]}}
+{"type":"assistant","timestamp":"2026-01-09T10:01:00Z","message":{"content":[{"type":"text","text":"Because Y, which is a very long explanation indeed."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Fixed."}]}}
+{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"sub"}]}}
+{"type":"ai-title","aiTitle":"Slow X"}
+{"type":"user","message":{"content":[{"type":"text","text":"and Z?"}]}}
+not json

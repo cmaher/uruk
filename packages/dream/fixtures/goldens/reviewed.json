@@ -1,0 +1,24 @@
+{
+	"reference/deep/leaf.md": {
+		"history": [
+			{
+				"date": "2026-12-08",
+				"note": "checked",
+				"outcome": "unchanged"
+			}
+		],
+		"interval_days": 30,
+		"last_reviewed": "2026-12-08"
+	},
+	"reference/indexed.md": {
+		"history": [
+			{
+				"date": "2026-12-08",
+				"note": "checked",
+				"outcome": "unchanged"
+			}
+		],
+		"interval_days": 30,
+		"last_reviewed": "2026-12-08"
+	}
+}

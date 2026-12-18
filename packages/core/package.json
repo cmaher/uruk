@@ -1,0 +1,21 @@
+{
+	"name": "@uruk/core",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		}
+	},
+	"devDependencies": {
+		"@types/better-sqlite3": "9.6.0"
+	},
+	"dependencies": {
+		"@uruk/contract": "workspace:*",
+		"better-sqlite3": "13.2.0",
+		"fractional-indexing": "4.0.0",
+		"zod": "4.6.7"
+	}
+}

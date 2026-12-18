@@ -1,0 +1,20 @@
+{
+	"report": {
+		"date": "2026-01-15",
+		"needs_human": [
+			"reference/orphan.md: no source",
+			"decide whether working/beta\n  can be archived"
+		],
+		"path": ".dream/reports/2026-01-15.md",
+		"run_commit": "505f005695b7d784d388b66739dea5a8674299fe",
+		"run_subject": "brain:dream: 2026-01-15"
+	},
+	"uncommitted": {
+		"dream": [
+			".dream/state.json"
+		],
+		"other": [
+			"working/delta/notes.md"
+		]
+	}
+}

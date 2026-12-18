@@ -1,0 +1,237 @@
+{
+	"active_refs": [
+		{
+			"groups": {},
+			"id": "example-repo:feature/new-thing",
+			"kind": "branch"
+		},
+		{
+			"groups": {
+				"n": "12",
+				"repo": "api"
+			},
+			"id": "api#12",
+			"kind": "pr"
+		},
+		{
+			"groups": {
+				"n": "3",
+				"repo": "example-repo"
+			},
+			"id": "example-repo#3",
+			"kind": "pr"
+		},
+		{
+			"groups": {
+				"n": "45",
+				"repo": "web"
+			},
+			"id": "web#45",
+			"kind": "pr"
+		},
+		{
+			"groups": {
+				"key": "EX-1"
+			},
+			"id": "EX-1",
+			"kind": "ticket"
+		},
+		{
+			"groups": {
+				"key": "EX-2"
+			},
+			"id": "EX-2",
+			"kind": "ticket"
+		},
+		{
+			"groups": {
+				"key": "EX-3"
+			},
+			"id": "EX-3",
+			"kind": "ticket"
+		},
+		{
+			"groups": {
+				"key": "EX-4"
+			},
+			"id": "EX-4",
+			"kind": "ticket"
+		},
+		{
+			"groups": {},
+			"id": "NOPE-1",
+			"kind": "ticket",
+			"problem": "matches no pattern"
+		},
+		{
+			"groups": {},
+			"id": "page",
+			"kind": "wiki",
+			"problem": "unknown kind"
+		}
+	],
+	"streams": {
+		"working/alpha": {
+			"discovered_refs": [
+				{
+					"groups": {
+						"key": "EX-2"
+					},
+					"id": "EX-2",
+					"kind": "ticket"
+				},
+				{
+					"groups": {
+						"n": "3",
+						"repo": "example-repo"
+					},
+					"id": "example-repo#3",
+					"kind": "pr"
+				},
+				{
+					"groups": {},
+					"id": "example-repo:feature/new-thing",
+					"kind": "branch"
+				},
+				{
+					"groups": {
+						"key": "EX-3"
+					},
+					"id": "EX-3",
+					"kind": "ticket"
+				},
+				{
+					"groups": {
+						"n": "45",
+						"repo": "web"
+					},
+					"id": "web#45",
+					"kind": "pr"
+				}
+			],
+			"entry": "working/alpha/README.md",
+			"frontmatter": true,
+			"ignored_refs": [
+				{
+					"groups": {
+						"key": "EX-9"
+					},
+					"id": "EX-9",
+					"kind": "ticket"
+				}
+			],
+			"last_change": "2026-01-15",
+			"last_change_source": "git",
+			"quiet_days": 327,
+			"recorded_refs": [
+				{
+					"groups": {
+						"key": "EX-1"
+					},
+					"id": "EX-1",
+					"kind": "ticket"
+				},
+				{
+					"groups": {
+						"n": "12",
+						"repo": "api"
+					},
+					"id": "api#12",
+					"kind": "pr"
+				},
+				{
+					"groups": {},
+					"id": "NOPE-1",
+					"kind": "ticket",
+					"problem": "matches no pattern"
+				},
+				{
+					"groups": {},
+					"id": "page",
+					"kind": "wiki",
+					"problem": "unknown kind"
+				}
+			],
+			"status": "active",
+			"unclassified": [
+				"NOPE-1",
+				"OTHER-4"
+			]
+		},
+		"working/beta": {
+			"discovered_refs": [
+				{
+					"groups": {
+						"key": "EX-6"
+					},
+					"id": "EX-6",
+					"kind": "ticket"
+				}
+			],
+			"entry": "working/beta/README.md",
+			"frontmatter": true,
+			"ignored_refs": [],
+			"last_change": "2026-12-08",
+			"last_change_source": "mtime",
+			"quiet_days": 0,
+			"recorded_refs": [
+				{
+					"groups": {
+						"key": "EX-5"
+					},
+					"id": "EX-5",
+					"kind": "ticket"
+				}
+			],
+			"status": "done",
+			"unclassified": []
+		},
+		"working/delta": {
+			"discovered_refs": [
+				{
+					"groups": {
+						"key": "EX-2"
+					},
+					"id": "EX-2",
+					"kind": "ticket"
+				}
+			],
+			"entry": "working/delta/notes.md",
+			"frontmatter": false,
+			"ignored_refs": [],
+			"last_change": "2026-12-08",
+			"last_change_source": "uncommitted",
+			"quiet_days": 0,
+			"recorded_refs": [],
+			"status": null,
+			"unclassified": []
+		},
+		"working/gamma.md": {
+			"discovered_refs": [
+				{
+					"groups": {
+						"key": "EX-4"
+					},
+					"id": "EX-4",
+					"kind": "ticket"
+				},
+				{
+					"groups": {
+						"key": "EX-1"
+					},
+					"id": "EX-1",
+					"kind": "ticket"
+				}
+			],
+			"entry": "working/gamma.md",
+			"frontmatter": false,
+			"ignored_refs": [],
+			"last_change": "2026-12-08",
+			"last_change_source": "mtime",
+			"quiet_days": 0,
+			"recorded_refs": [],
+			"status": null,
+			"unclassified": []
+		}
+	}
+}

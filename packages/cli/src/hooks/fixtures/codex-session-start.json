@@ -1,0 +1,9 @@
+{
+	"session_id": "019b0c3e-7d41-7c22-9a1f-5e2d8c4b6a10",
+	"transcript_path": "/Users/dev/.codex/sessions/2026/12/11/rollout-2026-12-11T10-00-00-019b0c3e-7d41-7c22-9a1f-5e2d8c4b6a10.jsonl",
+	"cwd": "/work",
+	"hook_event_name": "SessionStart",
+	"model": "gpt-5.5-codex",
+	"permission_mode": "default",
+	"source": "startup"
+}

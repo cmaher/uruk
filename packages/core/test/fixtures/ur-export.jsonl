@@ -1,0 +1,27 @@
+{"_kind":"ticket","id":"gs-01","project":"gs","type":"code","status":"open","lifecycle_status":"open","lifecycle_managed":false,"priority":2,"parent_id":"gs-a1b2c","title":"Spawn wave timer","body":"","branch":null,"created_at":"2026-01-01T13:00:00Z","updated_at":"2026-01-01T13:00:00Z"}
+{"_kind":"ticket","id":"gs-a1b2c","project":"gs","type":"epic","status":"open","lifecycle_status":"open","lifecycle_managed":false,"priority":1,"parent_id":null,"title":"Wave system","body":"## Description\nEnemy waves.","branch":null,"created_at":"2026-01-01T12:00:00Z","updated_at":"2026-01-01T12:00:00Z"}
+{"_kind":"ticket","id":"gs-d4e5f","project":"gs","type":"reminder","status":"open","lifecycle_status":"open","lifecycle_managed":false,"priority":4,"parent_id":null,"title":"Check asset licences","body":"","branch":null,"created_at":"2026-01-02T08:00:00.5+00:00","updated_at":"2026-01-02T08:00:00.5+00:00"}
+{"_kind":"ticket","id":"gs-g6h7i","project":"gs","type":"code","status":"in_progress","lifecycle_status":"implementing","lifecycle_managed":true,"priority":2,"parent_id":"gs-a1b2c","title":"Wave difficulty curve","body":"","branch":"gs-g6h7i","created_at":"2026-01-02T09:00:00Z","updated_at":"2026-01-03T09:00:00.000000001+00:00"}
+{"_kind":"ticket","id":"gs-j8k9l","project":"gs","type":"code","status":"open","lifecycle_status":"open","lifecycle_managed":false,"priority":3,"parent_id":"gs-gone9","title":"Orphaned follow-up","body":"","branch":null,"created_at":"2026-01-05T00:00:00Z","updated_at":"2026-01-05T00:00:00Z"}
+{"_kind":"ticket","id":"gs-mv001","project":"ur","type":"code","status":"closed","lifecycle_status":"open","lifecycle_managed":false,"priority":2,"parent_id":null,"title":"Moved from gs to ur","body":"","branch":null,"created_at":"2026-01-03T00:00:00Z","updated_at":"2026-01-03T00:00:00Z"}
+{"_kind":"ticket","id":"ur-2","project":"ur","type":"design","status":"in_progress","lifecycle_status":"open","lifecycle_managed":false,"priority":1,"parent_id":"ur-k3x9a","title":"Import format design","body":"","branch":null,"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"}
+{"_kind":"ticket","id":"ur-k3x9a","project":"ur","type":"epic","status":"open","lifecycle_status":"open","lifecycle_managed":false,"priority":1,"parent_id":null,"title":"Import pipeline","body":"","branch":null,"created_at":"2026-01-01T10:00:00Z","updated_at":"2026-01-01T10:00:00Z"}
+{"_kind":"ticket","id":"ur-p0q1z","project":"ur","type":"code","status":"closed","lifecycle_status":"done","lifecycle_managed":true,"priority":0,"parent_id":"ur-k3x9a","title":"Parse export lines","body":"","branch":"ur-p0q1z","created_at":"2026-01-01T09:00:00.123456789+00:00","updated_at":"2026-01-02T10:00:00.987654321+00:00"}
+{"_kind":"ticket","id":"ur-r7t8y","project":"ur","type":"spike","status":"open","lifecycle_status":"open","lifecycle_managed":false,"priority":3,"parent_id":null,"title":"Try streaming parser","body":"","branch":null,"created_at":"2026-01-04T00:00:00Z","updated_at":"2026-01-04T00:00:00Z"}
+{"_kind":"edge","source_id":"gs-01","target_id":"gs-g6h7i","kind":"blocks"}
+{"_kind":"edge","source_id":"gs-a1b2c","target_id":"ur-k3x9a","kind":"relates_to"}
+{"_kind":"edge","source_id":"ur-gone1","target_id":"ur-2","kind":"blocks"}
+{"_kind":"edge","source_id":"ur-k3x9a","target_id":"gs-a1b2c","kind":"relates_to"}
+{"_kind":"edge","source_id":"ur-p0q1z","target_id":"ur-2","kind":"blocks"}
+{"_kind":"edge","source_id":"ur-p0q1z","target_id":"ur-r7t8y","kind":"follow_up"}
+{"_kind":"meta","entity_id":"act-0001","entity_type":"activity","key":"kind","value":"request-human"}
+{"_kind":"meta","entity_id":"act-0001","entity_type":"activity","key":"severity","value":"high"}
+{"_kind":"meta","entity_id":"gs-a1b2c","entity_type":"ticket","key":"owner","value":"cm"}
+{"_kind":"meta","entity_id":"ur-gone1","entity_type":"ticket","key":"stale","value":"yes"}
+{"_kind":"meta","entity_id":"ur-k3x9a","entity_type":"ticket","key":"pr_summary","value":"Adds the import pipeline."}
+{"_kind":"meta","entity_id":"wf-1","entity_type":"workflow","key":"state","value":"idle"}
+{"_kind":"activity","id":"act-0002","ticket_id":"gs-a1b2c","timestamp":"2026-01-02T11:00:00Z","author":"cli","message":"Scoped the epic"}
+{"_kind":"activity","id":"act-0003","ticket_id":"ur-gone1","timestamp":"2026-01-02T12:00:00Z","author":"cli","message":"Lost ticket note"}
+{"_kind":"activity","id":"act-0001","ticket_id":"ur-p0q1z","timestamp":"2026-01-01T09:30:00.250000000+00:00","author":"workflow","message":"Needs a human look"}
+{"_kind":"ticket_comment","comment_id":"3006850961","ticket_id":"ur-p0q1z","pr_number":88,"gh_repo":"example/repo","reply_posted":true,"created_at":"2026-01-02 22:19:46"}
+{"_kind":"workflow_event","id":"we-1","ticket_id":"ur-p0q1z"}

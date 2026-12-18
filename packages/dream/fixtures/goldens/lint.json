@@ -1,0 +1,101 @@
+{
+	"broken_links": [
+		{
+			"file": "reference/CLAUDE.md",
+			"line": 4,
+			"link": "[Gone](gone.md)",
+			"resolved": "reference/gone.md"
+		},
+		{
+			"file": "reference/indexed.md",
+			"line": 13,
+			"link": "[outside](../../out.md)",
+			"resolved": null
+		},
+		{
+			"file": "reference/indexed.md",
+			"line": 14,
+			"link": "@reference/unindexed.md",
+			"resolved": "reference/reference/unindexed.md"
+		}
+	],
+	"empty_folders": [
+		"reference/empty"
+	],
+	"line_refs": [
+		{
+			"count": 1,
+			"examples": [
+				{
+					"line": 1,
+					"ref": "Makefile.sh:12"
+				}
+			],
+			"file": "notes/run.md"
+		},
+		{
+			"count": 7,
+			"examples": [
+				{
+					"line": 3,
+					"ref": "pkg/a/b.go:33"
+				},
+				{
+					"line": 3,
+					"ref": "x.rs:1-9"
+				},
+				{
+					"line": 10,
+					"ref": "`:84`"
+				},
+				{
+					"line": 10,
+					"ref": "(:464-505)"
+				},
+				{
+					"line": 10,
+					"ref": "(WWM:455-457)"
+				}
+			],
+			"file": "reference/indexed.md"
+		}
+	],
+	"long_index_entries": [
+		{
+			"file": "reference/CLAUDE.md",
+			"line": 3,
+			"words": 31
+		}
+	],
+	"missing_from_index": [
+		{
+			"file": "reference/orphan.md",
+			"index": "reference/CLAUDE.md"
+		},
+		{
+			"file": "reference/unindexed.md",
+			"index": "reference/CLAUDE.md"
+		},
+		{
+			"file": "working/delta/notes.md",
+			"index": "working/CLAUDE.md"
+		}
+	],
+	"orphans": [
+		{
+			"file": "reference/orphan.md",
+			"index": "reference/CLAUDE.md"
+		},
+		{
+			"file": "working/beta/README.md",
+			"index": "working/CLAUDE.md"
+		},
+		{
+			"file": "working/delta/notes.md",
+			"index": "working/CLAUDE.md"
+		}
+	],
+	"unlisted_folders": [
+		"extra"
+	]
+}

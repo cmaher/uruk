@@ -1,0 +1,12 @@
+{
+	"files": [],
+	"references": [
+		{ "path": "packages/contract" },
+		{ "path": "packages/core" },
+		{ "path": "packages/dream" },
+		{ "path": "packages/server" },
+		{ "path": "packages/cli" },
+		{ "path": "packages/web" },
+		{ "path": "packages/web/e2e" }
+	]
+}

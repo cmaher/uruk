@@ -1,0 +1,65 @@
+import {
+	DEFAULT_QUERY_STATUSES,
+	formatQuery,
+	parseQuery,
+	type QueryError,
+	queryErrorMessage,
+	type TicketQuery,
+} from "@uruk/contract";
+import { ServerError } from "./errors.js";
+
+/**
+ * Parses query text with the contract parser. A bad query fails exactly like
+ * the server's own parse error (exit 1, `invalid_argument`, `(at S-E)` spans),
+ * plus `^` markers under the spans in `text`.
+ */
+export function parseOrThrow(text: string): TicketQuery {
+	const result = parseQuery(text);
+	if (result.ok) return result.query;
+	throw new ServerError(
+		"invalid_argument",
+		withMarkers(queryErrorMessage(result.errors), text, result.errors),
+	);
+}
+
+/** `message`, then `text` with `^` under each span (a zero-width span gets one). */
+export function withMarkers(
+	message: string,
+	text: string,
+	spans: readonly Pick<QueryError, "start" | "end">[],
+): string {
+	const marks = Array.from({ length: text.length + 1 }, () => " ");
+	for (const { start, end } of spans) {
+		for (let i = start; i < Math.max(end, start + 1); i++) marks[i] = "^";
+	}
+	return `${message}\n  ${text}\n  ${marks.join("").trimEnd()}`;
+}
+
+/**
+ * A view's query AND `-q`: the view's filters (with the default status made
+ * explicit when it has no `status:` term, so `-q status:closed` narrows it
+ * rather than replacing the default), then `-q`'s filters; text terms of
+ * both; `-q`'s `sort:` replaces the view's.
+ */
+export function andQueries(view: TicketQuery, user: TicketQuery): string {
+	const viewFilters = view.filters.some((f) => f.key === "status")
+		? view.filters
+		: [
+				...view.filters,
+				{
+					key: "status" as const,
+					negated: false,
+					values: [...DEFAULT_QUERY_STATUSES],
+				},
+			];
+	return formatQuery({
+		filters: [...viewFilters, ...user.filters],
+		text: [...view.text, ...user.text],
+		sort: user.sort ?? view.sort,
+	});
+}
+
+/** Whether the query has a non-negated `project:` term. */
+export function hasProjectTerm(query: TicketQuery): boolean {
+	return query.filters.some((f) => f.key === "project" && !f.negated);
+}

@@ -1,0 +1,158 @@
+// @vitest-environment happy-dom
+import { routes } from "@uruk/contract";
+import { describe, expect, it, vi } from "vitest";
+import { createQueryClient } from "../app.js";
+import { ToastStore } from "../toast.js";
+import { ApiClient, ApiError, formatError, isAbort } from "./client.js";
+
+/** A fetch that only settles when its signal aborts. */
+const hang: typeof fetch = (_url, init) =>
+	new Promise((_, reject) => {
+		const signal = init?.signal;
+		signal?.addEventListener("abort", () => reject(signal.reason));
+	});
+
+function reply(status: number, body: unknown): typeof fetch {
+	return vi.fn(
+		async () =>
+			new Response(typeof body === "string" ? body : JSON.stringify(body), {
+				status,
+			}),
+	);
+}
+
+describe("ApiClient", () => {
+	it("sends no credentials; writes always declare JSON, body or not", async () => {
+		const fetchImpl = reply(200, { data: { id: "V-1" } });
+		const client = new ApiClient(fetchImpl);
+		await client.call(routes.health);
+		await client.call(routes.deleteView, { params: { ref: "V-1" } });
+		const init = (n: number) => vi.mocked(fetchImpl).mock.calls[n]?.[1];
+		const header = (n: number, name: string) =>
+			new Headers(init(n)?.headers).get(name);
+		expect(header(0, "authorization")).toBeNull();
+		expect(header(1, "authorization")).toBeNull();
+		expect(init(0)?.credentials).toBeUndefined();
+		expect(header(0, "content-type")).toBeNull();
+		expect(init(1)?.method).toBe("DELETE");
+		expect(init(1)?.body).toBeUndefined();
+		expect(header(1, "content-type")).toBe("application/json");
+	});
+
+	it("sends same-origin requests under /api with params, query and JSON body", async () => {
+		const fetchImpl = reply(200, { data: { id: "ur-1" } });
+		const client = new ApiClient(fetchImpl);
+		await client.call(routes.updateTicket, {
+			params: { ref: "ur-1" },
+			body: { title: "x" },
+		});
+		await client.call(routes.listTickets, { query: { project: "ur" } });
+		expect(fetchImpl).toHaveBeenNthCalledWith(
+			1,
+			"/api/tickets/ur-1",
+			expect.objectContaining({
+				method: "PATCH",
+				body: '{"title":"x"}',
+			}),
+		);
+		expect(fetchImpl).toHaveBeenNthCalledWith(
+			2,
+			"/api/tickets?project=ur",
+			expect.objectContaining({ method: "GET" }),
+		);
+	});
+
+	it("returns the envelope data", async () => {
+		const client = new ApiClient(reply(200, { data: [{ key: "ur" }] }));
+		await expect(client.call(routes.listProjects)).resolves.toEqual([
+			{ key: "ur" },
+		]);
+	});
+
+	it("throws ApiError with the envelope code and message", async () => {
+		const client = new ApiClient(
+			reply(404, { error: { code: "not_found", message: "no ticket ur-9" } }),
+		);
+		const err = await client
+			.call(routes.getTicket, { params: { ref: "ur-9" } })
+			.catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(ApiError);
+		expect(formatError(err)).toBe("error[not_found]: no ticket ur-9");
+	});
+
+	it("reports non-envelope failures and network errors", async () => {
+		const bad = new ApiClient(reply(502, "Bad Gateway"));
+		await expect(bad.call(routes.health)).rejects.toMatchObject({
+			code: "malformed",
+			message: "HTTP 502: Bad Gateway",
+		});
+		const down = new ApiClient(() =>
+			Promise.reject(new TypeError("Failed to fetch")),
+		);
+		await expect(down.call(routes.health)).rejects.toMatchObject({
+			code: "unreachable",
+		});
+	});
+
+	it("times out as unreachable", async () => {
+		const client = new ApiClient(hang, 20);
+		await expect(client.call(routes.health)).rejects.toMatchObject({
+			code: "unreachable",
+			message: expect.stringContaining("timed out"),
+		});
+	});
+
+	it("rethrows a caller abort as-is, not as an ApiError", async () => {
+		const client = new ApiClient(hang);
+		const controller = new AbortController();
+		const pending = client.call(
+			routes.health,
+			{},
+			{ signal: controller.signal },
+		);
+		controller.abort();
+		const err = await pending.catch((e: unknown) => e);
+		expect(err).not.toBeInstanceOf(ApiError);
+		expect(isAbort(err)).toBe(true);
+	});
+});
+
+describe("createQueryClient", () => {
+	it("toasts failed queries and mutations as error[code]: message", async () => {
+		const store = new ToastStore();
+		const qc = createQueryClient(store);
+		await qc
+			.fetchQuery({
+				queryKey: ["getTicket"],
+				queryFn: () =>
+					Promise.reject(new ApiError("not_found", "no ticket ur-9", 404)),
+			})
+			.catch(() => {});
+		await qc
+			.getMutationCache()
+			.build(qc, {
+				mutationFn: () =>
+					Promise.reject(new ApiError("conflict", "rank clash", 409)),
+			})
+			.execute(undefined)
+			.catch(() => {});
+		expect(store.snapshot().map((t) => t.text)).toEqual([
+			"error[not_found]: no ticket ur-9",
+			"error[conflict]: rank clash",
+		]);
+	});
+
+	it("does not toast a caller abort", async () => {
+		const store = new ToastStore();
+		const qc = createQueryClient(store);
+		await qc
+			.getMutationCache()
+			.build(qc, {
+				mutationFn: () =>
+					Promise.reject(new DOMException("aborted", "AbortError")),
+			})
+			.execute(undefined)
+			.catch(() => {});
+		expect(store.snapshot()).toEqual([]);
+	});
+});

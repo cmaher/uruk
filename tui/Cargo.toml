@@ -1,0 +1,29 @@
+[package]
+name = "urukui"
+edition = "2024"
+version = "0.1.0"
+
+[[bin]]
+name = "urukui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+pulldown-cmark = "0.12"
+ratatui = "0.29"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process"] }
+futures-util = "0.3"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+url = "2"
+
+[lints.clippy]
+too_many_lines = "warn"
+excessive_nesting = "warn"
+
+[dev-dependencies]
+tempfile = "3"

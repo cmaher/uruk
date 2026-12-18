@@ -1,0 +1,120 @@
+import { PRIORITIES } from "@uruk/contract";
+import type { MouseEvent, ReactNode } from "react";
+import { useApiQuery } from "../api/queries.js";
+
+interface SelectProps {
+	label: string;
+	/** Size and width classes (default `select-xs`). */
+	className?: string;
+	disabled?: boolean;
+	/**
+	 * Action menus (bulk edits): a disabled first option shown as the value,
+	 * so every real choice fires `onChange`.
+	 */
+	placeholder?: string;
+	onClick?: (e: MouseEvent<HTMLSelectElement>) => void;
+}
+
+function Select({
+	label,
+	className = "select-xs",
+	disabled,
+	placeholder,
+	onClick,
+	value,
+	onChange,
+	children,
+}: SelectProps & {
+	value: string;
+	onChange: (value: string) => void;
+	children: ReactNode;
+}) {
+	return (
+		<select
+			className={`select ${className}`}
+			aria-label={label}
+			disabled={disabled}
+			value={placeholder === undefined ? value : ""}
+			onClick={onClick}
+			onChange={(e) => onChange(e.target.value)}
+		>
+			{placeholder !== undefined && (
+				<option value="" disabled>
+					{placeholder}
+				</option>
+			)}
+			{children}
+		</select>
+	);
+}
+
+/** A choice among `statuses` (ticket or plan statuses). */
+export function StatusSelect<S extends string>({
+	statuses,
+	value = "",
+	onChange,
+	...props
+}: SelectProps & {
+	statuses: readonly S[];
+	value?: S | "";
+	onChange: (status: S) => void;
+}) {
+	return (
+		<Select {...props} value={value} onChange={(v) => onChange(v as S)}>
+			{statuses.map((s) => (
+				<option key={s}>{s}</option>
+			))}
+		</Select>
+	);
+}
+
+/** P0–P4 from the contract's PRIORITIES. */
+export function PrioritySelect({
+	value,
+	onChange,
+	...props
+}: SelectProps & { value?: number; onChange: (priority: number) => void }) {
+	return (
+		<Select
+			{...props}
+			value={value === undefined ? "" : String(value)}
+			onChange={(v) => onChange(Number(v))}
+		>
+			{PRIORITIES.map((p) => (
+				<option key={p} value={p}>
+					P{p}
+				</option>
+			))}
+		</Select>
+	);
+}
+
+const NO_FEATURE = "__none__";
+
+/** A feature, or none (`null`); lists every feature. */
+export function FeatureSelect({
+	value = null,
+	onChange,
+	noneLabel = "none",
+	...props
+}: SelectProps & {
+	value?: string | null;
+	onChange: (feature: string | null) => void;
+	noneLabel?: string;
+}) {
+	const features = useApiQuery("listFeatures", {});
+	return (
+		<Select
+			{...props}
+			value={value ?? NO_FEATURE}
+			onChange={(v) => onChange(v === NO_FEATURE ? null : v)}
+		>
+			<option value={NO_FEATURE}>{noneLabel}</option>
+			{features.data?.map((f) => (
+				<option key={f.id} value={f.id}>
+					{f.id} {f.title}
+				</option>
+			))}
+		</Select>
+	);
+}

@@ -1,0 +1,9 @@
+{
+	"session_id": "0b9c5a52-5f0e-4a8e-9d2c-3f1e6b7a1c01",
+	"prompt_id": "550e8400-e29b-41d4-a716-446655440000",
+	"transcript_path": "/Users/dev/.claude/projects/-work/0b9c5a52-5f0e-4a8e-9d2c-3f1e6b7a1c01.jsonl",
+	"cwd": "/work",
+	"permission_mode": "default",
+	"hook_event_name": "UserPromptSubmit",
+	"prompt": "Write a function to calculate the factorial of a number"
+}

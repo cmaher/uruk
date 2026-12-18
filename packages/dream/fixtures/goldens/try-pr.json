@@ -1,0 +1,17 @@
+{
+	"argv": [
+		"sh",
+		"-c",
+		"echo MERGED"
+	],
+	"done": true,
+	"ref": {
+		"groups": {
+			"n": "7",
+			"repo": "example-repo"
+		},
+		"id": "example-repo#7",
+		"kind": "pr"
+	},
+	"state": "MERGED"
+}
