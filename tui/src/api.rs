@@ -194,7 +194,10 @@ pub struct FeatureCounts {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Feature {
+    /// `mcraft-F1`, or `F-93` for a general item.
     pub id: String,
+    /// The project key; `None` for a general item.
+    pub project: Option<String>,
     pub title: String,
     pub body: String,
     pub status: PlanStatus,
@@ -205,7 +208,10 @@ pub struct Feature {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Roadmap {
+    /// `mcraft-R1`, or `R-14` for a general item.
     pub id: String,
+    /// The project key; `None` for a general item.
+    pub project: Option<String>,
     pub title: String,
     pub body: String,
     pub status: PlanStatus,

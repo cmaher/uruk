@@ -312,9 +312,11 @@ async fn exercise_planning(c: &UrukClient, key: &str) -> (Roadmap, Feature) {
     let top: Roadmap = post(
         c,
         &["api", "roadmaps"],
-        json!({"title": format!("{key} top")}),
+        json!({"title": format!("{key} top"), "project": key}),
     )
     .await;
+    assert_eq!(top.project.as_deref(), Some(key));
+    assert_eq!(top.id, format!("{key}-R1"));
     let mut kids = Vec::new();
     for title in ["a", "b"] {
         let r: Roadmap = post(
@@ -386,6 +388,18 @@ async fn exercise_planning(c: &UrukClient, key: &str) -> (Roadmap, Feature) {
     assert_eq!(feature.status, PlanStatus::InProgress);
     let f2 = c.get_feature(&features[1]).await.unwrap();
     assert_eq!(f2.status, PlanStatus::Backlog);
+    assert_eq!(f2.id, format!("{key}-F2"));
+
+    // Moved to General: a new ID, and the old one still finds it.
+    let general = json!({"project": null});
+    let path = ["api", "features", features[1].as_str()];
+    let moved: Feature = c
+        .call(Method::PATCH, &path, &[], Some(&general))
+        .await
+        .unwrap();
+    assert_eq!(moved.project, None);
+    assert!(moved.id.starts_with("F-"), "{}", moved.id);
+    assert_eq!(c.get_feature(&features[1]).await.unwrap(), moved);
     (top, c.get_feature(&features[0]).await.unwrap())
 }
 

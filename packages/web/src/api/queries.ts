@@ -159,15 +159,20 @@ const MUTATION_KIND: Readonly<Partial<Record<RouteName, TargetedKind>>> = {
 	updateSettings: "settings",
 };
 
+/** Routes whose `project` field moves the item, re-keying what tickets, features and roadmaps show. */
+const MOVES: readonly RouteName[] = ["updateFeature", "updateRoadmap"];
+
 /** Invalidates what a successful mutation touched: its path params plus the returned item's ID. */
 export function invalidateForMutation(
 	queryClient: QueryClient,
 	name: RouteName,
-	input: { params?: Record<string, string> },
+	input: { params?: Record<string, string>; body?: unknown },
 	data: unknown,
 ): Promise<void> {
 	const kind = MUTATION_KIND[name];
-	if (!kind) return invalidateForChange(queryClient, "reset", []);
+	const body = input.body as { project?: unknown } | undefined;
+	const moved = MOVES.includes(name) && body?.project !== undefined;
+	if (!kind || moved) return invalidateForChange(queryClient, "reset", []);
 	const ids = Object.values(input.params ?? {});
 	if (typeof data === "object" && data !== null) {
 		if ("id" in data && typeof data.id === "string") ids.push(data.id);

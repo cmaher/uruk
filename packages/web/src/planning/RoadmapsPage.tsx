@@ -16,28 +16,49 @@ import { InlineText } from "../components/InlineText.js";
 import { Loaded } from "../components/Loaded.js";
 import { RankList } from "../components/RankList.js";
 import { byRank, useOptimisticRank } from "../components/rank.js";
-import { StatusSelect } from "../components/selects.js";
+import { ProjectSelect, StatusSelect } from "../components/selects.js";
 import { ProgressBar } from "./ProgressBar.js";
+import {
+	hiddenParents,
+	inFilter,
+	useMoveItem,
+	usePlanFilter,
+} from "./project.js";
 
 const ROADMAPS_KEY = apiKey("listRoadmaps", {});
 const FEATURES_KEY = apiKey("listFeatures", {});
 
-/** `/roadmaps`: the ranked roadmap tree, each with its ranked features. */
+/**
+ * `/roadmaps`: the ranked roadmap tree, each with its ranked features,
+ * filtered by project. The filter picks from the full cached lists, so
+ * optimistic ranking sees the hidden siblings too.
+ */
 export function RoadmapsPage() {
 	const roadmaps = useApiQuery("listRoadmaps", {});
 	const features = useApiQuery("listFeatures", {});
 	const createRoadmap = useApiMutation("createRoadmap");
+	const [filter, setFilter] = usePlanFilter();
 	return (
 		<section className="max-w-4xl space-y-3">
-			<h1 className="text-lg font-semibold">Roadmaps</h1>
+			<div className="flex flex-wrap items-center gap-2">
+				<h1 className="text-lg font-semibold">Roadmaps</h1>
+				<ProjectSelect
+					label="filter by project"
+					className="select-sm w-44"
+					allLabel="All"
+					value={filter}
+					onChange={setFilter}
+				/>
+			</div>
 			<Loaded query={roadmaps}>
 				{(all) => (
 					<Loaded query={features}>
 						{(feats) => (
-							<>
-								<RoadmapLevel parent={null} roadmaps={all} features={feats} />
-								<FeatureList roadmap={null} features={feats} />
-							</>
+							<PlanTree
+								all={all}
+								roadmaps={inFilter(all, filter)}
+								features={inFilter(feats, filter)}
+							/>
 						)}
 					</Loaded>
 				)}
@@ -45,10 +66,42 @@ export function RoadmapsPage() {
 			<AddForm
 				label="New roadmap"
 				onAdd={(title) =>
-					settled(createRoadmap.mutateAsync({ body: { title } }))
+					settled(
+						createRoadmap.mutateAsync({ body: { title, project: filter } }),
+					)
 				}
 			/>
 		</section>
+	);
+}
+
+/** The shown items; those whose roadmap is filtered out follow at the top level, under its name. */
+function PlanTree({
+	all,
+	roadmaps,
+	features,
+}: {
+	all: readonly Roadmap[];
+	roadmaps: readonly Roadmap[];
+	features: readonly Feature[];
+}) {
+	if (roadmaps.length + features.length === 0) {
+		return <p className="text-sm opacity-50">No roadmaps or features here.</p>;
+	}
+	return (
+		<>
+			<RoadmapLevel parent={null} roadmaps={roadmaps} features={features} />
+			<FeatureList roadmap={null} features={features} />
+			{hiddenParents(all, roadmaps, features).map(({ id, title }) => (
+				<section key={id}>
+					<h2 className="text-sm font-semibold opacity-70">
+						In <span className="font-mono">{id}</span> {title}
+					</h2>
+					<RoadmapLevel parent={id} roadmaps={roadmaps} features={features} />
+					<FeatureList roadmap={id} features={features} />
+				</section>
+			))}
+		</>
 	);
 }
 
@@ -90,6 +143,7 @@ function RoadmapNode({
 	features: readonly Feature[];
 }) {
 	const update = useApiMutation("updateRoadmap");
+	const { move, pending } = useMoveItem("updateRoadmap");
 	const createFeature = useApiMutation("createFeature");
 	const createRoadmap = useApiMutation("createRoadmap");
 	const save = (body: { title?: string; status?: PlanStatus }) =>
@@ -110,6 +164,13 @@ function RoadmapNode({
 					label={`${roadmap.id} status`}
 					value={roadmap.status}
 					onChange={(status) => save({ status })}
+				/>
+				<ProjectSelect
+					className="select-xs w-28"
+					label={`${roadmap.id} project`}
+					disabled={pending}
+					value={roadmap.project}
+					onChange={(project) => move(roadmap.id, project)}
 				/>
 				<ProgressBar counts={roadmap.ticket_counts} />
 			</div>
@@ -161,6 +222,7 @@ function FeatureList({
 		(a, b) => a.roadmap === b.roadmap,
 	);
 	const update = useApiMutation("updateFeature");
+	const project = useMoveItem("updateFeature");
 	const list = features.filter((f) => f.roadmap === roadmap).sort(byRank);
 	if (list.length === 0) return null;
 	return (
@@ -197,6 +259,13 @@ function FeatureList({
 							onChange={(status) =>
 								update.mutate({ params: { ref: f.id }, body: { status } })
 							}
+						/>
+						<ProjectSelect
+							className="select-xs w-28"
+							label={`${f.id} project`}
+							disabled={project.pending}
+							value={f.project}
+							onChange={(key) => project.move(f.id, key)}
 						/>
 						<ProgressBar counts={f.ticket_counts} />
 					</div>

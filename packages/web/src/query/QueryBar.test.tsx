@@ -28,7 +28,8 @@ function api() {
 		],
 		"GET /api/features": () => [
 			{
-				id: "F-1",
+				id: "ur-F1",
+				project: "ur",
 				title: '<img src=x onerror="alert(1)">',
 				body: "",
 				status: "planned",
@@ -132,11 +133,13 @@ describe("QueryBar", () => {
 		const features = screen.getByRole("dialog", { name: "edit feature:none" });
 		await within(features).findByText('<img src=x onerror="alert(1)">');
 		expect(document.querySelector("img")).toBeNull();
-		fireEvent.click(within(features).getByRole("checkbox", { name: /^F-1/ }));
+		fireEvent.click(within(features).getByRole("checkbox", { name: /^ur-F1/ }));
 		fireEvent.click(within(features).getByRole("button", { name: "Apply" }));
 		expect(canonical()).toBe(
-			"status:open,in_progress project:ur,gs feature:none,F-1",
+			"status:open,in_progress project:ur,gs feature:none,ur-F1",
 		);
+		type("feature:UR-f1");
+		expect(canonical()).toMatch(/ feature:ur-F1$/);
 	});
 
 	it("the project picker keeps a chosen archived project, by name", async () => {

@@ -8,7 +8,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 use urukui::api::{Feature, Roadmap};
 
-use super::plan_list::{counts_cell, message, push, rank, show_error, status_picker, table};
+use super::plan_list::{
+    counts_cell, id_width, message, push, rank, show_error, status_picker, table,
+};
 use super::roadmaps_list::features_cell;
 use crate::cmd::{Cmd, FetchCmd};
 use crate::components::scrollable_markdown::render_scrollable_markdown;
@@ -237,9 +239,11 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
                 .map(|f| row("feature", f, String::new(), &f.ticket_counts)),
         )
         .collect();
+    let children = detail.children.iter().map(PlanItem::id);
+    let ids = children.chain(detail.features.iter().map(PlanItem::id));
     let columns = [
         ("Kind", Constraint::Length(8)),
-        ("ID", Constraint::Length(8)),
+        ("ID", id_width(ids, 8)),
         ("Status", Constraint::Length(13)),
         ("Title", Constraint::Fill(1)),
         ("Features", Constraint::Length(9)),
@@ -406,5 +410,19 @@ mod tests {
         for needle in ["R-1 Roadmap R-1 [backlog]", "parent: none", "R-3", "F-2"] {
             assert!(text.contains(needle), "{needle} missing in {text}");
         }
+    }
+
+    #[test]
+    fn long_project_ids_are_not_cut_off() {
+        let kids = vec![roadmap("minecrafter-R12", Some("R-1"))];
+        let (model, _) = apply_children(loaded(), "R-1", Ok(kids));
+        let feats = vec![feature("minecrafter-F345", Some("R-1"))];
+        let (model, _) = apply_features(model, "R-1", Ok(feats));
+        let area = Rect::new(0, 0, 100, 16);
+        let mut buf = Buffer::empty(area);
+        render(area, &mut buf, &TuiContext::default(), &model);
+        let text = super::super::plan_list::buffer_text(&buf);
+        assert!(text.contains("minecrafter-R12  backlog"), "{text}");
+        assert!(text.contains("minecrafter-F345 backlog"), "{text}");
     }
 }

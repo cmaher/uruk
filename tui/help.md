@@ -26,11 +26,13 @@ A keyboard-driven terminal UI for uruk tickets.
 ## Features
 
 * `Enter` opens a feature (its tickets; `Enter` on one opens it); `d` shows the full description
+* IDs name the project (`mcraft-F1`); a general feature has none (`F-93`). IDs from before a move keep working, in `/` queries and the editor's `feature:` too
 * `S` sets the status; `J`/`K` move the selected feature down/up among its roadmap's features
 
 ## Roadmaps
 
 * `Enter` opens a roadmap: its child roadmaps, then its features (`Enter` opens either)
+* IDs are `mcraft-R1`, or `R-14` for a general roadmap
 * `S` sets the roadmap's status; `J`/`K` move the selected roadmap or feature among its siblings
 
 ## Everywhere

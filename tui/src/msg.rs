@@ -265,7 +265,7 @@ pub struct PendingTicket {
     pub body: String,
     /// Parent ticket ID for child ticket creation.
     pub parent: Option<String>,
-    /// Feature ID (`F-3`).
+    /// Feature ID (`mcraft-F3`, general `F-93`).
     pub feature: Option<String>,
     pub branch: Option<String>,
 }

@@ -169,6 +169,13 @@ pub fn table(
     }
 }
 
+/// A column fitting its longest ID (`mcraft-F12`), since a cut-off number
+/// would name another item; at least `min` wide.
+pub fn id_width<'a>(ids: impl Iterator<Item = &'a str>, min: usize) -> Constraint {
+    let longest = ids.map(str::len).max().unwrap_or(0);
+    Constraint::Length((longest + 1).max(min) as u16)
+}
+
 /// A one-line message (loading, error, empty).
 pub fn message(area: Rect, buf: &mut Buffer, ctx: &TuiContext, text: &str) {
     let style = Style::default()

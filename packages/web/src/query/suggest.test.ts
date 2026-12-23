@@ -29,6 +29,9 @@ describe("suggest", () => {
 			"project:gs",
 		]);
 		expect(inserts("feature:F", { feature: ["F-1"] })).toEqual(["feature:F-1"]);
+		expect(inserts("feature:none,ur", { feature: ["F-1", "ur-F1"] })).toEqual([
+			"feature:none,ur-F1",
+		]);
 	});
 
 	it("shows and matches value labels (project names)", () => {

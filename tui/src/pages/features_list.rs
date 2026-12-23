@@ -4,7 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Rect};
 use urukui::api::Feature;
 
-use super::plan_list::{ListPage, counts_cell, render_list, table};
+use super::plan_list::{ListPage, counts_cell, id_width, render_list, table};
 use crate::cmd::{Cmd, FetchCmd};
 use crate::context::TuiContext;
 use crate::model::Model;
@@ -65,14 +65,18 @@ pub fn feature_cells(f: &Feature) -> Vec<String> {
 pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
     let list = &model.feature_list;
     render_list(area, buf, ctx, list, "features", || {
+        let items = &list.items;
         let columns = [
-            ("ID", Constraint::Length(8)),
+            ("ID", id_width(items.iter().map(|f| f.id.as_str()), 8)),
             ("Status", Constraint::Length(13)),
             ("Title", Constraint::Fill(1)),
-            ("Roadmap", Constraint::Length(9)),
+            (
+                "Roadmap",
+                id_width(items.iter().filter_map(|f| f.roadmap.as_deref()), 9),
+            ),
             ("Tickets o/i/r/c", Constraint::Length(16)),
         ];
-        table(&columns, list.items.iter().map(feature_cells).collect())
+        table(&columns, items.iter().map(feature_cells).collect())
     });
 }
 
@@ -182,5 +186,17 @@ mod tests {
         for needle in ["F-2", "backlog", "R-1", "0/0/4"] {
             assert!(text.contains(needle), "{needle} missing in {text}");
         }
+    }
+
+    #[test]
+    fn long_project_ids_are_not_cut_off() {
+        let mut model = loaded();
+        model.feature_list.items = vec![feature("minecrafter-F12", Some("minecrafter-R345"))];
+        let area = Rect::new(0, 0, 100, 6);
+        let mut buf = Buffer::empty(area);
+        render(area, &mut buf, &TuiContext::default(), &model);
+        let text = super::super::plan_list::buffer_text(&buf);
+        assert!(text.contains("minecrafter-F12 backlog"), "{text}");
+        assert!(text.contains("minecrafter-R345 0/0/0/0"), "{text}");
     }
 }

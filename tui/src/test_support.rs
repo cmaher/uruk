@@ -62,10 +62,17 @@ pub fn detail(id: &str, project: &str) -> urukui::api::TicketDetail {
     }
 }
 
+/// The project a feature or roadmap ID names: `web-F1` is in `web`, `F-1` in none.
+fn plan_project(id: &str) -> Option<String> {
+    let (project, number) = id.rsplit_once('-')?;
+    number.starts_with(['F', 'R']).then(|| project.to_string())
+}
+
 /// A backlog feature with no tickets.
 pub fn feature(id: &str, roadmap: Option<&str>) -> urukui::api::Feature {
     urukui::api::Feature {
         id: id.to_string(),
+        project: plan_project(id),
         title: format!("Feature {id}"),
         body: String::new(),
         status: urukui::api::PlanStatus::Backlog,
@@ -79,6 +86,7 @@ pub fn feature(id: &str, roadmap: Option<&str>) -> urukui::api::Feature {
 pub fn roadmap(id: &str, parent: Option<&str>) -> urukui::api::Roadmap {
     urukui::api::Roadmap {
         id: id.to_string(),
+        project: plan_project(id),
         title: format!("Roadmap {id}"),
         body: String::new(),
         status: urukui::api::PlanStatus::Backlog,

@@ -72,7 +72,7 @@ Each page implements the `Component` trait and handles a specific view:
 - `features_list.rs` / `roadmaps_list.rs` — The Features and Roadmaps tabs: every item in rank order with rollups
 - `feature_detail.rs` — A feature: fields, body, its tickets (`feature:<id> status:all`)
 - `roadmap_detail.rs` — A roadmap: fields, body, then child roadmaps followed by its features
-- `plan_list.rs` — Loading, keys and render helpers shared by the list and detail plan pages
+- `plan_list.rs` — Loading, keys and render helpers shared by the list and detail plan pages; ID columns fit their longest ID (`id_width`), so `<project>-F<n>` is never cut off
 - `help_page.rs` — Static help (`tui/help.md`, embedded at compile time)
 
 ### Components (`components/`)
@@ -106,6 +106,7 @@ Reusable rendering components (not navigation pages):
 - Edits apply to the model at once; the `Cmd::TicketOp` carries a `Rollback` that undoes them if the call fails.
 - Tabs are Roadmaps (`m`), Features (`f`), Tickets (`t`) and Help (`~`), in that order (`TabId::all`); the app starts on Tickets; `J`/`K` reorder only among siblings (a roadmap's children, a feature within its roadmap, a ticket's children).
 - Live updates: the `/api/events` stream is dropped and reconnected after 60 s of silence (`STREAM_IDLE_TIMEOUT` in `cmd_runner.rs`), and a `reset` refetches everything.
+- Feature and roadmap IDs are opaque strings the server resolves (`mcraft-F1`, general `F-93`, or a retired ID); never parse them. `Feature`/`Roadmap` carry `project` (`None` = general).
 - Theme colors are generated at compile time from `themes/themes.css` via `build.rs` (oklch to sRGB conversion).
 - There is no config file: key bindings are built in; the theme is the web UI's `theme` setting (`/api/settings`), loaded at startup, followed live, and saved from the settings overlay.
 

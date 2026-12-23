@@ -1,6 +1,7 @@
 import { PRIORITIES } from "@uruk/contract";
 import type { MouseEvent, ReactNode } from "react";
 import { useApiQuery } from "../api/queries.js";
+import { ProjectOptions } from "../projects/label.js";
 
 interface SelectProps {
 	label: string;
@@ -85,6 +86,39 @@ export function PrioritySelect({
 					P{p}
 				</option>
 			))}
+		</Select>
+	);
+}
+
+/** Not a valid project key. */
+const GENERAL = "__general__";
+
+/**
+ * A project key or General (`null`) for features and roadmaps. With
+ * `allLabel` there is also an All choice (`undefined`).
+ */
+export function ProjectSelect({
+	value,
+	onChange,
+	allLabel,
+	...props
+}: SelectProps & {
+	value: string | null | undefined;
+	onChange: (project: string | null | undefined) => void;
+	allLabel?: string;
+}) {
+	const projects = useApiQuery("listProjects");
+	const unlisted = value && !projects.data?.some((p) => p.key === value);
+	return (
+		<Select
+			{...props}
+			value={value === null ? GENERAL : (value ?? "")}
+			onChange={(v) => onChange(v === GENERAL ? null : v || undefined)}
+		>
+			{allLabel !== undefined && <option value="">{allLabel}</option>}
+			<option value={GENERAL}>General</option>
+			{unlisted && <option value={value}>{value}</option>}
+			<ProjectOptions projects={projects.data} keep={value} />
 		</Select>
 	);
 }

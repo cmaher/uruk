@@ -105,3 +105,22 @@ describe("invalidateForMutation", () => {
 		expect(invalidated()).toEqual(Object.keys(KEYS).sort());
 	});
 });
+
+it("moving a feature or roadmap to a project invalidates everything; other edits do not", async () => {
+	for (const route of ["updateFeature", "updateRoadmap"] as const) {
+		for (const project of ["web", null]) {
+			const { qc, invalidated } = seeded();
+			const params = { ref: "F-1" };
+			const data = { id: "web-F1" };
+			await invalidateForMutation(qc, route, { params, body: {} }, data);
+			expect(invalidated()).toEqual([]);
+			await invalidateForMutation(
+				qc,
+				route,
+				{ params, body: { project } },
+				data,
+			);
+			expect(invalidated()).toEqual(Object.keys(KEYS).sort());
+		}
+	}
+});
