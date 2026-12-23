@@ -129,7 +129,8 @@ const AFFECTS: Readonly<
 
 /**
  * What each mutating route changes; an unlisted mutation invalidates
- * everything (e.g. `renameProject`, which re-keys every ticket ID).
+ * everything (e.g. `renameProject`, which re-keys every ticket ID, or
+ * `promoteIdea`, which also creates a feature or roadmap).
  */
 const MUTATION_KIND: Readonly<Partial<Record<RouteName, TargetedKind>>> = {
 	createProject: "project",
@@ -153,6 +154,10 @@ const MUTATION_KIND: Readonly<Partial<Record<RouteName, TargetedKind>>> = {
 	createRoadmap: "roadmap",
 	updateRoadmap: "roadmap",
 	rankRoadmap: "roadmap",
+	createIdea: "idea",
+	updateIdea: "idea",
+	dropIdea: "idea",
+	restoreIdea: "idea",
 	createView: "view",
 	updateView: "view",
 	deleteView: "view",
@@ -160,8 +165,12 @@ const MUTATION_KIND: Readonly<Partial<Record<RouteName, TargetedKind>>> = {
 	updateSettings: "settings",
 };
 
-/** Routes whose `project` field moves the item, re-keying what tickets, features and roadmaps show. */
-const MOVES: readonly RouteName[] = ["updateFeature", "updateRoadmap"];
+/** Routes whose `project` field moves the item, re-keying it wherever its ID shows. */
+const MOVES: readonly RouteName[] = [
+	"updateFeature",
+	"updateRoadmap",
+	"updateIdea",
+];
 
 /** Invalidates what a successful mutation touched: its path params plus the returned item's ID. */
 export function invalidateForMutation(

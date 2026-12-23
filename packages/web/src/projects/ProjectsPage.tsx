@@ -243,6 +243,7 @@ const COUNTED: readonly [Exclude<keyof ProjectDeletion, "key">, string][] = [
 	["unparented", "children in other projects made top-level"],
 	["features", "features made general"],
 	["roadmaps", "roadmaps made general"],
+	["ideas", "ideas made general"],
 ];
 
 /** Deleting is for good: shows what goes and needs the key typed first. */

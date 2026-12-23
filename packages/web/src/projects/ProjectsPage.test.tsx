@@ -41,6 +41,7 @@ const COUNTS = {
 	unparented: 1,
 	features: 2,
 	roadmaps: 1,
+	ideas: 4,
 };
 
 function api(extra: Record<string, () => unknown> = {}) {
@@ -160,6 +161,7 @@ describe("ProjectsPage", () => {
 			"1 children in other projects made top-level",
 			"2 features made general",
 			"1 roadmaps made general",
+			"4 ideas made general",
 		]);
 		const del = within(dialog).getByRole("button", { name: "Delete" });
 		const confirm = within(dialog).getByRole("textbox", {

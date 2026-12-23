@@ -7,6 +7,8 @@ import {
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { ApiClient, ApiError, formatError, isAbort } from "./api/client.js";
 import { ApiClientContext } from "./api/queries.js";
+import { IdeaPage } from "./ideas/IdeaPage.js";
+import { IdeasPage } from "./ideas/IdeasPage.js";
 import { FeaturePage } from "./planning/FeaturePage.js";
 import { RoadmapsPage } from "./planning/RoadmapsPage.js";
 import { ProjectsPage } from "./projects/ProjectsPage.js";
@@ -25,6 +27,8 @@ export const routeTree = [
 			{ path: "t/:ticketId", element: <TicketPage /> },
 			{ path: "roadmaps", element: <RoadmapsPage /> },
 			{ path: "features/:id", element: <FeaturePage /> },
+			{ path: "ideas", element: <IdeasPage /> },
+			{ path: "ideas/:id", element: <IdeaPage /> },
 			{ path: "projects", element: <ProjectsPage /> },
 			{ path: "streams", element: <StreamsPage /> },
 			{ path: "*", element: <Navigate to="/" replace /> },

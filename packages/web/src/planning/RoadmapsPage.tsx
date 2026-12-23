@@ -4,7 +4,8 @@ import {
 	type PlanStatus,
 	type Roadmap,
 } from "@uruk/contract";
-import { Link } from "react-router";
+import { useCallback } from "react";
+import { Link, useLocation } from "react-router";
 import {
 	apiKey,
 	settled,
@@ -17,6 +18,7 @@ import { Loaded } from "../components/Loaded.js";
 import { RankList } from "../components/RankList.js";
 import { byRank, useOptimisticRank } from "../components/rank.js";
 import { ProjectSelect, StatusSelect } from "../components/selects.js";
+import { FromIdea } from "./FromIdea.js";
 import { ProgressBar } from "./ProgressBar.js";
 import {
 	hiddenParents,
@@ -148,9 +150,17 @@ function RoadmapNode({
 	const createRoadmap = useApiMutation("createRoadmap");
 	const save = (body: { title?: string; status?: PlanStatus }) =>
 		settled(update.mutateAsync({ params: { ref: roadmap.id }, body }));
+	// `/roadmaps#<id>` (a promoted idea's link) scrolls here once the row exists.
+	const linked = useLocation().hash === `#${roadmap.id}`;
+	const scrollTo = useCallback((row: HTMLElement | null) => {
+		row?.scrollIntoView({ block: "center" });
+	}, []);
 	return (
 		<div className="min-w-0 flex-1 space-y-1">
-			<div className="flex flex-wrap items-center gap-2">
+			<div
+				ref={linked ? scrollTo : undefined}
+				className={`flex flex-wrap items-center gap-2 ${linked ? "rounded bg-base-200" : ""}`}
+			>
 				<span className="font-mono text-xs opacity-60">{roadmap.id}</span>
 				<InlineText
 					label={`${roadmap.id} title`}
@@ -173,6 +183,7 @@ function RoadmapNode({
 					onChange={(project) => move(roadmap.id, project)}
 				/>
 				<ProgressBar counts={roadmap.ticket_counts} />
+				<FromIdea id={roadmap.idea} />
 			</div>
 			<div className="ml-4 space-y-1 border-l border-base-300 pl-2">
 				<FeatureList roadmap={roadmap.id} features={features} />

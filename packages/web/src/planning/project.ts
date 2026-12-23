@@ -1,6 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import type { Feature, Roadmap } from "@uruk/contract";
-import { useSearchParams } from "react-router";
-import { useApiMutation } from "../api/queries.js";
+import { useEffect, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { apiKey, useApiMutation } from "../api/queries.js";
 import { byRank } from "../components/rank.js";
 import { useToasts } from "../toast.js";
 
@@ -15,13 +17,14 @@ export function usePlanFilter(): [PlanFilter, (next: PlanFilter) => void] {
 	return [
 		project || general,
 		(next) =>
-			setParams(
-				next === undefined
-					? {}
-					: next === null
-						? { general: "true" }
-						: { project: next },
-			),
+			setParams((prev) => {
+				const params = new URLSearchParams(prev);
+				params.delete("project");
+				params.delete("general");
+				if (next === null) params.set("general", "true");
+				else if (next !== undefined) params.set("project", next);
+				return params;
+			}),
 	];
 }
 
@@ -55,7 +58,9 @@ export function hiddenParents(
 }
 
 /** Moves an item to a project (`null`: General; `undefined` stays put) and toasts the ID it got there. */
-export function useMoveItem(route: "updateFeature" | "updateRoadmap") {
+export function useMoveItem(
+	route: "updateFeature" | "updateRoadmap" | "updateIdea",
+) {
 	const toasts = useToasts();
 	const move = useApiMutation(route, {
 		// Not on `mutate`: the moved row unmounts before that would run.
@@ -69,4 +74,33 @@ export function useMoveItem(route: "updateFeature" | "updateRoadmap") {
 		move: (ref: string, project: PlanFilter) =>
 			move.mutate({ params: { ref }, body: { project } }),
 	};
+}
+
+/**
+ * For a page at `<base>/<ref>`: once the item loads under another ID (`ref` is
+ * retired, or the item just moved) the URL becomes `<base>/<current>`, with
+ * the item already cached there so nothing unmounts. Returns a React key that
+ * stays the same across moves of one item and differs between items, so a
+ * draft follows its item and only its item.
+ */
+export function useItemPage(
+	route: "getFeature" | "getIdea",
+	base: string,
+	ref: string,
+	item: { id: string } | undefined,
+): string | undefined {
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	useEffect(() => {
+		if (!item || item.id === ref) return;
+		queryClient.setQueryData(apiKey(route, { params: { ref: item.id } }), item);
+		void navigate(`${base}/${item.id}`, { replace: true });
+	}, [route, base, item, ref, navigate, queryClient]);
+	// Every ID this item had while the page showed it.
+	const ids = useRef<string[]>([]);
+	if (!item) return undefined;
+	const same = ids.current.includes(ref) || ids.current.includes(item.id);
+	if (!same) ids.current = [item.id];
+	else if (!ids.current.includes(item.id)) ids.current.push(item.id);
+	return ids.current[0];
 }

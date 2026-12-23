@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 /**
  * Text shown as a button; click to edit, Enter (or blur) saves, Escape cancels.
@@ -11,6 +11,7 @@ export function InlineText({
 	className = "",
 	placeholder = "—",
 	allowEmpty = false,
+	onEditing,
 }: {
 	value: string;
 	/** A promise keeps the editor open (read-only) until it settles; `false` keeps the draft. */
@@ -19,9 +20,13 @@ export function InlineText({
 	className?: string;
 	placeholder?: string;
 	allowEmpty?: boolean;
+	/** Told when the editor opens and closes; pass a stable function. */
+	onEditing?: (editing: boolean) => void;
 }) {
 	const [draft, setDraft] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
+	const editing = draft !== null;
+	useEffect(() => onEditing?.(editing), [editing, onEditing]);
 	if (draft === null) {
 		return (
 			<button

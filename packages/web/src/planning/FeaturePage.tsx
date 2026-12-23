@@ -10,8 +10,13 @@ import type { z } from "zod";
 import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded, useParam } from "../components/Loaded.js";
-import { ProjectSelect, StatusSelect } from "../components/selects.js";
+import {
+	ProjectSelect,
+	RoadmapSelect,
+	StatusSelect,
+} from "../components/selects.js";
 import { Body } from "../ticket/Body.js";
+import { FromIdea } from "./FromIdea.js";
 import { ProgressBar } from "./ProgressBar.js";
 import { useMoveItem } from "./project.js";
 
@@ -58,7 +63,6 @@ export function FeaturePage() {
  * `feature:<id>` gives the table form).
  */
 function FeatureView({ feature: f }: { feature: Feature }) {
-	const roadmaps = useApiQuery("listRoadmaps", {});
 	const tickets = useApiQuery("listTickets", {
 		query: { feature: f.id, all: "true" },
 	});
@@ -92,21 +96,14 @@ function FeatureView({ feature: f }: { feature: Feature }) {
 					value={f.project}
 					onChange={(project) => move(f.id, project)}
 				/>
-				<select
-					className="select select-xs w-72 max-w-full truncate"
-					aria-label="roadmap"
-					title={roadmapLabel(roadmaps.data?.find((r) => r.id === f.roadmap))}
-					value={f.roadmap ?? ""}
-					onChange={(e) => save({ roadmap: e.target.value || null })}
-				>
-					<option value="">no roadmap</option>
-					{roadmaps.data?.map((r) => (
-						<option key={r.id} value={r.id} title={roadmapLabel(r)}>
-							{roadmapLabel(r)}
-						</option>
-					))}
-				</select>
+				<RoadmapSelect
+					className="select-xs w-72 max-w-full truncate"
+					label="roadmap"
+					value={f.roadmap}
+					onChange={(roadmap) => save({ roadmap })}
+				/>
 				<ProgressBar counts={f.ticket_counts} />
+				<FromIdea id={f.idea} />
 			</div>
 			<Body body={f.body} onSave={(body) => save({ body })} />
 			<Loaded query={tickets}>
@@ -131,8 +128,4 @@ function FeatureView({ feature: f }: { feature: Feature }) {
 			</Loaded>
 		</article>
 	);
-}
-
-function roadmapLabel(r: { id: string; title: string } | undefined): string {
-	return r ? `${r.id} ${r.title}` : "no roadmap";
 }

@@ -8,6 +8,8 @@ interface SelectProps {
 	/** Size and width classes (default `select-xs`). */
 	className?: string;
 	disabled?: boolean;
+	/** Tooltip (the full text of a truncated choice). */
+	title?: string;
 	/**
 	 * Action menus (bulk edits): a disabled first option shown as the value,
 	 * so every real choice fires `onChange`.
@@ -20,6 +22,7 @@ function Select({
 	label,
 	className = "select-xs",
 	disabled,
+	title,
 	placeholder,
 	onClick,
 	value,
@@ -35,6 +38,7 @@ function Select({
 			className={`select ${className}`}
 			aria-label={label}
 			disabled={disabled}
+			title={title}
 			value={placeholder === undefined ? value : ""}
 			onClick={onClick}
 			onChange={(e) => onChange(e.target.value)}
@@ -147,6 +151,35 @@ export function FeatureSelect({
 			{features.data?.map((f) => (
 				<option key={f.id} value={f.id}>
 					{f.id} {f.title}
+				</option>
+			))}
+		</Select>
+	);
+}
+
+/** A roadmap, or none (`null`); lists every roadmap. */
+export function RoadmapSelect({
+	value,
+	onChange,
+	...props
+}: SelectProps & {
+	value: string | null;
+	onChange: (roadmap: string | null) => void;
+}) {
+	const roadmaps = useApiQuery("listRoadmaps", {});
+	const labelOf = (r: { id: string; title: string }) => `${r.id} ${r.title}`;
+	const chosen = roadmaps.data?.find((r) => r.id === value);
+	return (
+		<Select
+			{...props}
+			title={chosen ? labelOf(chosen) : "no roadmap"}
+			value={value ?? ""}
+			onChange={(v) => onChange(v || null)}
+		>
+			<option value="">no roadmap</option>
+			{roadmaps.data?.map((r) => (
+				<option key={r.id} value={r.id} title={labelOf(r)}>
+					{labelOf(r)}
 				</option>
 			))}
 		</Select>

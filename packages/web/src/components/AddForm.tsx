@@ -38,7 +38,8 @@ export function AddForm({
 				setBusy(true);
 				const ok = await onAdd(trimmed);
 				setBusy(false);
-				if (ok) setText("");
+				// Text typed since then is the next item: keep it.
+				if (ok) setText((now) => (now === text ? "" : now));
 			}}
 		>
 			{multiline ? (
