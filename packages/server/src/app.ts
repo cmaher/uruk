@@ -9,6 +9,7 @@ import { agentRoutes } from "./routes/agents.js";
 import { brainRoutes } from "./routes/brains.js";
 import { dreamRoutes } from "./routes/dream.js";
 import { eventRoutes } from "./routes/events.js";
+import { ideaRoutes } from "./routes/ideas.js";
 import { importRoutes } from "./routes/import.js";
 import { planningRoutes } from "./routes/planning.js";
 import { projectRoutes } from "./routes/projects.js";
@@ -49,6 +50,7 @@ export function createApp(
 	ticketGraphRoutes(mount, managers);
 	agentRoutes(mount, managers);
 	planningRoutes(mount, managers);
+	ideaRoutes(mount, managers);
 	importRoutes(app, mount, managers);
 	viewRoutes(mount, managers);
 	settingsRoutes(mount, managers);

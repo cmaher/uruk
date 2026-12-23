@@ -36,6 +36,14 @@ import {
 } from "./dream.js";
 import { healthResponse } from "./envelope.js";
 import { changeEventSchema } from "./events.js";
+import {
+	createIdeaRequest,
+	ideaListResponse,
+	ideaSchema,
+	listIdeasQuery,
+	promoteIdeaRequest,
+	updateIdeaRequest,
+} from "./ideas.js";
 import { importUrRequest, importUrResponse } from "./import.js";
 import {
 	createFeatureRequest,
@@ -469,6 +477,50 @@ export const routes = {
 		path: "/api/roadmaps/:ref/rank",
 		body: rankRequest,
 		response: roadmapSchema,
+	},
+
+	/** Newest first; open ones unless `status` says otherwise. */
+	listIdeas: {
+		method: "GET",
+		path: "/api/ideas",
+		query: listIdeasQuery,
+		response: ideaListResponse,
+	},
+	createIdea: {
+		method: "POST",
+		path: "/api/ideas",
+		body: createIdeaRequest,
+		response: ideaSchema,
+	},
+	getIdea: {
+		method: "GET",
+		path: "/api/ideas/:ref",
+		response: ideaSchema,
+	},
+	updateIdea: {
+		method: "PATCH",
+		path: "/api/ideas/:ref",
+		body: updateIdeaRequest,
+		response: ideaSchema,
+	},
+	/** `conflict` unless it is open. */
+	dropIdea: {
+		method: "POST",
+		path: "/api/ideas/:ref/drop",
+		response: ideaSchema,
+	},
+	/** `conflict` unless it is dropped. */
+	restoreIdea: {
+		method: "POST",
+		path: "/api/ideas/:ref/restore",
+		response: ideaSchema,
+	},
+	/** Creates the feature or roadmap (the idea's `promoted_to`); `conflict` unless the idea is open. */
+	promoteIdea: {
+		method: "POST",
+		path: "/api/ideas/:ref/promote",
+		body: promoteIdeaRequest,
+		response: ideaSchema,
 	},
 
 	/** Sessions not ended, oldest first; stale ones only with `all`. */

@@ -176,5 +176,5 @@ function formatProject(p: Project): string {
 }
 
 function formatDeletion(d: ProjectDeletion): string {
-	return `project ${d.key}: ${d.tickets} tickets, ${d.edges} edges, ${d.activities} activities, ${d.meta} meta, ${d.aliases} aliases, ${d.repos} repos; ${d.unparented} children in other projects become top-level, ${d.features} features and ${d.roadmaps} roadmaps become general`;
+	return `project ${d.key}: ${d.tickets} tickets, ${d.edges} edges, ${d.activities} activities, ${d.meta} meta, ${d.aliases} aliases, ${d.repos} repos; ${d.unparented} children in other projects become top-level, ${d.features} features, ${d.roadmaps} roadmaps and ${d.ideas} ideas become general`;
 }

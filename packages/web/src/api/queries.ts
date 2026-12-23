@@ -122,6 +122,7 @@ const AFFECTS: Readonly<
 		items: ["getProject", "listRepos"],
 		lists: ["listProjects", "resolveCwd"],
 	},
+	idea: { items: ["getIdea"], lists: ["listIdeas"] },
 	view: { items: ["getView"], lists: ["listViews"] },
 	settings: { items: [], lists: ["getSettings"] },
 };

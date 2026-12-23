@@ -40,7 +40,7 @@ export const updateProjectRequest = z.strictObject({
 	archived: z.boolean().optional(),
 });
 
-/** What deleting an archived project removes; `unparented` children in other projects become top-level, `features` and `roadmaps` become general. */
+/** What deleting an archived project removes; `unparented` children in other projects become top-level, `features`, `roadmaps` and `ideas` become general. */
 export const projectDeletionSchema = z.object({
 	key: projectKey,
 	tickets: z.number().int(),
@@ -52,6 +52,7 @@ export const projectDeletionSchema = z.object({
 	unparented: z.number().int(),
 	features: z.number().int(),
 	roadmaps: z.number().int(),
+	ideas: z.number().int(),
 });
 export type ProjectDeletion = z.infer<typeof projectDeletionSchema>;
 

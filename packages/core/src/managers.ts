@@ -13,6 +13,7 @@ import { GraphManager } from "./graph.js";
 import { ImportManager } from "./import/ur.js";
 import { MetaManager } from "./meta.js";
 import { FeatureManager } from "./planning/features.js";
+import { IdeaManager } from "./planning/ideas.js";
 import { RoadmapManager } from "./planning/roadmaps.js";
 import { ProjectManager } from "./projects.js";
 import { ReadyManager } from "./ready.js";
@@ -39,6 +40,7 @@ export interface Managers {
 	ready: ReadyManager;
 	features: FeatureManager;
 	roadmaps: RoadmapManager;
+	ideas: IdeaManager;
 	importer: ImportManager;
 	views: ViewManager;
 	settings: SettingsManager;
@@ -54,6 +56,7 @@ export function createManagers(db: Db, clock: Clock = systemClock): Managers {
 	const claims = new ClaimManager(db, sessions, messages, clock);
 	const tickets = new TicketManager(db, projects, repos, claims, clock);
 	const roadmaps = new RoadmapManager(db, projects);
+	const features = new FeatureManager(db, projects, roadmaps);
 	const brainLinks = new BrainLinkManager(db, brains);
 	const settings = new SettingsManager(db);
 	return {
@@ -72,8 +75,9 @@ export function createManagers(db: Db, clock: Clock = systemClock): Managers {
 		meta: new MetaManager(db, tickets),
 		activities: new ActivityManager(db, tickets),
 		ready: new ReadyManager(db, tickets, clock),
-		features: new FeatureManager(db, projects, roadmaps),
+		features,
 		roadmaps,
+		ideas: new IdeaManager(db, projects, features, roadmaps),
 		importer: new ImportManager(db, projects, tickets),
 		views: new ViewManager(db, settings),
 		settings,

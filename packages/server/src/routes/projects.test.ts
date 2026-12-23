@@ -133,6 +133,7 @@ test("delete refuses an active project, then removes an archived one and resets 
 		unparented: 0,
 		features: 0,
 		roadmaps: 0,
+		ideas: 0,
 	};
 	expect(await t.ok(routes.projectDeletion, { key: "gs" })).toEqual(counts);
 	const events: ChangeEvent[] = [];

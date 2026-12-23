@@ -196,6 +196,24 @@ describe("010 project planning", () => {
 		expect(m.roadmaps.create({ title: "n" }).id).toBe("R-4");
 	});
 
+	test("a project's first new roadmap follows its migrated ones", () => {
+		const db = at009();
+		roadmap(db, 3);
+		roadmap(db, 6);
+		feature(db, 1, 3, [1]);
+		feature(db, 2, 6, [1]);
+		migrate(db);
+		const { roadmaps } = createManagers(db);
+		expect(
+			roadmaps
+				.list({ project: "gs" })
+				.map((r) => r.id)
+				.sort(),
+		).toEqual(["gs-R1", "gs-R2"]);
+		expect(roadmaps.create({ title: "n", project: "gs" }).id).toBe("gs-R3");
+		expect(roadmaps.create({ title: "n", project: "ur" }).id).toBe("ur-R1");
+	});
+
 	test("an empty DB starts every sequence at 1", () => {
 		const db = at009();
 		migrate(db);

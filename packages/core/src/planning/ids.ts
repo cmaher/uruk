@@ -4,11 +4,16 @@ import { type ErrorCode, UrukError } from "../errors.js";
 import { now } from "../paths.js";
 import type { RankScope } from "../rank.js";
 
-/** Where a plan item kind lives: its table, its sibling column and its ID prefix. Retired IDs are in `<table>_alias`. */
-export interface PlanScope extends RankScope {
+/** A kind numbered per project: its table (also its `plan_seq.kind`) and ID prefix. Retired IDs are in `<table>_alias`. */
+export interface IdScope {
+	table: "feature" | "roadmap" | "idea";
+	prefix: PlanPrefix;
+}
+
+/** A plan item kind, ranked among the rows sharing its `parentColumn`. */
+export interface PlanScope extends IdScope, RankScope {
 	table: "feature" | "roadmap";
 	parentColumn: "roadmap_id" | "parent_id";
-	prefix: PlanPrefix;
 }
 
 export const FEATURE_SCOPE: PlanScope = {
@@ -23,7 +28,9 @@ export const ROADMAP_SCOPE: PlanScope = {
 	prefix: "R",
 };
 
-const SCOPES = [FEATURE_SCOPE, ROADMAP_SCOPE] as const;
+export const IDEA_SCOPE: IdScope = { table: "idea", prefix: "I" };
+
+const SCOPES = [FEATURE_SCOPE, ROADMAP_SCOPE, IDEA_SCOPE] as const;
 /** The general sequence's `plan_seq.scope`; a project's is its key. */
 const GENERAL = "";
 
@@ -33,7 +40,7 @@ interface ProjectKeyRow {
 }
 
 /** SQL for the external ID of the plan item aliased `alias`. */
-export function planExternalIdSql(scope: PlanScope, alias: string): string {
+export function planExternalIdSql(scope: IdScope, alias: string): string {
 	return `ifnull((SELECT key FROM project WHERE id = ${alias}.project_id) || '-${scope.prefix}', '${scope.prefix}-') || ${alias}.seq`;
 }
 
@@ -43,7 +50,7 @@ export function planExternalIdSql(scope: PlanScope, alias: string): string {
  */
 export function planId(
 	db: Db,
-	scope: PlanScope,
+	scope: IdScope,
 	text: string,
 	code: ErrorCode,
 ): number {
@@ -68,7 +75,7 @@ export function planId(
 /** Takes the next number for `project` (a key; null: general). Numbers are never reissued. */
 export function allocatePlanSeq(
 	db: Db,
-	scope: PlanScope,
+	scope: IdScope,
 	project: string | null,
 ): number {
 	const { seq } = db
@@ -83,7 +90,7 @@ export function allocatePlanSeq(
 /** Records `alias` (canonical) as a retired ID; naming a different item already is an invariant violation. */
 export function insertPlanAlias(
 	db: Db,
-	scope: PlanScope,
+	scope: IdScope,
 	alias: string,
 	itemId: number,
 ): void {
@@ -102,7 +109,7 @@ export function insertPlanAlias(
 }
 
 /**
- * Features and roadmaps of a project about to be renamed to `newKey`: their
+ * Features, roadmaps and ideas of a project about to be renamed to `newKey`: their
  * current IDs become aliases and the new key's counters continue past both keys'.
  */
 export function renamePlanItems(
@@ -151,10 +158,11 @@ export function retiredPlanIds(
 
 /** What deleting a project does to its plan items. */
 export interface PlanRelease {
-	/** Features and roadmaps that become general. */
+	/** Items that become general. */
 	features: number;
 	roadmaps: number;
-	/** `<key>-F<n>` / `<key>-R<n>` aliases removed. */
+	ideas: number;
+	/** `<key>-F<n>` / `<key>-R<n>` / `<key>-I<n>` aliases removed. */
 	aliases: number;
 }
 
@@ -176,12 +184,13 @@ export function previewPlanRelease(
 	return {
 		features: projectItems(db, FEATURE_SCOPE, project.id).length,
 		roadmaps: projectItems(db, ROADMAP_SCOPE, project.id).length,
+		ideas: projectItems(db, IDEA_SCOPE, project.id).length,
 		aliases: aliases.reduce((sum, n) => sum + n, 0),
 	};
 }
 
 /**
- * Makes a project's features and roadmaps general, with new general IDs in
+ * Makes a project's features, roadmaps and ideas general, with new general IDs in
  * old-number order, and removes the aliases that would keep its key retired.
  * Their other aliases keep resolving.
  */
@@ -201,13 +210,13 @@ export function releasePlanItems(db: Db, project: ProjectKeyRow): void {
 }
 
 /** Matches exactly the key's own aliases: keys have no glob characters and no capitals. */
-function aliasGlob(scope: PlanScope, key: string): string {
+function aliasGlob(scope: IdScope, key: string): string {
 	return `${key}-${scope.prefix}[0-9]*`;
 }
 
 function projectItems(
 	db: Db,
-	scope: PlanScope,
+	scope: IdScope,
 	projectId: number,
 ): { id: number; seq: number }[] {
 	return db

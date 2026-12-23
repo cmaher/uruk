@@ -10,7 +10,7 @@ import { exclusive, nonEmpty } from "../options.js";
 import { table } from "../output.js";
 import { resolveCwd } from "../resolve.js";
 
-/** Shared pieces of the feature and roadmap commands. */
+/** Shared pieces of the feature, roadmap and idea commands. */
 
 export const STATUS_HELP =
 	"backlog, planned, in_progress, completed or canceled";
@@ -20,7 +20,7 @@ export const MOVE_HELP =
 	"move to this project under a new ID (the old one stays an alias; its contents stay put)";
 export const GENERAL_HELP = "move out of its project, likewise";
 
-/** `-p <key>` or `--general`: where a feature or roadmap lives. */
+/** `-p <key>` or `--general`: where a feature, roadmap or idea lives. */
 export interface PlaceOpts {
 	project?: string;
 	general?: boolean;
@@ -75,17 +75,24 @@ export async function listPlace(
 	return { project: (await resolveCwd(ctx))?.project.key };
 }
 
-/** The `list` flags features and roadmaps share. */
-export function listOptions(cmd: Command): Command {
+/** `list`'s `-p`, `--general` and `--all`, at most one of them. */
+export function listPlaceOptions(cmd: Command): Command {
 	placeOptions(
 		cmd,
 		"only this project's (default: the cwd's project; everything outside one)",
 		"only general ones (in no project)",
-	)
-		.option("--all", "from every project, and general ones")
-		.option("--status <list>", `comma-separated: ${STATUS_HELP}`, nonEmpty);
+	).option("--all", "from every project, and general ones");
 	exclusive(cmd, "project", "all");
 	return exclusive(cmd, "general", "all");
+}
+
+/** The `list` flags features and roadmaps share. */
+export function listOptions(cmd: Command): Command {
+	return listPlaceOptions(cmd).option(
+		"--status <list>",
+		`comma-separated: ${STATUS_HELP}`,
+		nonEmpty,
+	);
 }
 
 export interface PlanCreateOpts extends PlaceOpts {

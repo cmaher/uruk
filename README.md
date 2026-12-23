@@ -1,10 +1,14 @@
 # uruk
 
-A ticket engine: projects, tickets, features and roadmaps in a local SQLite database, served by a per-user `uruk-server` over a Unix socket and driven by the `uruk` CLI.
+A ticket engine: projects, tickets, features, roadmaps and ideas in a local SQLite database, served by a per-user `uruk-server` over a Unix socket and driven by the `uruk` CLI.
 
 ## IDs
 
-Tickets are `<project>-<n>` (`mcraft-12`). Features and roadmaps are numbered within their project too (`mcraft-F1`, `mcraft-R1`), or on their own when they belong to no project (general: `F-93`, `R-14`). A feature can hold tickets, and a roadmap features and roadmaps, from any project. IDs changed by a move or a project rename keep working, ignoring case for features and roadmaps, and numbers of features and roadmaps are never reused.
+Tickets are `<project>-<n>` (`mcraft-12`). Features and roadmaps are numbered within their project too (`mcraft-F1`, `mcraft-R1`), or on their own when they belong to no project (general: `F-93`, `R-14`); so are ideas (`mcraft-I1`, `I-1`). A feature can hold tickets, and a roadmap features and roadmaps, from any project. IDs changed by a move or a project rename keep working, ignoring case for features, roadmaps and ideas, and their numbers are never reused.
+
+## Ideas
+
+An idea is something that might be worth doing: a title and optional notes, for a project or in general. `uruk idea add "…"` records one and `uruk idea list` shows the open ones. When it becomes planned work, `uruk idea promote <id> --to feature` (or `roadmap`) creates that from it and links the two; `uruk idea drop <id>` sets it aside and `restore` brings it back.
 
 ## Web UI
 

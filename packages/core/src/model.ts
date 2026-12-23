@@ -84,6 +84,20 @@ export function parsePlanStatus(value: string): PlanStatus {
 	return value as PlanStatus;
 }
 
+export const IDEA_STATUSES = ["open", "promoted", "dropped"] as const;
+export type IdeaStatus = (typeof IDEA_STATUSES)[number];
+
+/** Checks that `value` is an idea status. */
+export function parseIdeaStatus(value: string): IdeaStatus {
+	if (!(IDEA_STATUSES as readonly string[]).includes(value)) {
+		throw new UrukError(
+			"invalid_argument",
+			`unknown status: ${value} (expected one of ${IDEA_STATUSES.join(", ")})`,
+		);
+	}
+	return value as IdeaStatus;
+}
+
 /** 0 = critical … 4 = backlog. */
 export const PRIORITIES = [0, 1, 2, 3, 4] as const;
 export type Priority = (typeof PRIORITIES)[number];

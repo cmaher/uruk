@@ -1,14 +1,14 @@
 ---
 name: uruk
-description: Use when creating, listing, updating, closing, or searching tickets/tasks/bugs/TODOs, managing dependencies, planning features/roadmaps, tracking work items, registering projects, managing or syncing brains, searching brain notes, or running/troubleshooting the uruk server — uses uruk
+description: Use when creating, listing, updating, closing, or searching tickets/tasks/bugs/TODOs, managing dependencies, planning features/roadmaps, saving ideas ("add this to ideas", "we might do X someday"), tracking work items, registering projects, managing or syncing brains, searching brain notes, or running/troubleshooting the uruk server — uses uruk
 ---
 
-# uruk: Tickets, Features, Roadmaps
+# uruk: Tickets, Features, Roadmaps, Ideas
 
 Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` (launchd agent `dev.uruk.server`) over `~/.uruk/server.sock`. If a command exits 3 ("uruk-server not running"), the server is down — see [Server](#server).
 
 - **Project from cwd:** commands default to the project whose registered root contains the current directory (and its repo). Outside a registered root, pass `-p <key>`. Register a root with `uruk project update <key> --root <dir>` (new project: `uruk project add <key> --root <dir>`).
-- **IDs:** `<project>-<n>` (e.g. `ur-250`); features `<project>-F<n>` and roadmaps `<project>-R<n>`, or `F-<n>` / `R-<n>` when in no project. IDs from old ur (`ur-f49c`) and IDs retired by moves/renames still resolve as aliases — always use whatever ID you were given; output shows the current one.
+- **IDs:** `<project>-<n>` (e.g. `ur-250`); features `<project>-F<n>` and roadmaps `<project>-R<n>`, or `F-<n>` / `R-<n>` when in no project; ideas likewise (`ur-I2`, `I-1`). IDs from old ur (`ur-f49c`) and IDs retired by moves/renames still resolve as aliases — always use whatever ID you were given; output shows the current one.
 - **JSON:** `--output json` prints `{"data": …}` (e.g. `create` → `data.id`); errors go to stderr as `error[<code>]: msg`. Exit codes: 0 ok, 1 server error, 2 usage, 3 server unreachable.
 
 ## Creating Tickets
@@ -112,6 +112,18 @@ Features group tickets; roadmaps group features and nest. Each belongs to a proj
 | `uruk roadmap create "title" [--parent ur-R1]` / `list [--parent ur-R1]` / `show` / `update` | Roadmaps; same project flags (moving one does not move its contents) |
 | `uruk feature rank ur-F3 --before ur-F2` | Order features within a roadmap (`roadmap rank` likewise) |
 
+## Ideas
+
+An idea is something that might be done, not planned work: a title and notes, no priority or progress. "Add this to ideas", "we might do X someday" or "just an idea" means `uruk idea add`, never a ticket, feature or roadmap; those are for work that is planned. Promote an idea once the user decides to do it.
+
+| Command | Purpose |
+|---|---|
+| `uruk idea add "title" [--body "notes"] [-p <key> \| --general]` | Save an idea (default: the cwd's project, else general). Use `--general` when it is about no project in particular |
+| `uruk idea list [-p <key> \| --general \| --all]` | Open ideas, newest first; `--dropped`, `--promoted`, `--every-status` for others |
+| `uruk idea show ur-I2` / `update ur-I2 [--title] [--body] [-p <key> \| --general]` | Show, edit, or move to another project (new ID, the old one still works) |
+| `uruk idea promote ur-I2 --to feature [--roadmap ur-R1]` / `--to roadmap` | Create it as planned work in the same project; `idea show` and `feature show` / `roadmap show` link the two |
+| `uruk idea drop ur-I2` / `restore ur-I2` | Set aside an open idea / reopen a dropped one |
+
 ## Projects
 
 | Command | Purpose |
@@ -120,7 +132,7 @@ Features group tickets; roadmaps group features and nest. Each belongs to a proj
 | `uruk project show [key] --output json` | Project (default: cwd's) incl. `brain`, `brain_section` (default `projects/<key>`) and absolute `brain_dir` |
 | `uruk project update <key> --brain <name> [--section <rel>]` / `--no-brain` | Set or clear the project's brain section |
 | `uruk project archive <key>` / `unarchive <key>` | Hide a project from the web UI's pickers (or restore it); its tickets, IDs and queries keep working. `project list` shows every project with an ARCHIVED date; JSON has `archived_at`. Unscoped queries (`-q`, `--view`, the web views) skip archived projects' tickets; `project:`/`parent:`/`under:`/`feature:` terms, `-p <key>` and `--all` still include them |
-| `uruk project delete <key> --confirm <key>` | Permanently delete an **archived** project with its tickets, edges, activities, meta, aliases and repo rows (children in other projects become top-level, its features and roadmaps become general with new IDs; the key is free again). Without a matching `--confirm` it prints the counts and exits 2. Brains, files and views are untouched |
+| `uruk project delete <key> --confirm <key>` | Permanently delete an **archived** project with its tickets, edges, activities, meta, aliases and repo rows (children in other projects become top-level, its features, roadmaps and ideas become general with new IDs; the key is free again). Without a matching `--confirm` it prints the counts and exits 2. Brains, files and views are untouched |
 
 ## Brain
 

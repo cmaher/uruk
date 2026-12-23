@@ -1,7 +1,7 @@
-/** ID letters: `F` for features, `R` for roadmaps. */
-export type PlanPrefix = "F" | "R";
+/** ID letters: `F` for features, `R` for roadmaps, `I` for ideas. */
+export type PlanPrefix = "F" | "R" | "I";
 
-/** A parsed feature or roadmap ID; `project` is null for a general item. */
+/** A parsed feature, roadmap or idea ID; `project` is null for a general item. */
 export interface PlanRef {
 	project: string | null;
 	seq: number;

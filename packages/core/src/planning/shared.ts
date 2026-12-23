@@ -6,7 +6,14 @@ import { now } from "../paths.js";
 import type { ProjectManager } from "../projects.js";
 import { appendRank } from "../rank.js";
 import { type Condition, inList, whereClause } from "../sql.js";
-import { allocatePlanSeq, insertPlanAlias, type PlanScope } from "./ids.js";
+import {
+	allocatePlanSeq,
+	IDEA_SCOPE,
+	type IdScope,
+	insertPlanAlias,
+	type PlanScope,
+	planExternalIdSql,
+} from "./ids.js";
 
 /** A stored feature or roadmap; `parent` is its `parentColumn`. Internal ids — never serialize. */
 export interface PlanRow {
@@ -20,6 +27,8 @@ export interface PlanRow {
 	body: string;
 	status: PlanStatus;
 	rank: string;
+	/** ID of the idea it was promoted from. */
+	idea: string | null;
 	created_at: string | null;
 	updated_at: string | null;
 }
@@ -34,6 +43,8 @@ export interface PlanItem {
 	body: string;
 	status: PlanStatus;
 	rank: string;
+	/** ID of the idea it was promoted from. */
+	idea: string | null;
 	created_at: string | null;
 	updated_at: string | null;
 }
@@ -54,17 +65,22 @@ export interface UpdatePlanItem {
 	status?: PlanStatus | undefined;
 }
 
-export interface ListPlanItems {
+/** A listing's project filter. */
+export interface ListPlace {
 	/** Only this project's items (a key); not with `general`. */
 	project?: string | undefined;
 	/** Only general items. */
 	general?: boolean | undefined;
+}
+
+export interface ListPlanItems extends ListPlace {
 	/** Only these statuses; empty or absent means every status. */
 	status?: PlanStatus[] | undefined;
 }
 
 function selectPlan(scope: PlanScope): string {
-	return `SELECT i.*, i.${scope.parentColumn} AS parent, p.key AS project
+	return `SELECT i.*, i.${scope.parentColumn} AS parent, p.key AS project,
+		(SELECT ${planExternalIdSql(IDEA_SCOPE, "d")} FROM idea d WHERE d.${scope.table}_id = i.id) AS idea
 		FROM ${scope.table} i LEFT JOIN project p ON p.id = i.project_id`;
 }
 
@@ -77,18 +93,11 @@ export function planRow(db: Db, scope: PlanScope, id: number): PlanRow {
 	return row;
 }
 
-/** Rows by rank matching `query`, optionally only one parent's children. */
-export function listPlanRows(
-	db: Db,
+/** The project filter over the item table aliased `i`. */
+export function placeConditions(
 	projects: ProjectManager,
-	scope: PlanScope,
-	parent: number | null,
-	query: ListPlanItems,
-): PlanRow[] {
-	const where: Condition[] = [];
-	if (parent !== null) {
-		where.push({ sql: `i.${scope.parentColumn} = ?`, params: [parent] });
-	}
+	query: ListPlace,
+): Condition[] {
 	if (query.project !== undefined) {
 		if (query.general) {
 			throw new UrukError(
@@ -97,9 +106,52 @@ export function listPlanRows(
 			);
 		}
 		const { id } = projects.row(query.project);
-		where.push({ sql: "i.project_id = ?", params: [id] });
-	} else if (query.general) {
-		where.push({ sql: "i.project_id IS NULL", params: [] });
+		return [{ sql: "i.project_id = ?", params: [id] }];
+	}
+	return query.general ? [{ sql: "i.project_id IS NULL", params: [] }] : [];
+}
+
+/** Internal id of project `key`; null (general) for null. Internal ids — never serialize. */
+export function projectIdOf(
+	projects: ProjectManager,
+	key: string | null,
+): number | null {
+	return key === null ? null : projects.row(key).id;
+}
+
+/**
+ * Where an item goes when asked into `project` (undefined: stay). A move
+ * retires its current ID and takes the next number there; the caller stores
+ * the result, in the same transaction. Internal ids — never serialize.
+ */
+export function rekeyPlanItem(
+	db: Db,
+	projects: ProjectManager,
+	scope: IdScope,
+	current: Pick<PlanRow, "id" | "seq" | "project" | "project_id">,
+	project: string | null | undefined,
+): { projectId: number | null; seq: number; moved: boolean } {
+	const key = project === undefined ? current.project : project;
+	const projectId = projectIdOf(projects, key);
+	if (projectId === current.project_id) {
+		return { projectId, seq: current.seq, moved: false };
+	}
+	const old = formatPlanRef(scope.prefix, current);
+	insertPlanAlias(db, scope, old, current.id);
+	return { projectId, seq: allocatePlanSeq(db, scope, key), moved: true };
+}
+
+/** Rows by rank matching `query`, optionally only one parent's children. */
+export function listPlanRows(
+	db: Db,
+	projects: ProjectManager,
+	scope: PlanScope,
+	parent: number | null,
+	query: ListPlanItems,
+): PlanRow[] {
+	const where = placeConditions(projects, query);
+	if (parent !== null) {
+		where.push({ sql: `i.${scope.parentColumn} = ?`, params: [parent] });
 	}
 	const statuses = (query.status ?? []).map(parsePlanStatus);
 	if (statuses.length) where.push(inList("i.status", statuses));
@@ -124,7 +176,7 @@ export function insertPlanItem(
 	const status = parsePlanStatus(input.status ?? "backlog");
 	const key =
 		input.project === undefined ? (parent?.project ?? null) : input.project;
-	const projectId = key === null ? null : projects.row(key).id;
+	const projectId = projectIdOf(projects, key);
 	const parentId = parent?.id ?? null;
 	return db.transaction(() => {
 		const at = now();
@@ -166,18 +218,12 @@ export function updatePlanItem(
 		input.title === undefined ? current.title : requireTitle(input.title);
 	const status =
 		input.status === undefined ? current.status : parsePlanStatus(input.status);
-	const key = input.project === undefined ? current.project : input.project;
-	const projectId = key === null ? null : projects.row(key).id;
-	const moved = projectId !== current.project_id;
 	const edited =
 		parent !== current.parent ||
 		[input.title, input.body, input.status].some((v) => v !== undefined);
-	if (input.project !== undefined && !moved && !edited) return;
 	db.transaction(() => {
-		if (moved) {
-			insertPlanAlias(db, scope, toPlanItem(current, scope).id, current.id);
-		}
-		const seq = moved ? allocatePlanSeq(db, scope, key) : current.seq;
+		const place = rekeyPlanItem(db, projects, scope, current, input.project);
+		if (input.project !== undefined && !place.moved && !edited) return;
 		const rank =
 			parent === current.parent
 				? current.rank
@@ -186,8 +232,8 @@ export function updatePlanItem(
 			`UPDATE ${scope.table} SET project_id = ?, seq = ?, title = ?, body = ?, status = ?,
 			  ${scope.parentColumn} = ?, rank = ?, updated_at = ? WHERE id = ?`,
 		).run(
-			projectId,
-			seq,
+			place.projectId,
+			place.seq,
 			title,
 			input.body ?? current.body,
 			status,
@@ -207,6 +253,7 @@ export function toPlanItem(row: PlanRow, scope: PlanScope): PlanItem {
 		body: row.body,
 		status: row.status,
 		rank: row.rank,
+		idea: row.idea,
 		created_at: row.created_at,
 		updated_at: row.updated_at,
 	};

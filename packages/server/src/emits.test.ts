@@ -183,6 +183,32 @@ test("moving a feature or roadmap to a project resets clients", async () => {
 	]);
 });
 
+test("ideas publish their kind; promoting also the new item, moving a reset", async () => {
+	expect(
+		await during(async () => {
+			await t.ok(routes.createIdea, {}, { body: { title: "a" } });
+			await t.ok(routes.dropIdea, { ref: "I-1" });
+			await t.ok(routes.restoreIdea, { ref: "I-1" });
+			await t.ok(routes.updateIdea, { ref: "I-1" }, { body: { title: "b" } });
+			await t.ok(
+				routes.promoteIdea,
+				{ ref: "i-1" },
+				{ body: { to: "feature" } },
+			);
+			await t.fail(routes.dropIdea, { ref: "I-1" });
+			await t.ok(
+				routes.updateIdea,
+				{ ref: "I-1" },
+				{ body: { project: "gs" } },
+			);
+		}),
+	).toEqual([
+		...Array(5).fill({ kind: "idea", ids: ["I-1"] }),
+		{ kind: "feature", ids: ["F-1"] },
+		{ kind: "reset", ids: [] },
+	]);
+});
+
 test("a brain change reaches the projects using it", async () => {
 	await t.ok(routes.createBrain, {}, { body: { name: "b", path: "/b" } });
 	await t.ok(routes.updateProject, { key: "ur" }, { body: { brain: "b" } });

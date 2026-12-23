@@ -95,6 +95,7 @@ describe("project delete", () => {
 			unparented: 1,
 			features: 0,
 			roadmaps: 0,
+			ideas: 0,
 		};
 		expect(projects.deletion("gs")).toEqual(expected);
 		expect(projects.delete("gs")).toEqual(expected);

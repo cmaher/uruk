@@ -27,6 +27,8 @@ const planItem = {
 	body: z.string(),
 	status: planStatusSchema,
 	rank: z.string(),
+	/** The idea it was promoted from. */
+	idea: z.string().nullable(),
 	created_at: timestamp.nullable(),
 	updated_at: timestamp.nullable(),
 };

@@ -7,10 +7,10 @@ function setup() {
 	return m;
 }
 
-const both = ["features", "roadmaps"] as const;
-const letter = { features: "F", roadmaps: "R" } as const;
+const kinds = ["features", "roadmaps", "ideas"] as const;
+const letter = { features: "F", roadmaps: "R", ideas: "I" } as const;
 
-describe.each(both)("%s in projects", (kind) => {
+describe.each(kinds)("%s in projects", (kind) => {
 	const L = letter[kind];
 
 	test("each project and general count from 1", () => {
@@ -38,15 +38,14 @@ describe.each(both)("%s in projects", (kind) => {
 	test("a move renumbers, keeps every old ID and never reuses a number", () => {
 		const items = setup()[kind];
 		items.create({ title: "a", project: "gs" });
-		const rank = items.get(`gs-${L}1`).rank;
-		expect(items.update(`gs-${L}1`, { project: "ur", title: "b" })).toEqual(
-			expect.objectContaining({
-				id: `ur-${L}1`,
-				project: "ur",
-				title: "b",
-				rank,
-			}),
-		);
+		const before = items.get(`gs-${L}1`);
+		expect(items.update(`gs-${L}1`, { project: "ur", title: "b" })).toEqual({
+			...before,
+			id: `ur-${L}1`,
+			project: "ur",
+			title: "b",
+			updated_at: expect.any(String),
+		});
 		expect(items.update(`gs-${L}1`, { project: null }).id).toBe(`${L}-1`);
 		expect(items.update(`${L}-1`, { project: "gs" }).id).toBe(`gs-${L}2`);
 		for (const ref of [`GS-${L}1`, `ur-${L}1`, `${L.toLowerCase()}-1`]) {
@@ -81,9 +80,9 @@ describe.each(both)("%s in projects", (kind) => {
 	test("list filters by project or general, not both", () => {
 		const items = setup()[kind];
 		items.create({ title: "a", project: "gs" });
-		items.create({ title: "b", project: "ur", status: "planned" });
+		items.create({ title: "b", project: "ur" });
 		items.create({ title: "c" });
-		const titles = (query: Parameters<typeof items.list>[0]) =>
+		const titles = (query: { project?: string; general?: boolean }) =>
 			items
 				.list(query)
 				.map((i) => i.title)
@@ -91,7 +90,6 @@ describe.each(both)("%s in projects", (kind) => {
 		expect(titles({})).toEqual(["a", "b", "c"]);
 		expect(titles({ general: false })).toEqual(["a", "b", "c"]);
 		expect(titles({ project: "gs" })).toEqual(["a"]);
-		expect(titles({ project: "ur", status: ["backlog"] })).toEqual([]);
 		expect(titles({ general: true })).toEqual(["c"]);
 		expect(errorCode(() => titles({ project: "zz" }))).toBe("not_found");
 		expect(errorCode(() => titles({ project: "gs", general: true }))).toBe(
@@ -181,6 +179,32 @@ test("a rename onto a deleted key continues past the higher count", () => {
 	m.projects.rename("ur", "gs");
 	expect(m.features.create({ title: "e", project: "gs" }).id).toBe("gs-F4");
 });
+
+describe.each(["feature", "roadmap", "idea"] as const)(
+	"%s numbers",
+	(table) => {
+		test("the schema refuses a duplicate in one project and among general items", () => {
+			const { db } = setup();
+			const insert = (project: number | null, seq: number) =>
+				table === "idea"
+					? db
+							.prepare(
+								"INSERT INTO idea (project_id, seq, title, created_at, updated_at) VALUES (?, ?, 't', 'x', 'x')",
+							)
+							.run(project, seq)
+					: db
+							.prepare(
+								`INSERT INTO ${table} (project_id, seq, title, rank) VALUES (?, ?, 't', 'a0')`,
+							)
+							.run(project, seq);
+			for (const project of [1, 2, null]) insert(project, 1);
+			for (const project of [1, 2, null]) {
+				expect(() => insert(project, 1)).toThrow(/UNIQUE constraint failed/);
+				insert(project, 2);
+			}
+		});
+	},
+);
 
 describe("contents across projects", () => {
 	test("a new item takes its container's project unless told otherwise", () => {

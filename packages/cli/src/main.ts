@@ -6,6 +6,7 @@ import { registerAgent } from "./commands/agent.js";
 import { registerBrain } from "./commands/brain/index.js";
 import { registerDream } from "./commands/dream.js";
 import { registerFeature } from "./commands/feature.js";
+import { registerIdea } from "./commands/idea.js";
 import { registerImport } from "./commands/import.js";
 import { registerProject } from "./commands/project.js";
 import { registerRepo } from "./commands/repo.js";
@@ -65,6 +66,7 @@ function buildProgram(ctx: Ctx): Command {
 	registerAgent(program, ctx);
 	registerFeature(program, ctx);
 	registerRoadmap(program, ctx);
+	registerIdea(program, ctx);
 	registerImport(program, ctx);
 	registerView(program, ctx);
 	registerWeb(program, ctx);

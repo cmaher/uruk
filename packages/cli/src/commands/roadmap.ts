@@ -130,6 +130,7 @@ function formatRoadmap(
 			["Parent", r.parent],
 			["Features", counts(r.feature_counts)],
 			["Tickets", counts(r.ticket_counts)],
+			["Idea", r.idea],
 			["Created", r.created_at],
 			["Updated", r.updated_at],
 		]),

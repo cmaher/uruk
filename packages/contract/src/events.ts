@@ -8,6 +8,7 @@ export const CHANGE_KINDS = [
 	"ticket",
 	"feature",
 	"roadmap",
+	"idea",
 	"project",
 	"view",
 	"settings",

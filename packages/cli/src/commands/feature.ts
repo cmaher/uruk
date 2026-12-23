@@ -122,6 +122,7 @@ function formatFeature(f: Feature, tickets: readonly TicketListItem[]): string {
 			["Status", f.status],
 			["Roadmap", f.roadmap],
 			["Tickets", counts(f.ticket_counts)],
+			["Idea", f.idea],
 			["Created", f.created_at],
 			["Updated", f.updated_at],
 		]),

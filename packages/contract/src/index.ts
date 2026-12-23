@@ -4,6 +4,7 @@ export * from "./dream.js";
 export * from "./envelope.js";
 export * from "./errors.js";
 export * from "./events.js";
+export * from "./ideas.js";
 export * from "./import.js";
 export * from "./plan-ref.js";
 export * from "./planning.js";
