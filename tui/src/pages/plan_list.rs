@@ -169,8 +169,8 @@ pub fn table(
     }
 }
 
-/// A column fitting its longest ID (`mcraft-F12`), since a cut-off number
-/// would name another item; at least `min` wide.
+/// A column asking for the width of its longest ID (`mcraft-F12`), at least
+/// `min`; a terminal too narrow for every column (about 60) still cuts IDs.
 pub fn id_width<'a>(ids: impl Iterator<Item = &'a str>, min: usize) -> Constraint {
     let longest = ids.map(str::len).max().unwrap_or(0);
     Constraint::Length((longest + 1).max(min) as u16)

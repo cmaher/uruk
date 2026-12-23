@@ -4,8 +4,7 @@ import {
 	type TicketListItem,
 	type updateFeatureRequest,
 } from "@uruk/contract";
-import { useEffect } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import type { z } from "zod";
 import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
@@ -18,7 +17,7 @@ import {
 import { Body } from "../ticket/Body.js";
 import { FromIdea } from "./FromIdea.js";
 import { ProgressBar } from "./ProgressBar.js";
-import { useMoveItem } from "./project.js";
+import { useItemPage, useMoveItem } from "./project.js";
 
 function byProject(tickets: readonly TicketListItem[]) {
 	const groups = new Map<string, TicketListItem[]>();
@@ -31,28 +30,16 @@ function byProject(tickets: readonly TicketListItem[]) {
 }
 
 /**
- * `/features/:id`. A retired ID is fetched once, then replaced by
- * `/features/<current>`, as on the ticket page; a move lands here the same way.
+ * `/features/:id`. A retired ID is replaced by the current one; when the
+ * feature moves the view stays mounted, so unsaved text goes with it.
  */
 export function FeaturePage() {
 	const ref = useParam("id");
 	const feature = useApiQuery("getFeature", { params: { ref } });
-	const navigate = useNavigate();
-	const current = feature.data?.id;
-	useEffect(() => {
-		if (current && current !== ref) {
-			void navigate(`/features/${current}`, { replace: true });
-		}
-	}, [current, ref, navigate]);
+	const key = useItemPage("getFeature", "/features", ref, feature.data);
 	return (
 		<Loaded query={feature}>
-			{(f) =>
-				f.id === ref ? (
-					<FeatureView feature={f} />
-				) : (
-					<span className="loading loading-dots" />
-				)
-			}
+			{(f) => <FeatureView key={key} feature={f} />}
 		</Loaded>
 	);
 }

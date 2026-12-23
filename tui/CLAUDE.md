@@ -72,7 +72,7 @@ Each page implements the `Component` trait and handles a specific view:
 - `features_list.rs` / `roadmaps_list.rs` — The Features and Roadmaps tabs: every item in rank order with rollups
 - `feature_detail.rs` — A feature: fields, body, its tickets (`feature:<id> status:all`)
 - `roadmap_detail.rs` — A roadmap: fields, body, then child roadmaps followed by its features
-- `plan_list.rs` — Loading, keys and render helpers shared by the list and detail plan pages; ID columns fit their longest ID (`id_width`), so `<project>-F<n>` is never cut off
+- `plan_list.rs` — Loading, keys and render helpers shared by the list and detail plan pages; ID columns ask for the width of their longest ID (`id_width`); narrow terminals (about 60 columns) can still cut it
 - `help_page.rs` — Static help (`tui/help.md`, embedded at compile time)
 
 ### Components (`components/`)
