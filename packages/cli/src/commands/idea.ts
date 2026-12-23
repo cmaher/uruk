@@ -10,7 +10,6 @@ import {
 	GENERAL_HELP,
 	listPlace,
 	listPlaceOptions,
-	MOVE_HELP,
 	type PlaceOpts,
 	placeOptions,
 } from "./planning.js";
@@ -85,7 +84,7 @@ export function registerIdea(program: Command, ctx: Ctx): void {
 			.command("update")
 			.description("Edit an idea or move it to another project")
 			.argument("<id>", "idea ID"),
-		MOVE_HELP,
+		"move to this project under a new ID (the old one stays an alias)",
 		GENERAL_HELP,
 	)
 		.option("--title <title>", "new title")

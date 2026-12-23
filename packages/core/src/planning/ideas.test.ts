@@ -104,6 +104,28 @@ describe("IdeaManager", () => {
 		expect(features.list({ general: true })[0]?.idea).toBe("ur-I1");
 	});
 
+	test("a general idea stays general when promoted into a project's roadmap", () => {
+		const { ideas, features, roadmaps } = setup();
+		roadmaps.create({ title: "r", project: "gs" });
+		ideas.create({ title: "a" });
+		ideas.promote("I-1", { to: "feature", roadmap: "gs-R1" });
+		expect(features.list()).toEqual([
+			expect.objectContaining({ id: "F-1", project: null, roadmap: "gs-R1" }),
+		]);
+	});
+
+	test("the schema refuses promoted without a target, and a target otherwise", () => {
+		const { db, ideas, features } = setup();
+		ideas.create({ title: "a" });
+		features.create({ title: "f" });
+		for (const change of ["status = 'promoted'", "feature_id = 1"]) {
+			expect(() => db.prepare(`UPDATE idea SET ${change}`).run()).toThrow(
+				/CHECK constraint failed/,
+			);
+		}
+		db.prepare("UPDATE idea SET status = 'promoted', feature_id = 1").run();
+	});
+
 	test("a promotion that fails at either step leaves nothing behind", () => {
 		const { db, ideas, features } = setup();
 		ideas.create({ title: "a" });

@@ -206,8 +206,8 @@ export class ProjectManager {
 	}
 
 	/**
-	 * Changes the key. Every ticket's, feature's and roadmap's old external ID
-	 * becomes an alias, so old references keep resolving.
+	 * Changes the key. Every ticket's, feature's, roadmap's and idea's old
+	 * external ID becomes an alias, so old references keep resolving.
 	 */
 	rename(oldKey: string, newKey: string): Project {
 		const project = this.row(oldKey);
@@ -274,7 +274,7 @@ export class ProjectManager {
 	 * in project `selfId` whose seq is still `n` (so adopting the key makes that
 	 * ID live again for the same ticket). Otherwise a live ID would shadow an
 	 * alias naming a different ticket, and an issued ID would change meaning.
-	 * Feature and roadmap IDs are held to the same rule (`retiredPlanIds`).
+	 * Feature, roadmap and idea IDs are held to the same rule (`retiredPlanIds`).
 	 */
 	private assertKeyNotRetired(key: string, selfId: number | null): void {
 		const prefix = `${key}-`;

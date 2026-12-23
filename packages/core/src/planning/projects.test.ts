@@ -180,6 +180,22 @@ test("a rename onto a deleted key continues past the higher count", () => {
 	expect(m.features.create({ title: "e", project: "gs" }).id).toBe("gs-F4");
 });
 
+test.each(["features", "roadmaps"] as const)(
+	"%s list combines the project and status filters",
+	(kind) => {
+		const items = setup()[kind];
+		items.create({ title: "a", project: "gs", status: "planned" });
+		items.create({ title: "b", project: "ur", status: "planned" });
+		items.create({ title: "c", project: "ur" });
+		items.create({ title: "d", status: "planned" });
+		const titles = (query: Parameters<typeof items.list>[0]) =>
+			items.list(query).map((i) => i.title);
+		expect(titles({ project: "ur", status: ["planned"] })).toEqual(["b"]);
+		expect(titles({ general: true, status: ["planned"] })).toEqual(["d"]);
+		expect(titles({ project: "gs", status: ["backlog"] })).toEqual([]);
+	},
+);
+
 describe.each(["feature", "roadmap", "idea"] as const)(
 	"%s numbers",
 	(table) => {
