@@ -52,7 +52,7 @@ test("smoke: open, create, query, save view, edit, rank, live update", async ({
 	// Open the server's own address (no login); the app lands on the first view.
 	await page.goto(`${origin}/`);
 	await expect(page).toHaveURL(/\/v\/V-\d+$/);
-	await expect(page.getByRole("tab", { name: /Open/ })).toBeVisible();
+	await expect(page.getByRole("tab", { name: /Epics/ })).toBeVisible();
 	await expectLive(page);
 
 	// Create a ticket in the dialog; it opens the new ticket's page.
@@ -67,10 +67,11 @@ test("smoke: open, create, query, save view, edit, rank, live update", async ({
 		"Smoke widget",
 	);
 
-	// Filter the first view with the query bar.
+	// The first view lists top-level tickets only. Filter it with the query bar.
 	await page.goto(`${origin}/`);
 	const rows = page.locator("tbody tr");
 	await expect(page.getByLabel(`select ${parent}`)).toBeVisible();
+	await expect(page.getByLabel(`select ${first}`)).toHaveCount(0);
 	await page.getByLabel("query", { exact: true }).fill("widget");
 	await page.getByLabel("query", { exact: true }).press("Enter");
 	await expect(rows).toHaveCount(1);
@@ -85,7 +86,7 @@ test("smoke: open, create, query, save view, edit, rank, live update", async ({
 		(await cliJson<View[]>(["view", "list"])).find((v) => v.name === "Widgets");
 	await expect
 		.poll(async () => (await widgets())?.query)
-		.toBe("status:open,in_progress,in_review widget");
+		.toBe("status:open,in_progress,in_review is:top widget");
 	const saved = (await widgets()) as View;
 	await expect(page).toHaveURL(new RegExp(`/v/${saved.id}$`));
 

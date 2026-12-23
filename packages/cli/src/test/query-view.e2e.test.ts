@@ -221,6 +221,7 @@ test("view list, show, create, update, delete, rank", async () => {
 	const { json, run } = await setup();
 	const seeded = await json<View[]>(["view", "list"]);
 	expect(seeded.map((v) => v.name)).toEqual([
+		"Epics",
 		"Open",
 		"Ready",
 		"Recently closed",
@@ -281,6 +282,7 @@ test("view list, show, create, update, delete, rank", async () => {
 		`Ranked ${id}\n`,
 	);
 	expect((await json<View[]>(["view", "list"])).map((v) => v.name)).toEqual([
+		"Epics",
 		"ours",
 		"Open",
 		"Ready",

@@ -185,14 +185,15 @@ describe("ViewManager", () => {
 		const { views, tickets } = testManagers();
 		const seeded = views.seedDefaults();
 		expect(seeded.map((v) => [v.id, v.name, v.query])).toEqual([
-			["V-1", "Open", "status:open,in_progress,in_review"],
-			["V-2", "Ready", "is:ready"],
-			["V-3", "Recently closed", "status:closed sort:-updated updated:<14d"],
+			["V-1", "Epics", "status:open,in_progress,in_review is:top"],
+			["V-2", "Open", "status:open,in_progress,in_review"],
+			["V-3", "Ready", "is:ready"],
+			["V-4", "Recently closed", "status:closed sort:-updated updated:<14d"],
 		]);
 		expect(views.seedDefaults()).toEqual([]);
 		views.delete("Ready");
 		expect(views.seedDefaults()).toEqual([]);
-		expect(views.list()).toHaveLength(2);
+		expect(views.list()).toHaveLength(3);
 		// Deleting every view sticks: seeding happens once per DB.
 		for (const v of views.list()) views.delete(v.id);
 		expect(views.seedDefaults()).toEqual([]);

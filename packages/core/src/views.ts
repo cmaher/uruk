@@ -66,8 +66,13 @@ interface ViewRow {
 	updated_at: string;
 }
 
-/** Created once by `seedDefaults`, on the first start with no views. */
+/**
+ * Created once by `seedDefaults`, on the first start with no views. The first
+ * is what clients open on: top-level tickets only, so work filed under an epic
+ * does not crowd the list.
+ */
 export const DEFAULT_VIEWS: readonly CreateView[] = [
+	{ name: "Epics", query: "status:open,in_progress,in_review is:top" },
 	{ name: "Open", query: "status:open,in_progress,in_review" },
 	{ name: "Ready", query: "is:ready" },
 	{
