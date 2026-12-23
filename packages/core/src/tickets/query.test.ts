@@ -454,7 +454,27 @@ describe("migration 004", () => {
 			new URL("../../test/fixtures/ur-export.jsonl", import.meta.url),
 			"utf8",
 		);
-		createManagers(db).importer.importUr(fixtureText);
+		// The managers need the current schema: import into one, then copy the rows back.
+		const current = testManagers();
+		current.importer.importUr(fixtureText);
+		for (const [table, columns] of [
+			["project", "id, key, name, next_seq"],
+			[
+				"ticket",
+				"id, project_id, seq, parent_id, type, status, priority, rank, title, body, created_at, updated_at",
+			],
+		] as const) {
+			const rows = current.db
+				.prepare(`SELECT ${columns} FROM ${table}`)
+				.raw()
+				.all() as unknown[][];
+			const insert = db.prepare(
+				`INSERT INTO ${table} (${columns}) VALUES (${columns.replace(/\w+/g, "?")})`,
+			);
+			db.pragma("foreign_keys = OFF");
+			for (const row of rows) insert.run(row);
+			db.pragma("foreign_keys = ON");
+		}
 		const before = db.prepare("SELECT count(*) AS n FROM ticket").get();
 		// 004 and every later migration.
 		const later = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"));

@@ -2,6 +2,7 @@ import { CLAIM_JSON_SQL, toClaim } from "../agents/presence.js";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import type { EdgeKind, TicketStatus } from "../model.js";
+import { FEATURE_SCOPE, planExternalIdSql } from "../planning/ids.js";
 import type { TicketListItem } from "./types.js";
 
 export const CLOSED: TicketStatus = "closed";
@@ -53,7 +54,7 @@ export const TICKET_SELECT = `SELECT
 	${externalIdSql("t")} AS id,
 	(SELECT key FROM project WHERE id = t.project_id) AS project,
 	(SELECT name FROM repo WHERE id = t.repo_id) AS repo,
-	(SELECT 'F-' || seq FROM feature WHERE id = t.feature_id) AS feature,
+	(SELECT ${planExternalIdSql(FEATURE_SCOPE, "f")} FROM feature f WHERE f.id = t.feature_id) AS feature,
 	(SELECT ${externalIdSql("pt")} FROM ticket pt WHERE pt.id = t.parent_id) AS parent,
 	t.type, t.status, t.priority, t.rank, t.title, t.body, t.branch, t.created_at, t.updated_at,
 	(SELECT count(*) FROM ticket c WHERE c.parent_id = t.id) AS children_total,

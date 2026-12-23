@@ -23,7 +23,7 @@ export const DEFAULT_PRIORITY = 2;
 export const ticketTypeInput = z.string().min(1);
 /** A live external ticket ID (`gs-42`) or a retired alias. */
 export const ticketRef = z.string().min(1);
-/** A feature (`F-3`) or roadmap (`R-1`) external ID. */
+/** A feature (`mcraft-F3`, general `F-93`) or roadmap (`mcraft-R1`, `R-14`) ID, live or retired. */
 export const planRef = z.string().min(1);
 
 /** Mirrors core's `AGENT_HARNESSES`. */

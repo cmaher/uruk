@@ -33,7 +33,7 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.option("--body <text>", "ticket body")
 		.option("--parent <id>", "parent ticket ID")
 		.option("--repo <name>", "repo in the project (default: the cwd's repo)")
-		.option("--feature <id>", "feature ID (F-n)")
+		.option("--feature <id>", "feature ID (<project>-Fn or F-n)")
 		.option("--branch <name>", "branch name")
 		.action(async (title: string, opts: CreateOpts) => {
 			const { project, repo } = await createTarget(ctx, opts);
@@ -73,7 +73,7 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.option("--all", "tickets from every project")
 		.option("-t, --tree <id>", "a ticket and all its descendants, as a tree")
 		.option("--parent <id>", "direct children of this ticket")
-		.option("--feature <id>", "tickets in this feature (F-n)")
+		.option("--feature <id>", "tickets in this feature (<project>-Fn or F-n)")
 		.option("--type <type>", TYPE_HELP)
 		.option(
 			"--status <list>",
@@ -132,7 +132,7 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.option("--unparent", "clear the parent")
 		.option("--repo <name>", "repo in the ticket's project")
 		.option("--no-repo", "clear the repo")
-		.option("--feature <id>", "feature ID (F-n)")
+		.option("--feature <id>", "feature ID (<project>-Fn or F-n)")
 		.option("--no-feature", "clear the feature")
 		.option("--branch <name>", "branch name")
 		.option("--no-branch", "clear the branch")

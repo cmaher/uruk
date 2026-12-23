@@ -8,7 +8,7 @@ description: Use when creating, listing, updating, closing, or searching tickets
 Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` (launchd agent `dev.uruk.server`) over `~/.uruk/server.sock`. If a command exits 3 ("uruk-server not running"), the server is down — see [Server](#server).
 
 - **Project from cwd:** commands default to the project whose registered root contains the current directory (and its repo). Outside a registered root, pass `-p <key>`. Register a root with `uruk project update <key> --root <dir>` (new project: `uruk project add <key> --root <dir>`).
-- **IDs:** `<project>-<n>` (e.g. `ur-250`). IDs from old ur (`ur-f49c`) and IDs retired by moves/renames still resolve as aliases — always use whatever ID you were given; output shows the current one.
+- **IDs:** `<project>-<n>` (e.g. `ur-250`); features `<project>-F<n>` and roadmaps `<project>-R<n>`, or `F-<n>` / `R-<n>` when in no project. IDs from old ur (`ur-f49c`) and IDs retired by moves/renames still resolve as aliases — always use whatever ID you were given; output shows the current one.
 - **JSON:** `--output json` prints `{"data": …}` (e.g. `create` → `data.id`); errors go to stderr as `error[<code>]: msg`. Exit codes: 0 ok, 1 server error, 2 usage, 3 server unreachable.
 
 ## Creating Tickets
@@ -19,7 +19,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | `uruk ticket create "title" --type design --priority 1` | Types: task, design, reminder. Priority 0=critical … 4=backlog |
 | `uruk ticket create "title" --body "description"` | With description |
 | `uruk ticket create "title" --parent <id>` | As child of a parent (epic) |
-| `uruk ticket create "title" --repo <name> --feature F-3 --branch <b>` | Repo in the project, feature, branch |
+| `uruk ticket create "title" --repo <name> --feature ur-F3 --branch <b>` | Repo in the project, feature, branch |
 
 ## Querying Tickets
 
@@ -33,7 +33,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | `uruk ticket list --children` | Include child tickets, not just top-level |
 | `uruk ticket list --parent <id>` | Direct children of a ticket |
 | `uruk ticket list --tree <id>` | A ticket and all its descendants (every status unless `--status`) |
-| `uruk ticket list --feature F-3` | Tickets in a feature |
+| `uruk ticket list --feature ur-F3` | Tickets in a feature |
 | `uruk ticket show <id>` | Full detail: body, meta, edges, activities, child counts, blocked |
 | `uruk ticket ready <parent-id>` | Open, unblocked descendants by priority then rank — "what's next" |
 
@@ -82,7 +82,7 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 | `uruk ticket update <id> --title … --body … --priority … --type …` | Edit fields |
 | `uruk ticket update <id> --parent <id>` / `--unparent` | Re-parent / detach |
 | `uruk ticket update <id> --branch <b>` / `--no-branch` | Branch |
-| `uruk ticket update <id> --repo <name>` / `--feature F-n` | Repo / feature (`--no-repo`, `--no-feature` clear) |
+| `uruk ticket update <id> --repo <name>` / `--feature <project>-Fn` | Repo / feature (`--no-repo`, `--no-feature` clear) |
 | `uruk ticket move <id> <project> [--no-children]` | Move to another project (re-keys; old ID stays an alias) |
 | `uruk ticket rank <id> --before <id>` / `--after <id>` | Order among siblings |
 | `uruk ticket add-activity <id> "text" [--author <name>]` | Timestamped note |
@@ -101,15 +101,16 @@ Agent sessions are registered by harness hooks, not by hand: Claude Code, Codex 
 
 ## Planning: Features and Roadmaps
 
-Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features and nest. Statuses: backlog, planned, in_progress, completed, canceled.
+Features group tickets; roadmaps group features and nest. Each belongs to a project (`ur-F3`, `ur-R1`; numbered per project) or to none ("general": `F-93`, `R-14`), and can hold items from any project. Old IDs (`F-12` from before per-project numbering, or from a move) keep resolving everywhere, `feature:` queries and saved views included. JSON has `project` (null = general). Statuses: backlog, planned, in_progress, completed, canceled.
 
 | Command | Purpose |
 |---|---|
-| `uruk feature create "title" [--roadmap R-1] [--status planned]` | New feature |
-| `uruk feature list [--roadmap R-1]` / `show F-3` | Features with ticket progress |
-| `uruk feature update F-3 --status in_progress` / `--roadmap R-2` / `--no-roadmap` | Edit a feature |
-| `uruk roadmap create "title" [--parent R-1]` / `list` / `show R-1` | Roadmaps |
-| `uruk feature rank F-3 --before F-2` | Order features within a roadmap (`roadmap rank` likewise) |
+| `uruk feature create "title" [-p <key> \| --general] [--roadmap ur-R1] [--status planned]` | New feature. Project: the flag, else the roadmap's, else the cwd's, else general |
+| `uruk feature list [-p <key> \| --general \| --all] [--roadmap ur-R1]` / `show ur-F3` | Features with ticket progress (default: the cwd's project, everything outside one; `--roadmap` alone lists that roadmap's features from every project) |
+| `uruk feature update ur-F3 --status in_progress` / `--roadmap ur-R2` / `--no-roadmap` | Edit a feature |
+| `uruk feature update ur-F3 -p <key>` / `--general` | Move it: a new ID there, the old one still works; its tickets stay put |
+| `uruk roadmap create "title" [--parent ur-R1]` / `list [--parent ur-R1]` / `show` / `update` | Roadmaps; same project flags (moving one does not move its contents) |
+| `uruk feature rank ur-F3 --before ur-F2` | Order features within a roadmap (`roadmap rank` likewise) |
 
 ## Projects
 
@@ -119,7 +120,7 @@ Features (`F-n`) group tickets across projects; roadmaps (`R-n`) group features 
 | `uruk project show [key] --output json` | Project (default: cwd's) incl. `brain`, `brain_section` (default `projects/<key>`) and absolute `brain_dir` |
 | `uruk project update <key> --brain <name> [--section <rel>]` / `--no-brain` | Set or clear the project's brain section |
 | `uruk project archive <key>` / `unarchive <key>` | Hide a project from the web UI's pickers (or restore it); its tickets, IDs and queries keep working. `project list` shows every project with an ARCHIVED date; JSON has `archived_at`. Unscoped queries (`-q`, `--view`, the web views) skip archived projects' tickets; `project:`/`parent:`/`under:`/`feature:` terms, `-p <key>` and `--all` still include them |
-| `uruk project delete <key> --confirm <key>` | Permanently delete an **archived** project with its tickets, edges, activities, meta, aliases and repo rows (children in other projects become top-level; the key is free again). Without a matching `--confirm` it prints the counts and exits 2. Brains, files and views are untouched |
+| `uruk project delete <key> --confirm <key>` | Permanently delete an **archived** project with its tickets, edges, activities, meta, aliases and repo rows (children in other projects become top-level, its features and roadmaps become general with new IDs; the key is free again). Without a matching `--confirm` it prints the counts and exits 2. Brains, files and views are untouched |
 
 ## Brain
 

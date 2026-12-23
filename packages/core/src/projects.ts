@@ -3,6 +3,7 @@ import { type BrainManager, brainSection } from "./brains.js";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import { canonicalPath, isWithin, now } from "./paths.js";
+import { renamePlanItems, retiredPlanIds } from "./planning/ids.js";
 import {
 	deleteProject,
 	type ProjectDeletion,
@@ -205,8 +206,8 @@ export class ProjectManager {
 	}
 
 	/**
-	 * Changes the key. Every ticket's old external ID (`<oldKey>-<seq>`) becomes
-	 * an alias, so old references keep resolving.
+	 * Changes the key. Every ticket's, feature's and roadmap's old external ID
+	 * becomes an alias, so old references keep resolving.
 	 */
 	rename(oldKey: string, newKey: string): Project {
 		const project = this.row(oldKey);
@@ -223,6 +224,7 @@ export class ProjectManager {
 			for (const ticket of tickets) {
 				insertAlias(this.db, `${project.key}-${ticket.seq}`, ticket.id);
 			}
+			renamePlanItems(this.db, project, key);
 			// A default section names the old key; pin it so brain_dir stays put.
 			const section =
 				project.brain_id !== null && project.brain_section === null
@@ -272,6 +274,7 @@ export class ProjectManager {
 	 * in project `selfId` whose seq is still `n` (so adopting the key makes that
 	 * ID live again for the same ticket). Otherwise a live ID would shadow an
 	 * alias naming a different ticket, and an issued ID would change meaning.
+	 * Feature and roadmap IDs are held to the same rule (`retiredPlanIds`).
 	 */
 	private assertKeyNotRetired(key: string, selfId: number | null): void {
 		const prefix = `${key}-`;
@@ -285,7 +288,7 @@ export class ProjectManager {
 			project_id: number;
 			seq: number;
 		}[];
-		const taken = rows.filter((row) => {
+		const tickets = rows.filter((row) => {
 			const n = row.alias.slice(prefix.length);
 			return (
 				// Only a canonical seq can become live (see TicketManager.resolve).
@@ -293,10 +296,14 @@ export class ProjectManager {
 				!(row.project_id === selfId && row.seq === Number(n))
 			);
 		});
+		const taken = [
+			...tickets.map((row) => row.alias),
+			...retiredPlanIds(this.db, key, selfId),
+		];
 		if (taken.length > 0) {
 			throw new UrukError(
 				"conflict",
-				`project key ${key} is retired: ${taken.length} alias(es) such as ${taken[0]?.alias} still refer to other tickets`,
+				`project key ${key} is retired: ${taken.length} ID(s) such as ${taken[0]} were issued to other items`,
 			);
 		}
 	}

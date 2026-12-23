@@ -1,6 +1,6 @@
 import { routes } from "@uruk/contract";
 import type { Managers } from "@uruk/core";
-import { event } from "../emits.js";
+import { event, RESET } from "../emits.js";
 import type { Mount } from "../mount.js";
 
 export function planningRoutes(mount: Mount, m: Managers): void {
@@ -10,10 +10,11 @@ export function planningRoutes(mount: Mount, m: Managers): void {
 	mount(routes.listFeatures, ({ query }) => m.features.list(query));
 	mount(routes.createFeature, ({ body }) => m.features.create(body), feature);
 	mount(routes.getFeature, ({ params }) => m.features.get(params.ref));
+	// A move re-keys the item, whose ID tickets, features and roadmaps show: clients refetch everything.
 	mount(
 		routes.updateFeature,
 		({ params, body }) => m.features.update(params.ref, body),
-		feature,
+		({ body }) => (body.project === undefined ? feature() : () => RESET),
 	);
 	mount(
 		routes.rankFeature,
@@ -27,7 +28,7 @@ export function planningRoutes(mount: Mount, m: Managers): void {
 	mount(
 		routes.updateRoadmap,
 		({ params, body }) => m.roadmaps.update(params.ref, body),
-		roadmap,
+		({ body }) => (body.project === undefined ? roadmap() : () => RESET),
 	);
 	mount(
 		routes.rankRoadmap,

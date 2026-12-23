@@ -39,6 +39,8 @@ const COUNTS = {
 	aliases: 0,
 	repos: 1,
 	unparented: 1,
+	features: 2,
+	roadmaps: 1,
 };
 
 function api(extra: Record<string, () => unknown> = {}) {
@@ -156,6 +158,8 @@ describe("ProjectsPage", () => {
 			"0 ID aliases",
 			"1 repos (files on disk stay)",
 			"1 children in other projects made top-level",
+			"2 features made general",
+			"1 roadmaps made general",
 		]);
 		const del = within(dialog).getByRole("button", { name: "Delete" });
 		const confirm = within(dialog).getByRole("textbox", {

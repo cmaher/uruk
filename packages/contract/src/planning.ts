@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { queryList, timestamp } from "./envelope.js";
+import { queryBoolean, queryList, timestamp } from "./envelope.js";
+import { projectKey } from "./projects.js";
 import { planRef, TICKET_STATUSES } from "./tickets.js";
 
 /** Mirror of core's `PLAN_STATUSES` (feature and roadmap status). */
@@ -18,7 +19,10 @@ export const ticketCountsSchema = z.record(z.enum(TICKET_STATUSES), count);
 export const featureCountsSchema = z.record(planStatusSchema, count);
 
 const planItem = {
+	/** `<project>-F<n>` / `<project>-R<n>`, or `F-<n>` / `R-<n>` for a general item. */
 	id: z.string(),
+	/** Null for a general item. */
+	project: projectKey.nullable(),
 	title: z.string(),
 	body: z.string(),
 	status: planStatusSchema,
@@ -45,13 +49,26 @@ export type Roadmap = z.infer<typeof roadmapSchema>;
 
 const createPlanItem = {
 	title: z.string().min(1),
+	/** `null` = general; absent = the given roadmap's or parent's project, else general. */
+	project: projectKey.nullable().optional(),
 	body: z.string().optional(),
 	status: planStatusSchema.optional(),
 };
 const updatePlanItem = {
 	title: z.string().min(1).optional(),
+	/** Moves the item, which gets a new ID there; `null` = general. */
+	project: projectKey.nullable().optional(),
 	body: z.string().optional(),
 	status: planStatusSchema.optional(),
+};
+
+const listPlanItems = {
+	/** Only this project's items; not with `general`. */
+	project: projectKey.optional(),
+	/** Only general items. */
+	general: queryBoolean.optional(),
+	/** Comma-separated statuses; absent means every status. */
+	status: queryList.pipe(z.array(planStatusSchema)).optional(),
 };
 
 export const createFeatureRequest = z.strictObject({
@@ -63,9 +80,8 @@ export const updateFeatureRequest = z.strictObject({
 	roadmap: planRef.nullable().optional(),
 });
 export const listFeaturesQuery = z.strictObject({
+	...listPlanItems,
 	roadmap: planRef.optional(),
-	/** Comma-separated statuses; absent means every status. */
-	status: queryList.pipe(z.array(planStatusSchema)).optional(),
 });
 
 export const createRoadmapRequest = z.strictObject({
@@ -77,9 +93,8 @@ export const updateRoadmapRequest = z.strictObject({
 	parent: planRef.nullable().optional(),
 });
 export const listRoadmapsQuery = z.strictObject({
+	...listPlanItems,
 	parent: planRef.optional(),
-	/** Comma-separated statuses; absent means every status. */
-	status: queryList.pipe(z.array(planStatusSchema)).optional(),
 });
 
 export const featureListResponse = z.array(featureSchema);

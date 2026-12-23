@@ -1,10 +1,11 @@
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import { now } from "./paths.js";
+import { previewPlanRelease, releasePlanItems } from "./planning/ids.js";
 import type { ProjectRow } from "./projects.js";
 import { appendRank } from "./rank.js";
 
-/** What deleting a project removes (or, for `unparented`, detaches). */
+/** What deleting a project removes (or, for `unparented`, `features` and `roadmaps`, detaches). */
 export interface ProjectDeletion {
 	key: string;
 	tickets: number;
@@ -12,11 +13,14 @@ export interface ProjectDeletion {
 	edges: number;
 	activities: number;
 	meta: number;
-	/** Old IDs of its tickets, and `<key>-<n>` IDs of tickets moved elsewhere. */
+	/** Old IDs of its tickets, and `<key>-<n>`, `<key>-F<n>` and `<key>-R<n>` IDs of items moved elsewhere. */
 	aliases: number;
 	repos: number;
 	/** Tickets in other projects whose parent was deleted; they become top-level. */
 	unparented: number;
+	/** Its features and roadmaps; they become general. */
+	features: number;
+	roadmaps: number;
 }
 
 const OWN = "SELECT id FROM ticket WHERE project_id = ?";
@@ -31,6 +35,7 @@ export function previewDeletion(db: Db, project: ProjectRow): ProjectDeletion {
 			}
 		).n;
 	const id = project.id;
+	const plan = previewPlanRelease(db, project);
 	return {
 		key: project.key,
 		tickets: count("ticket WHERE project_id = ?", id),
@@ -43,9 +48,12 @@ export function previewDeletion(db: Db, project: ProjectRow): ProjectDeletion {
 		meta: count(`meta WHERE ticket_id IN (${OWN})`, id),
 		aliases:
 			count(`ticket_alias WHERE ticket_id IN (${OWN})`, id) +
-			keyAliases(db, project).length,
+			keyAliases(db, project).length +
+			plan.aliases,
 		repos: count("repo WHERE project_id = ?", id),
 		unparented: foreignChildren(db, id).length,
+		features: plan.features,
+		roadmaps: plan.roadmaps,
 	};
 }
 
@@ -54,8 +62,8 @@ export function previewDeletion(db: Db, project: ProjectRow): ProjectDeletion {
  * tickets with their edges (both directions), activities, meta and aliases,
  * plus `<key>-<n>` aliases (so the key can be reused) and its repo rows.
  * Children in other projects are kept, moved to the top level and get an
- * activity naming the deleted parent. Features,
- * roadmaps, brains, views and files on disk are untouched.
+ * activity naming the deleted parent. Its features and roadmaps become
+ * general (`releasePlanItems`). Brains, views and files on disk are untouched.
  */
 export function deleteProject(db: Db, project: ProjectRow): ProjectDeletion {
 	return db.transaction(() => {
@@ -86,6 +94,7 @@ export function deleteProject(db: Db, project: ProjectRow): ProjectDeletion {
 			db.prepare(`DELETE FROM ${table} WHERE ticket_id IN (${OWN})`).run(id);
 		}
 		db.prepare("DELETE FROM ticket WHERE project_id = ?").run(id);
+		releasePlanItems(db, project);
 		db.prepare("DELETE FROM repo WHERE project_id = ?").run(id);
 		db.prepare("DELETE FROM project WHERE id = ?").run(id);
 		return counts;

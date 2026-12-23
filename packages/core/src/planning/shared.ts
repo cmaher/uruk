@@ -1,21 +1,20 @@
+import { formatPlanRef } from "@uruk/contract";
 import type { Db } from "../db.js";
-import { type ErrorCode, UrukError } from "../errors.js";
+import { UrukError } from "../errors.js";
 import { type PlanStatus, parsePlanStatus, requireTitle } from "../model.js";
 import { now } from "../paths.js";
-import { appendRank, type RankScope } from "../rank.js";
-import { inList, whereClause } from "../sql.js";
-
-/** Where a plan item kind lives: its table, its sibling column and its ID prefix. */
-export interface PlanScope extends RankScope {
-	table: "feature" | "roadmap";
-	parentColumn: "roadmap_id" | "parent_id";
-	prefix: "F" | "R";
-}
+import type { ProjectManager } from "../projects.js";
+import { appendRank } from "../rank.js";
+import { type Condition, inList, whereClause } from "../sql.js";
+import { allocatePlanSeq, insertPlanAlias, type PlanScope } from "./ids.js";
 
 /** A stored feature or roadmap; `parent` is its `parentColumn`. Internal ids — never serialize. */
 export interface PlanRow {
 	id: number;
 	seq: number;
+	project_id: number | null;
+	/** Its project's key. */
+	project: string | null;
 	parent: number | null;
 	title: string;
 	body: string;
@@ -27,8 +26,10 @@ export interface PlanRow {
 
 /** The client-facing fields shared by features and roadmaps. */
 export interface PlanItem {
-	/** `F-<seq>` or `R-<seq>` */
+	/** `<project>-F<seq>` / `<project>-R<seq>`; `F-<seq>` / `R-<seq>` when general. */
 	id: string;
+	/** Project key, or null for a general item. */
+	project: string | null;
 	title: string;
 	body: string;
 	status: PlanStatus;
@@ -39,93 +40,107 @@ export interface PlanItem {
 
 export interface CreatePlanItem {
 	title: string;
+	/** `null` = general; absent: the roadmap's or parent's project, else general. */
+	project?: string | null | undefined;
 	body?: string | undefined;
 	status?: PlanStatus | undefined;
 }
 
 export interface UpdatePlanItem {
+	/** Moves the item (`null` = general): a new ID there, the old one stays an alias. */
+	project?: string | null | undefined;
 	title?: string | undefined;
 	body?: string | undefined;
 	status?: PlanStatus | undefined;
 }
 
-/** Internal id of `F-12` / `R-3` (prefix case-insensitive); throws `code` when missing. Internal ids — never serialize. */
-export function planId(
-	db: Db,
-	scope: PlanScope,
-	ref: string,
-	code: ErrorCode,
-): number {
-	const match = new RegExp(`^${scope.prefix}-(\\d+)$`, "i").exec(ref);
-	const row = match
-		? (db
-				.prepare(`SELECT id FROM ${scope.table} WHERE seq = ?`)
-				.get(Number(match[1])) as { id: number } | undefined)
-		: undefined;
-	if (!row) throw new UrukError(code, `${scope.table} ${ref} not found`);
-	return row.id;
+export interface ListPlanItems {
+	/** Only this project's items (a key); not with `general`. */
+	project?: string | undefined;
+	/** Only general items. */
+	general?: boolean | undefined;
+	/** Only these statuses; empty or absent means every status. */
+	status?: PlanStatus[] | undefined;
+}
+
+function selectPlan(scope: PlanScope): string {
+	return `SELECT i.*, i.${scope.parentColumn} AS parent, p.key AS project
+		FROM ${scope.table} i LEFT JOIN project p ON p.id = i.project_id`;
 }
 
 /** Internal ids — never serialize. */
 export function planRow(db: Db, scope: PlanScope, id: number): PlanRow {
-	const row = db
-		.prepare(
-			`SELECT *, ${scope.parentColumn} AS parent FROM ${scope.table} WHERE id = ?`,
-		)
-		.get(id) as PlanRow | undefined;
+	const row = db.prepare(`${selectPlan(scope)} WHERE i.id = ?`).get(id) as
+		| PlanRow
+		| undefined;
 	if (!row) throw new UrukError("not_found", `${scope.table} not found`);
 	return row;
 }
 
-/** Rows by rank, optionally only one parent's children and only some statuses (empty or absent: all). */
+/** Rows by rank matching `query`, optionally only one parent's children. */
 export function listPlanRows(
 	db: Db,
+	projects: ProjectManager,
 	scope: PlanScope,
 	parent: number | null,
-	statuses: readonly PlanStatus[] | undefined,
+	query: ListPlanItems,
 ): PlanRow[] {
-	const wanted = (statuses ?? []).map(parsePlanStatus);
-	const clause = whereClause([
-		{
-			sql: `? IS NULL OR ${scope.parentColumn} = ?`,
-			params: [parent, parent],
-		},
-		...(wanted.length ? [inList("status", wanted)] : []),
-	]);
+	const where: Condition[] = [];
+	if (parent !== null) {
+		where.push({ sql: `i.${scope.parentColumn} = ?`, params: [parent] });
+	}
+	if (query.project !== undefined) {
+		if (query.general) {
+			throw new UrukError(
+				"invalid_argument",
+				"project and general are mutually exclusive",
+			);
+		}
+		const { id } = projects.row(query.project);
+		where.push({ sql: "i.project_id = ?", params: [id] });
+	} else if (query.general) {
+		where.push({ sql: "i.project_id IS NULL", params: [] });
+	}
+	const statuses = (query.status ?? []).map(parsePlanStatus);
+	if (statuses.length) where.push(inList("i.status", statuses));
+	const clause = whereClause(where);
 	return db
-		.prepare(
-			`SELECT *, ${scope.parentColumn} AS parent FROM ${scope.table}
-			 ${clause.sql} ORDER BY rank, id`,
-		)
+		.prepare(`${selectPlan(scope)} ${clause.sql} ORDER BY i.rank, i.id`)
 		.all(...clause.params) as PlanRow[];
 }
 
-/** Inserts with the next global seq, ranked after its siblings. Returns the internal id. */
+/**
+ * Inserts into `input.project`, else the project of `parent` (a `ROADMAP_SCOPE`
+ * row), with the next number there, ranked after its siblings. Returns the internal id.
+ */
 export function insertPlanItem(
 	db: Db,
+	projects: ProjectManager,
 	scope: PlanScope,
-	parent: number | null,
+	parent: PlanRow | null,
 	input: CreatePlanItem,
 ): number {
 	const title = requireTitle(input.title);
 	const status = parsePlanStatus(input.status ?? "backlog");
+	const key =
+		input.project === undefined ? (parent?.project ?? null) : input.project;
+	const projectId = key === null ? null : projects.row(key).id;
+	const parentId = parent?.id ?? null;
 	return db.transaction(() => {
-		const { seq } = db
-			.prepare(`SELECT coalesce(max(seq), 0) + 1 AS seq FROM ${scope.table}`)
-			.get() as { seq: number };
 		const at = now();
 		const result = db
 			.prepare(
-				`INSERT INTO ${scope.table} (seq, ${scope.parentColumn}, title, body, status, rank, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO ${scope.table} (project_id, seq, ${scope.parentColumn}, title, body, status, rank, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.run(
-				seq,
-				parent,
+				projectId,
+				allocatePlanSeq(db, scope, key),
+				parentId,
 				title,
 				input.body ?? "",
 				status,
-				appendRank(db, scope, parent),
+				appendRank(db, scope, parentId),
 				at,
 				at,
 			);
@@ -133,9 +148,15 @@ export function insertPlanItem(
 	})();
 }
 
-/** Applies field edits and the (already validated) parent; a new parent re-appends the rank. */
+/**
+ * Applies field edits, the project and the (already validated) parent. A new
+ * project gives the item the next number there and keeps its old ID as an
+ * alias; its contents stay where they are. A new parent re-appends the rank.
+ * Naming only the project it is already in changes nothing.
+ */
 export function updatePlanItem(
 	db: Db,
+	projects: ProjectManager,
 	scope: PlanScope,
 	current: PlanRow,
 	parent: number | null,
@@ -145,15 +166,28 @@ export function updatePlanItem(
 		input.title === undefined ? current.title : requireTitle(input.title);
 	const status =
 		input.status === undefined ? current.status : parsePlanStatus(input.status);
+	const key = input.project === undefined ? current.project : input.project;
+	const projectId = key === null ? null : projects.row(key).id;
+	const moved = projectId !== current.project_id;
+	const edited =
+		parent !== current.parent ||
+		[input.title, input.body, input.status].some((v) => v !== undefined);
+	if (input.project !== undefined && !moved && !edited) return;
 	db.transaction(() => {
+		if (moved) {
+			insertPlanAlias(db, scope, toPlanItem(current, scope).id, current.id);
+		}
+		const seq = moved ? allocatePlanSeq(db, scope, key) : current.seq;
 		const rank =
 			parent === current.parent
 				? current.rank
 				: appendRank(db, scope, parent, current.id);
 		db.prepare(
-			`UPDATE ${scope.table} SET title = ?, body = ?, status = ?, ${scope.parentColumn} = ?,
-			  rank = ?, updated_at = ? WHERE id = ?`,
+			`UPDATE ${scope.table} SET project_id = ?, seq = ?, title = ?, body = ?, status = ?,
+			  ${scope.parentColumn} = ?, rank = ?, updated_at = ? WHERE id = ?`,
 		).run(
+			projectId,
+			seq,
 			title,
 			input.body ?? current.body,
 			status,
@@ -167,7 +201,8 @@ export function updatePlanItem(
 
 export function toPlanItem(row: PlanRow, scope: PlanScope): PlanItem {
 	return {
-		id: `${scope.prefix}-${row.seq}`,
+		id: formatPlanRef(scope.prefix, row),
+		project: row.project,
 		title: row.title,
 		body: row.body,
 		status: row.status,

@@ -149,7 +149,7 @@ export function registerProject(program: Command, ctx: Ctx): void {
 
 	project
 		.command("rename")
-		.description("Change a project's key; old ticket IDs keep resolving")
+		.description("Change a project's key; old IDs keep resolving")
 		.argument("<old>", "current key")
 		.argument("<new>", "new key")
 		.action(async (oldKey: string, newKey: string) => {
@@ -176,5 +176,5 @@ function formatProject(p: Project): string {
 }
 
 function formatDeletion(d: ProjectDeletion): string {
-	return `project ${d.key}: ${d.tickets} tickets, ${d.edges} edges, ${d.activities} activities, ${d.meta} meta, ${d.aliases} aliases, ${d.repos} repos; ${d.unparented} children in other projects become top-level`;
+	return `project ${d.key}: ${d.tickets} tickets, ${d.edges} edges, ${d.activities} activities, ${d.meta} meta, ${d.aliases} aliases, ${d.repos} repos; ${d.unparented} children in other projects become top-level, ${d.features} features and ${d.roadmaps} roadmaps become general`;
 }

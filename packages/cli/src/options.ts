@@ -39,8 +39,8 @@ function rankBody(opts: {
 }
 
 /**
- * `rank <id> --before|--after` for a ticket, feature or roadmap route. A ticket
- * reports its canonical ID; a plan item echoes the ID as given.
+ * `rank <id> --before|--after` for a ticket, feature, roadmap or view route;
+ * reports the item's current ID.
  */
 export function rankCommand(
 	parent: Command,
@@ -63,12 +63,7 @@ export function rankCommand(
 				params: { ref: id },
 				body: rankBody(opts),
 			});
-			emit(
-				ctx.format(),
-				reply,
-				(item) =>
-					`Ranked ${what === "ticket" || what === "view" ? item.id : id}`,
-			);
+			emit(ctx.format(), reply, (item) => `Ranked ${item.id}`);
 		});
 }
 

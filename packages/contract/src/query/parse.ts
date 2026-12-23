@@ -1,3 +1,4 @@
+import { formatPlanRef, parsePlanRef } from "../plan-ref.js";
 import { TICKET_STATUSES, type TICKET_TYPES } from "../tickets.js";
 import { type QueryTerm, termsOf } from "./terms.js";
 import {
@@ -34,7 +35,6 @@ type ValueParser<T> = (text: string) => T | { error: string };
 
 const NONE = "none";
 const PROJECT_KEY = /^[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
-const FEATURE_REF = /^f-(\d+)$/;
 const COMPARATOR = /^([<>=!]+)(.*)$/;
 const RELATIVE_DATE = /^(\d+)([dh])$/;
 const ABSOLUTE_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -74,10 +74,10 @@ function safeInteger(digits: string): number | null {
 }
 
 const parseFeature: ValueParser<string> = (text) => {
-	const m = FEATURE_REF.exec(text.toLowerCase());
-	if (!m) return fail(`bad feature ref: ${text}`);
-	const n = safeInteger(m[1] ?? "");
-	return n === null ? fail(`feature number too large: ${text}`) : `F-${n}`;
+	const ref = parsePlanRef("F", text);
+	return ref
+		? formatPlanRef("F", ref)
+		: fail(`bad feature ref: ${text} (expected <project>-F<n> or F-<n>)`);
 };
 
 const parseType: ValueParser<TicketType> = (text) => {

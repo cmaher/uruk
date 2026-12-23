@@ -93,6 +93,8 @@ describe("project delete", () => {
 			aliases: 1,
 			repos: 1,
 			unparented: 1,
+			features: 0,
+			roadmaps: 0,
 		};
 		expect(projects.deletion("gs")).toEqual(expected);
 		expect(projects.delete("gs")).toEqual(expected);

@@ -13,8 +13,7 @@ import {
 	type TicketStatus,
 } from "../model.js";
 import { now } from "../paths.js";
-import { FEATURE_SCOPE } from "../planning/features.js";
-import { planId } from "../planning/shared.js";
+import { FEATURE_SCOPE, planId } from "../planning/ids.js";
 import type { ProjectManager } from "../projects.js";
 import {
 	appendRank,
@@ -309,7 +308,7 @@ export class TicketManager {
 	}
 
 	/**
-	 * Internal ID of a feature ref (`F-3`); `code` (default invalid_argument, for
+	 * Internal ID of a feature ref (`mcraft-F3`, `F-93`); `code` (default invalid_argument, for
 	 * a ref inside a request body) when it doesn't exist. Internal ids — never serialize.
 	 */
 	private featureId(ref: string, code: ErrorCode = "invalid_argument"): number {

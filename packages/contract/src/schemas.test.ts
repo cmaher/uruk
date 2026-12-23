@@ -56,7 +56,8 @@ const ticket = {
 };
 const ticketCounts = { open: 1, in_progress: 0, in_review: 2, closed: 3 };
 const feature = {
-	id: "F-3",
+	id: "gs-F3",
+	project: "gs",
 	roadmap: "R-1",
 	title: "Core",
 	body: "",
@@ -71,6 +72,7 @@ const { roadmap: _roadmap, ...planItem } = feature;
 const roadmap = {
 	...planItem,
 	id: "R-1",
+	project: null,
 	parent: null,
 	feature_counts: {
 		backlog: 0,

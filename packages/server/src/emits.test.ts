@@ -161,6 +161,28 @@ test("features, roadmaps and projects publish their own kinds", async () => {
 	]);
 });
 
+test("moving a feature or roadmap to a project resets clients", async () => {
+	await t.ok(routes.createRoadmap, {}, { body: { title: "Q1" } });
+	await t.ok(routes.createFeature, {}, { body: { title: "S" } });
+	expect(
+		await during(async () => {
+			await t.ok(
+				routes.updateFeature,
+				{ ref: "F-1" },
+				{ body: { project: "gs" } },
+			);
+			await t.ok(
+				routes.updateRoadmap,
+				{ ref: "R-1" },
+				{ body: { project: "gs" } },
+			);
+		}),
+	).toEqual([
+		{ kind: "reset", ids: [] },
+		{ kind: "reset", ids: [] },
+	]);
+});
+
 test("a brain change reaches the projects using it", async () => {
 	await t.ok(routes.createBrain, {}, { body: { name: "b", path: "/b" } });
 	await t.ok(routes.updateProject, { key: "ur" }, { body: { brain: "b" } });

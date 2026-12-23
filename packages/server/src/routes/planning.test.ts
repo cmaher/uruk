@@ -159,3 +159,66 @@ test("reparenting a roadmap under its descendant is a 409 cycle", async () => {
 		code: "not_found",
 	});
 });
+
+test("planning items in projects: create, filter, move, old IDs", async () => {
+	await t.ok(routes.createProject, {}, { body: { key: "gs" } });
+	await t.ok(
+		routes.createRoadmap,
+		{},
+		{ body: { title: "Q1", project: "gs" } },
+	);
+	const feature = (body: Record<string, unknown>) =>
+		t.ok(routes.createFeature, {}, { body: { title: "f", ...body } });
+	expect(await feature({ roadmap: "gs-R1" })).toMatchObject({
+		id: "gs-F1",
+		project: "gs",
+	});
+	expect(await feature({ roadmap: "gs-R1", project: null })).toMatchObject({
+		id: "F-1",
+		project: null,
+		roadmap: "gs-R1",
+	});
+	const list = async (query: Record<string, string>) =>
+		(await t.ok(routes.listFeatures, {}, { query })).map((f) => f.id);
+	expect(await list({})).toEqual(["gs-F1", "F-1"]);
+	expect(await list({ project: "gs" })).toEqual(["gs-F1"]);
+	expect(await list({ general: "true" })).toEqual(["F-1"]);
+	expect(
+		await t.fail(
+			routes.listRoadmaps,
+			{},
+			{ query: { project: "gs", general: "true" } },
+		),
+	).toMatchObject({ status: 400, code: "invalid_argument" });
+	expect(
+		await t.fail(
+			routes.createFeature,
+			{},
+			{ body: { title: "x", project: "zz" } },
+		),
+	).toMatchObject({ status: 404, code: "not_found" });
+
+	await t.ok(
+		routes.createTicket,
+		{},
+		{ body: { project: "gs", title: "t", feature: "F-1" } },
+	);
+	expect(
+		await t.ok(
+			routes.updateFeature,
+			{ ref: "F-1" },
+			{ body: { project: "gs" } },
+		),
+	).toMatchObject({ id: "gs-F2", project: "gs" });
+	expect(await t.ok(routes.getFeature, { ref: "f-1" })).toMatchObject({
+		id: "gs-F2",
+	});
+	for (const ref of ["F-1", "gs-f2"]) {
+		const { tickets } = await t.ok(
+			routes.queryTickets,
+			{},
+			{ query: { q: `feature:${ref}` } },
+		);
+		expect(tickets.map((x) => x.feature)).toEqual(["gs-F2"]);
+	}
+});

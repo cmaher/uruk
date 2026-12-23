@@ -94,6 +94,18 @@ describe("parseQuery keys", () => {
 			null,
 			"F-1",
 		]);
+		expect(filter("feature:mcraft-F1,MCRAFT-f02,f-f3,a-f1-F4").values).toEqual([
+			"mcraft-F1",
+			"mcraft-F2",
+			"f-F3",
+			"a-f1-F4",
+		]);
+		expect(spanOf("feature:mcraft-F,mcraft-1,-F1,mcraft-R1")).toEqual([
+			"mcraft-F",
+			"mcraft-1",
+			"-F1",
+			"mcraft-R1",
+		]);
 		expect(spanOf("feature:R-1")).toEqual(["R-1"]);
 		expect(spanOf("feature:F-1234567890123456789012")).toEqual([
 			"F-1234567890123456789012",

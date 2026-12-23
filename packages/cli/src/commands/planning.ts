@@ -4,17 +4,98 @@ import {
 	type PlanStatus,
 	type Roadmap,
 } from "@uruk/contract";
-import { Option } from "commander";
+import { type Command, Option } from "commander";
+import type { Ctx } from "../context.js";
+import { exclusive, nonEmpty } from "../options.js";
 import { table } from "../output.js";
+import { resolveCwd } from "../resolve.js";
 
 /** Shared pieces of the feature and roadmap commands. */
 
 export const STATUS_HELP =
 	"backlog, planned, in_progress, completed or canceled";
 
-export interface PlanCreateOpts {
+/** Help for `update`'s `-p` and `--general`. */
+export const MOVE_HELP =
+	"move to this project under a new ID (the old one stays an alias; its contents stay put)";
+export const GENERAL_HELP = "move out of its project, likewise";
+
+/** `-p <key>` or `--general`: where a feature or roadmap lives. */
+export interface PlaceOpts {
+	project?: string;
+	general?: boolean;
+}
+
+/** Adds `-p, --project <key>` and `--general`, which exclude each other. */
+export function placeOptions(
+	cmd: Command,
+	project: string,
+	general: string,
+): Command {
+	return exclusive(
+		cmd
+			.option("-p, --project <key>", project, nonEmpty)
+			.option("--general", general),
+		"project",
+		"general",
+	);
+}
+
+/** The project the flags name: null for `--general`, undefined without a flag. */
+export function flaggedProject(opts: PlaceOpts): string | null | undefined {
+	return opts.general ? null : opts.project;
+}
+
+/**
+ * A new item's project: the flags, else undefined with a `container` (the
+ * server uses that roadmap's project), else the cwd's project, if any.
+ */
+export async function createProject(
+	ctx: Ctx,
+	opts: PlaceOpts,
+	container: string | undefined,
+): Promise<string | null | undefined> {
+	const flagged = flaggedProject(opts);
+	if (flagged !== undefined || container !== undefined) return flagged;
+	return (await resolveCwd(ctx))?.project.key;
+}
+
+/**
+ * A listing's project filter: the flags, else none with `--all` or a
+ * `container`, else the cwd's project; outside any project, everything.
+ */
+export async function listPlace(
+	ctx: Ctx,
+	opts: PlaceOpts & { all?: boolean },
+	container: string | undefined,
+): Promise<{ project?: string | undefined; general?: "true" }> {
+	if (opts.general) return { general: "true" };
+	if (opts.project !== undefined) return { project: opts.project };
+	if (opts.all || container !== undefined) return {};
+	return { project: (await resolveCwd(ctx))?.project.key };
+}
+
+/** The `list` flags features and roadmaps share. */
+export function listOptions(cmd: Command): Command {
+	placeOptions(
+		cmd,
+		"only this project's (default: the cwd's project; everything outside one)",
+		"only general ones (in no project)",
+	)
+		.option("--all", "from every project, and general ones")
+		.option("--status <list>", `comma-separated: ${STATUS_HELP}`, nonEmpty);
+	exclusive(cmd, "project", "all");
+	return exclusive(cmd, "general", "all");
+}
+
+export interface PlanCreateOpts extends PlaceOpts {
 	body?: string;
 	status?: PlanStatus;
+}
+
+export interface PlanListOpts extends PlaceOpts {
+	all?: boolean;
+	status?: string;
 }
 
 export interface PlanUpdateOpts extends PlanCreateOpts {
