@@ -291,7 +291,8 @@ impl UrukClient {
             .await
     }
 
-    /// Queues with at least one visible item.
+    /// Queues with at least one item; one whose items are all closed is listed
+    /// with `items: 0`.
     pub async fn list_queues(&self) -> Result<Vec<QueueName>, ClientError> {
         self.get(&["api", "queues"], &[]).await
     }

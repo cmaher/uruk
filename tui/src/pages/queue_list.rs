@@ -351,7 +351,8 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
 }
 
 /// `main (1/3) · 5 items`; the position among the queues is left out when
-/// the shown queue is not named (empty queues are not listed).
+/// the shown queue is not named (a queue with no items at all is not listed;
+/// one whose items are all closed is, with 0 items).
 fn info(queue: &QueueModel) -> String {
     let items = format!("{} items", queue.items.len());
     let at = queue.queues.iter().position(|q| q.name == queue.current);

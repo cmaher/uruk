@@ -52,6 +52,7 @@ fn render_loaded_detail(
 ) -> Option<Msg> {
     let detail = &data.detail;
     let mut info = vec![fields_line(&detail.ticket, ctx)];
+    info.extend(super::held_by::held_by_line(&detail.ticket, ctx));
     info.extend(meta_line(detail, ctx));
     info.extend(edges_line(detail, ctx));
     info.extend(latest_activity_line(detail, ctx));

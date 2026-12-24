@@ -1,5 +1,6 @@
 pub mod feature_detail;
 pub mod features_list;
+pub mod held_by;
 pub mod help_page;
 pub mod plan_list;
 pub mod queue_list;

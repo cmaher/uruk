@@ -100,6 +100,31 @@ pub struct Ticket {
     pub children_closed: u32,
     /// True when any transitive blocker is not closed.
     pub blocked: bool,
+    /// The agent session holding the ticket, if any.
+    #[serde(default)]
+    pub claim: Option<TicketClaim>,
+}
+
+/// The agent session holding a ticket.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TicketClaim {
+    /// `<harness>@<host>#<session>`
+    pub name: String,
+    pub last_seen_at: String,
+    /// No heartbeat for 30 minutes: another session may take the ticket.
+    pub stale: bool,
+    #[serde(default)]
+    pub worker: Option<ClaimWorker>,
+}
+
+/// The session's worker a claimed ticket is assigned to.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ClaimWorker {
+    pub name: String,
+    pub agent_type: Option<String>,
+    pub last_seen_at: String,
+    /// Live and unseen for a while.
+    pub quiet: bool,
 }
 
 /// A list entry; `depth` is present only for tree listings.
@@ -225,7 +250,8 @@ pub struct Roadmap {
     pub ticket_counts: TicketCounts,
 }
 
-/// A queue with at least one visible item (`GET /api/queues`).
+/// A queue with at least one item, closed ones included (`GET /api/queues`);
+/// `items` counts the visible ones, so it can be 0.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct QueueName {
     pub name: String,

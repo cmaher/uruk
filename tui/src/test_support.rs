@@ -22,6 +22,7 @@ pub fn ticket(id: &str, title: &str) -> Ticket {
         children_total: 0,
         children_closed: 0,
         blocked: false,
+        claim: None,
     }
 }
 
