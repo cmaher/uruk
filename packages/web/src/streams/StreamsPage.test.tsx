@@ -112,7 +112,7 @@ describe("StreamsPage", () => {
 		renderAt(ROUTES, "/streams", fake.fetchImpl);
 		const list = await screen.findByRole("list", { name: "holders" });
 		expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-		expect(list.textContent).toContain("uk-2 claude@box#3 · last seen 0m ago");
+		expect(list.textContent).toContain("uk-2 claude@box#3 (last seen 0m ago)");
 	});
 
 	it("says so when nothing is in flight, and refetches on a ticket change", async () => {

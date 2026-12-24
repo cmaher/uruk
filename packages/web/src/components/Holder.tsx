@@ -9,7 +9,7 @@ export function minutesAgo(at: string, now: number): string {
 const WARN = "text-warning";
 
 /**
- * `<session> · last seen 1m ago · worker w3 (Explore, active 2m ago)`; a stale
+ * `<name> (last seen 1m ago[, stale]) · worker w3 (Explore, active 2m ago[, quiet])`, as the CLI's `heldBy`; a stale
  * session and a quiet worker in the warning colour. A claim without a worker
  * (null, or absent from older servers) shows no worker part.
  */
@@ -24,16 +24,16 @@ export function Holder({
 	return (
 		<span>
 			<span className={claim.stale ? WARN : undefined}>
-				{claim.name} · last seen {minutesAgo(claim.last_seen_at, now)}
-				{claim.stale ? " (stale)" : ""}
+				{claim.name} (last seen {minutesAgo(claim.last_seen_at, now)}
+				{claim.stale ? ", stale" : ""})
 			</span>
 			{worker && (
-				<span className={worker.quiet ? WARN : undefined}>
+				<span>
 					{" "}
 					· worker {worker.name} (
-					{worker.agent_type ? `${worker.agent_type}, ` : ""}
-					{worker.quiet ? "quiet, " : ""}active{" "}
-					{minutesAgo(worker.last_seen_at, now)})
+					{worker.agent_type ? `${worker.agent_type}, ` : ""}active{" "}
+					{minutesAgo(worker.last_seen_at, now)}
+					{worker.quiet ? <span className={WARN}>, quiet</span> : null})
 				</span>
 			)}
 		</span>

@@ -66,9 +66,9 @@ describe("TicketPage", () => {
 		const held = ticket("ur-1", { claim });
 		renderAt(ROUTES, "/t/ur-1", api(held).fetchImpl);
 		const line = await screen.findByLabelText("held by");
-		expect(line.textContent).toContain("claude@box#3 · last seen 0m ago");
+		expect(line.textContent).toContain("claude@box#3 (last seen 0m ago)");
 		expect(line.textContent).toContain(
-			"worker w3 (Explore, quiet, active 0m ago)",
+			"worker w3 (Explore, active 0m ago, quiet)",
 		);
 		cleanup();
 		const free = ticket("ur-2");

@@ -26,7 +26,7 @@ function claim(extra: Partial<TicketClaim> = {}): TicketClaim {
 describe("Holder", () => {
 	it("shows the session without a worker", () => {
 		const { container } = render(<Holder claim={claim()} now={NOW} />);
-		expect(container.textContent).toBe("claude@box#3 · last seen 1m ago");
+		expect(container.textContent).toBe("claude@box#3 (last seen 1m ago)");
 		expect(container.querySelector(".text-warning")).toBeNull();
 	});
 
@@ -41,7 +41,7 @@ describe("Holder", () => {
 			<Holder claim={claim({ worker })} now={NOW} />,
 		);
 		expect(container.textContent).toBe(
-			"claude@box#3 · last seen 1m ago · worker w3 (Explore, active 2m ago)",
+			"claude@box#3 (last seen 1m ago) · worker w3 (Explore, active 2m ago)",
 		);
 		expect(container.querySelector(".text-warning")).toBeNull();
 	});
@@ -57,9 +57,9 @@ describe("Holder", () => {
 			<Holder claim={claim({ worker, stale: true })} now={NOW} />,
 		);
 		expect(container.querySelectorAll(".text-warning")).toHaveLength(2);
-		expect(container.textContent).toContain("(stale)");
+		expect(container.textContent).toContain("(last seen 1m ago, stale)");
 		expect(container.textContent).toContain(
-			"worker w3 (quiet, active 20m ago)",
+			"worker w3 (active 20m ago, quiet)",
 		);
 	});
 
