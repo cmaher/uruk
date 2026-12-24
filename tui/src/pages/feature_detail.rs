@@ -222,7 +222,7 @@ pub fn header_lines(feature: &Feature, ctx: &TuiContext) -> Vec<Line<'static>> {
         Line::from(vec![
             Span::styled("roadmap: ", dim),
             Span::styled(roadmap, text),
-            Span::styled("  tickets o/i/r/c: ", dim),
+            Span::styled("  tickets o/i/r/v/c: ", dim),
             Span::styled(counts_cell(&feature.ticket_counts), text),
         ]),
     ]

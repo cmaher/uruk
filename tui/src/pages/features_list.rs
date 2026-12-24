@@ -74,7 +74,7 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
                 "Roadmap",
                 id_width(items.iter().filter_map(|f| f.roadmap.as_deref()), 9),
             ),
-            ("Tickets o/i/r/c", Constraint::Length(16)),
+            ("Tickets o/i/r/v/c", Constraint::Length(18)),
         ];
         table(&columns, items.iter().map(feature_cells).collect())
     });
@@ -183,7 +183,7 @@ mod tests {
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &TuiContext::default(), &loaded());
         let text = super::super::plan_list::buffer_text(&buf);
-        for needle in ["F-2", "backlog", "R-1", "0/0/4"] {
+        for needle in ["F-2", "backlog", "R-1", "0/0/4", "o/i/r/v/c"] {
             assert!(text.contains(needle), "{needle} missing in {text}");
         }
     }

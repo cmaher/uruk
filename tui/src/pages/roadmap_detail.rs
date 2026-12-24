@@ -247,7 +247,7 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
         ("Status", Constraint::Length(13)),
         ("Title", Constraint::Fill(1)),
         ("Features", Constraint::Length(9)),
-        ("Tickets o/i/r/c", Constraint::Length(16)),
+        ("Tickets o/i/r/v/c", Constraint::Length(18)),
     ];
     let mut table = table(&columns, rows);
     table.selected = Some(detail.selected);
@@ -290,7 +290,7 @@ fn header_lines(roadmap: &Roadmap, ctx: &TuiContext) -> Vec<Line<'static>> {
             Span::styled(parent, text),
             Span::styled("  features done: ", dim),
             Span::styled(features_cell(&roadmap.feature_counts), text),
-            Span::styled("  tickets o/i/r/c: ", dim),
+            Span::styled("  tickets o/i/r/v/c: ", dim),
             Span::styled(counts_cell(&roadmap.ticket_counts), text),
         ]),
     ]

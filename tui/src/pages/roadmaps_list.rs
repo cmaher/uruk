@@ -70,7 +70,7 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
                 id_width(items.iter().filter_map(|r| r.parent.as_deref()), 8),
             ),
             ("Features", Constraint::Length(9)),
-            ("Tickets o/i/r/c", Constraint::Length(16)),
+            ("Tickets o/i/r/v/c", Constraint::Length(18)),
         ];
         let rows = items.iter().enumerate();
         let rows = rows.map(|(i, r)| roadmap_cells(r, roadmap_depth(items, i)));

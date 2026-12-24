@@ -286,9 +286,7 @@ pub enum NavMsg {
 
     // ── Ticket table messages (shared across ticket list and detail) ──
     /// Navigate within the ticket table by delta (+1 down, -1 up).
-    TicketTableNavigate {
-        delta: i32,
-    },
+    TicketTableNavigate { delta: i32 },
     /// Page right in the ticket table.
     TicketTablePageRight,
     /// Page left in the ticket table.
@@ -307,6 +305,7 @@ pub enum NavMsg {
     TicketListOpen,
     /// Mark the selected ticket in the list in review.
     TicketListReview,
+    /// Mark the selected ticket in the list to verify.
     TicketListToVerify,
     /// Open the goto menu for the selected ticket.
     TicketListGoto,
@@ -323,9 +322,7 @@ pub enum NavMsg {
 
     // ── Ticket detail page messages ────────────────────────────────
     /// Navigate within the ticket detail children table by delta (+1 down, -1 up).
-    TicketDetailNavigate {
-        delta: i32,
-    },
+    TicketDetailNavigate { delta: i32 },
     /// Page right in the ticket detail children table.
     TicketDetailPageRight,
     /// Page left in the ticket detail children table.
@@ -344,6 +341,7 @@ pub enum NavMsg {
     TicketDetailOpen,
     /// Mark the selected child in the detail in review.
     TicketDetailReview,
+    /// Mark the selected child in the detail to verify.
     TicketDetailToVerify,
     /// Open the goto menu for the selected child.
     TicketDetailGoto,
@@ -362,15 +360,11 @@ pub enum NavMsg {
     /// Add an activity to the ticket on the detail page.
     TicketDetailAddActivity,
     /// Move the selected child up (-1) or down (+1) in rank order.
-    TicketDetailRank {
-        delta: i32,
-    },
+    TicketDetailRank { delta: i32 },
 
     // ── Ticket activities page messages ──────────────────────────────
     /// Navigate within the activities table by delta (+1 down, -1 up).
-    ActivitiesNavigate {
-        delta: i32,
-    },
+    ActivitiesNavigate { delta: i32 },
     /// Page right in the activities table.
     ActivitiesPageRight,
     /// Page left in the activities table.
