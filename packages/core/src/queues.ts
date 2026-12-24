@@ -140,6 +140,9 @@ export class QueueManager {
 	): QueueItem[] {
 		queue = this.resolveQueue(queue);
 		const by = options.by ?? null;
+		if (refs.length === 0) {
+			throw new UrukError("invalid_argument", "no tickets to add");
+		}
 		const sender = by === null ? null : this.sessions.live(by);
 		const ids = refs.map((ref) => this.tickets.resolve(ref));
 		this.db.transaction(() => {
@@ -157,7 +160,7 @@ export class QueueManager {
 				previous = itemId;
 			}
 		})();
-		this.notify(queue, refs, sender);
+		this.notify(queue, ids, sender);
 		return this.list(queue).filter((item) =>
 			ids.includes(this.tickets.resolve(item.id)),
 		);
@@ -180,9 +183,17 @@ export class QueueManager {
 		this.db.transaction(() => {
 			const id = this.item(queue, ref);
 			const anchor = this.anchor(queue, place);
-			if (anchor !== null && !("before" in anchor && anchor.before === id)) {
-				this.placeNextTo(id, anchor);
+			if (anchor === null) return;
+			const target = "before" in anchor ? anchor.before : anchor.after;
+			if (target === id) {
+				// `first` on the first visible item is a no-op; naming it as its own anchor is an error.
+				if ("first" in place) return;
+				throw new UrukError(
+					"invalid_argument",
+					"cannot move an item next to itself",
+				);
 			}
+			this.placeNextTo(id, anchor);
 		})();
 		return this.list(queue);
 	}
@@ -237,8 +248,8 @@ export class QueueManager {
 	names(): QueueName[] {
 		return this.db
 			.prepare(
-				`SELECT q.queue AS name, count(*) AS items FROM queue_item q
-				 JOIN ticket t ON t.id = q.ticket_id WHERE t.status != ?
+				`SELECT q.queue AS name, coalesce(sum(t.status != ?), 0) AS items
+				 FROM queue_item q JOIN ticket t ON t.id = q.ticket_id
 				 GROUP BY q.queue ORDER BY q.queue`,
 			)
 			.all(CLOSED) as QueueName[];
@@ -247,7 +258,7 @@ export class QueueManager {
 	/** Mails every live session bound to `queue` except the sender. */
 	private notify(
 		queue: string,
-		refs: string[],
+		ticketIds: number[],
 		sender: AgentSession | null,
 	): void {
 		const bound = this.db
@@ -255,6 +266,16 @@ export class QueueManager {
 				"SELECT id FROM agent_session WHERE queue = ? AND ended_at IS NULL AND id IS NOT ? ORDER BY id",
 			)
 			.all(queue, sender?.id ?? null) as { id: number }[];
+		const refs = ticketIds.map(
+			(id) =>
+				(
+					this.db
+						.prepare(
+							`SELECT ${externalIdSql("t")} AS ref FROM ticket t WHERE t.id = ?`,
+						)
+						.get(id) as { ref: string }
+				).ref,
+		);
 		const added = refs.join(", ");
 		const what =
 			Buffer.byteLength(added) > 1000 ? `${refs.length} tickets` : added;

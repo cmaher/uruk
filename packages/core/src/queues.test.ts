@@ -1,13 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { errorCode, testManagers } from "./testing.js";
+import { errorCode, testClock, testManagers } from "./testing.js";
 
 function setup() {
-	const m = testManagers();
+	const clock = testClock();
+	const m = testManagers(clock);
 	m.projects.add({ key: "gs" });
 	m.projects.add({ key: "ur" });
 	const make = (title: string, project = "gs") =>
 		m.tickets.create({ project, title }).id;
-	return { ...m, make };
+	return { ...m, make, clock };
 }
 
 const ids = (items: { id: string }[]) => items.map((i) => i.id);
@@ -79,6 +80,67 @@ describe("add and order", () => {
 			expect(errorCode(() => queues.list(name))).toBe("invalid_argument");
 		}
 		queues.add("x".repeat(32), [a]);
+	});
+});
+
+describe("review fixes", () => {
+	test("adding no tickets is invalid_argument and mails nobody", () => {
+		const m = setup();
+		const s = m.sessions.register({
+			harness: "claude",
+			harnessSessionId: "o",
+			host: "h",
+			pid: 1,
+			cwd: "/w",
+		});
+		m.queues.bind(s.id, "work");
+		expect(errorCode(() => m.queues.add("work", []))).toBe("invalid_argument");
+		expect(m.messages.pending(s.id)).toEqual([]);
+	});
+
+	test("names lists a queue whose items are all closed, with 0 items", () => {
+		const { queues, tickets, make } = setup();
+		const a = make("a");
+		queues.add("main", [a]);
+		tickets.update(a, { status: "closed" });
+		expect(queues.names()).toEqual([{ name: "main", items: 0 }]);
+	});
+
+	test("moving an item next to itself is invalid_argument; first on the first is a no-op", () => {
+		const { queues, make } = setup();
+		const [a, b] = [make("a"), make("b")] as string[];
+		queues.add("main", [a as string, b as string]);
+		for (const place of [{ before: a as string }, { after: a as string }]) {
+			expect(errorCode(() => queues.move("main", a as string, place))).toBe(
+				"invalid_argument",
+			);
+		}
+		expect(() =>
+			queues.move("main", a as string, { after: a as string }),
+		).toThrow("cannot move an item next to itself");
+		queues.move("main", a as string, { first: true });
+		expect(ids(queues.list("main"))).toEqual([a, b]);
+	});
+
+	test("the mail names current IDs, not the refs as typed", () => {
+		const m = setup();
+		const s = m.sessions.register({
+			harness: "claude",
+			harnessSessionId: "o",
+			host: "h",
+			pid: 1,
+			cwd: "/w",
+		});
+		m.queues.bind(s.id, "work");
+		const old = m.make("t");
+		const moved = m.tickets.move(old, "ur").moved[0];
+		const current = m.tickets.get(old).id;
+		expect(current).not.toBe(old);
+		void moved;
+		m.queues.add("work", [old]);
+		expect(m.messages.pending(s.id)[0]?.body).toBe(
+			`${current} added to your queue work by human`,
+		);
 	});
 });
 
@@ -297,6 +359,39 @@ describe("next and counts", () => {
 		expect(next.skipped[0]?.counts).toEqual(counts({ in_progress: 1 }));
 	});
 
+	test("an unclaimed in_progress leaf counts as stale", () => {
+		const { queues, tickets, make } = setup();
+		const epic = make("epic");
+		const a = tickets.create({ project: "gs", title: "a", parent: epic }).id;
+		tickets.update(a, { status: "in_progress" });
+		queues.add("main", [epic]);
+		expect(queues.next("main").skipped[0]?.counts).toEqual(
+			counts({ stale: 1 }),
+		);
+		expect(queues.list("main")[0]?.counts).toEqual(counts({ stale: 1 }));
+	});
+
+	test("a stale claim on an open leaf still counts as held", () => {
+		const { queues, tickets, sessions, make, clock } = setup();
+		const epic = make("epic");
+		const a = tickets.create({ project: "gs", title: "a", parent: epic }).id;
+		const s = sessions.register({
+			harness: "claude",
+			harnessSessionId: "s",
+			host: "h",
+			pid: 1,
+			cwd: "/w",
+		});
+		tickets.claim(a, s.id);
+		clock.advance(31);
+		expect(tickets.get(a).claim?.stale).toBe(true);
+		queues.add("main", [epic]);
+		const next = queues.next("main");
+		expect(next.item).toBeNull();
+		expect(next.ready).toEqual([]);
+		expect(next.skipped[0]?.counts).toEqual(counts({ in_progress: 1 }));
+	});
+
 	test("an open item with everything closed below is skipped with zero counts", () => {
 		const { queues, tickets, make } = setup();
 		const epic = make("epic");
@@ -380,6 +475,26 @@ describe("session queues", () => {
 		);
 		m.sessions.end(s.id);
 		expect(errorCode(() => m.queues.resolveQueue(s.name))).toBe("not_found");
+	});
+
+	test("a session name of another harness is not found", () => {
+		const m = setup();
+		session(m, "a");
+		expect(errorCode(() => m.queues.resolveQueue("codex@h#1"))).toBe(
+			"not_found",
+		);
+	});
+
+	test("a stale bound session still resolves and is mailed", () => {
+		const m = setup();
+		const s = session(m, "a");
+		m.queues.bind(s.id, "work");
+		m.clock.advance(31);
+		expect(m.sessions.get(s.id).stale).toBe(true);
+		expect(m.queues.resolveQueue(s.name)).toBe("work");
+		const t = m.make("t");
+		m.queues.add("work", [t]);
+		expect(m.messages.pending(s.id)).toHaveLength(1);
 	});
 
 	test("add mails bound sessions except the adder; ended ones are not mailed", () => {
