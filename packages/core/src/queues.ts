@@ -83,7 +83,7 @@ export function requireQueueName(name: string): string {
 	if (!QUEUE_NAME.test(name)) {
 		throw new UrukError(
 			"invalid_argument",
-			`invalid queue name: ${name} (lowercase letters, digits and dashes, at most 32 characters)`,
+			`invalid queue: ${name} (a queue name: lowercase letters, digits and -, or a session name <harness>@<host>#<id>)`,
 		);
 	}
 	return name;

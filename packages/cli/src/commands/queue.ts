@@ -1,4 +1,9 @@
-import { type QueueItem, type QueueNext, routes } from "@uruk/contract";
+import {
+	type AgentSession,
+	type QueueItem,
+	type QueueNext,
+	routes,
+} from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
 import { UsageError } from "../errors.js";
@@ -8,6 +13,8 @@ import { optionalSession, requireSession } from "../session.js";
 import { formatTicketList } from "./ticket/format.js";
 
 const DEFAULT_QUEUE = "main";
+/** `<harness>@<host>#<id>`: a session name as a queue target. */
+const SESSION_REF = /^[^@#]+@.+#\d+$/;
 
 interface PlaceOpts {
 	first?: boolean;
@@ -16,13 +23,50 @@ interface PlaceOpts {
 	queue?: string;
 }
 
+/** The queue a command works on: what to send, and the session it came from when known. */
+interface Target {
+	name: string;
+	/** The session whose queue it is (the calling session's default), with its queue. */
+	via?: { session: string; queue: string };
+}
+
 /**
  * The queue to use: `--queue` (a queue name or a session name), else the
  * calling session's bound queue, else `main`.
  */
-async function queueOf(ctx: Ctx, opts: PlaceOpts): Promise<string> {
-	if (opts.queue !== undefined) return opts.queue;
-	return (await optionalSession(ctx))?.queue ?? DEFAULT_QUEUE;
+async function targetOf(
+	ctx: Ctx,
+	opts: PlaceOpts,
+	session?: AgentSession | null,
+): Promise<Target> {
+	if (opts.queue !== undefined) return { name: opts.queue };
+	const me = session === undefined ? await optionalSession(ctx) : session;
+	if (me?.queue) {
+		return { name: me.queue, via: { session: me.name, queue: me.queue } };
+	}
+	return { name: DEFAULT_QUEUE };
+}
+
+/** `describe` for text output only: JSON output never looks anything up. */
+async function labelFor(ctx: Ctx, target: Target): Promise<string> {
+	return ctx.format() === "json" ? target.name : describe(ctx, target);
+}
+
+/**
+ * How text output names the queue: the resolved queue, plus the session it
+ * belongs to when the target was a session name or the session default
+ * (`side (claude@mini#1's queue)`). JSON output never needs it.
+ */
+async function describe(ctx: Ctx, target: Target): Promise<string> {
+	if (target.via) {
+		return `${target.via.queue} (${target.via.session}'s queue)`;
+	}
+	if (!SESSION_REF.test(target.name)) return target.name;
+	const { data } = await ctx.client.call(routes.listSessions, {
+		query: { all: "true" },
+	});
+	const found = data.find((s) => s.name === target.name);
+	return found?.queue ? `${found.queue} (${target.name}'s queue)` : target.name;
 }
 
 /** The placement flags as a body fragment; `required` makes none a usage error. More than one always is. */
@@ -53,7 +97,7 @@ function placement(
 function withQueue(cmd: Command): Command {
 	return cmd.option(
 		"--queue <name>",
-		"queue name or session name (default: main)",
+		"queue name or session name (default: the calling session's queue, else main)",
 		nonEmpty,
 	);
 }
@@ -83,40 +127,54 @@ export function registerQueue(program: Command, ctx: Ctx): void {
 		.action(async (ids: string[], opts: PlaceOpts) => {
 			const place = placement(opts, false);
 			const session = await optionalSession(ctx);
-			const name = opts.queue ?? session?.queue ?? DEFAULT_QUEUE;
+			const target = await targetOf(ctx, opts, session);
 			const body = { tickets: ids, ...place, session: session?.id };
 			const reply = await ctx.client.call(routes.addQueueItems, {
-				params: { name },
+				params: { name: target.name },
 				body,
 			});
+			const label = await labelFor(ctx, target);
 			emit(
 				ctx.format(),
 				reply,
-				() => `Added ${ids.join(", ")} to queue ${name}.`,
+				() => `Added ${ids.join(", ")} to queue ${label}.`,
 			);
 		});
 
 	withQueue(queue.command("remove"))
 		.alias("rm")
-		.description("Remove tickets from a queue")
+		.description(
+			"Remove tickets from a queue, one request per ID in order; it stops at the first failure (earlier IDs stay removed and are listed on stderr as 'removed: ...')",
+		)
 		.argument("<ids...>", "ticket IDs")
 		.action(async (ids: string[], opts: PlaceOpts) => {
-			const name = await queueOf(ctx, opts);
+			const target = await targetOf(ctx, opts);
+			const name = target.name;
+			const removed: string[] = [];
 			let reply:
 				| Awaited<
 						ReturnType<typeof ctx.client.call<typeof routes.removeQueueItem>>
 				  >
 				| undefined;
 			for (const ref of ids) {
-				reply = await ctx.client.call(routes.removeQueueItem, {
-					params: { name, ref },
-				});
+				try {
+					reply = await ctx.client.call(routes.removeQueueItem, {
+						params: { name, ref },
+					});
+				} catch (err) {
+					if (removed.length > 0) {
+						process.stderr.write(`removed: ${removed.join(", ")}\n`);
+					}
+					throw err;
+				}
+				removed.push(ref);
 			}
 			if (reply === undefined) throw new UsageError("no ticket IDs given");
+			const label = await labelFor(ctx, target);
 			emit(
 				ctx.format(),
 				reply,
-				() => `Removed ${ids.join(", ")} from queue ${name}.`,
+				() => `Removed ${ids.join(", ")} from queue ${label}.`,
 			);
 		});
 
@@ -129,12 +187,13 @@ export function registerQueue(program: Command, ctx: Ctx): void {
 		.argument("<id>", "ticket ID")
 		.action(async (id: string, opts: PlaceOpts) => {
 			const body = placement(opts, true);
-			const name = await queueOf(ctx, opts);
+			const target = await targetOf(ctx, opts);
 			const reply = await ctx.client.call(routes.rankQueueItem, {
-				params: { name, ref: id },
+				params: { name: target.name, ref: id },
 				body,
 			});
-			emit(ctx.format(), reply, () => `Moved ${id} in queue ${name}.`);
+			const label = await labelFor(ctx, target);
+			emit(ctx.format(), reply, () => `Moved ${id} in queue ${label}.`);
 		});
 
 	withQueue(queue.command("list"))
@@ -142,12 +201,13 @@ export function registerQueue(program: Command, ctx: Ctx): void {
 		.description("List a queue's items with their leaf counts")
 		.option("--all", "include closed tickets")
 		.action(async (opts: PlaceOpts & { all?: boolean }) => {
-			const name = await queueOf(ctx, opts);
+			const target = await targetOf(ctx, opts);
 			const reply = await ctx.client.call(routes.listQueueItems, {
-				params: { name },
+				params: { name: target.name },
 				query: { all: opts.all ? "true" : undefined },
 			});
-			emit(ctx.format(), reply, (items) => formatItems(name, items));
+			const label = await labelFor(ctx, target);
+			emit(ctx.format(), reply, (items) => formatItems(label, items));
 		});
 
 	withQueue(queue.command("next"))
@@ -155,10 +215,12 @@ export function registerQueue(program: Command, ctx: Ctx): void {
 			"What to work on now: the first item with ready work (nothing is claimed)",
 		)
 		.action(async (opts: PlaceOpts) => {
+			const target = await targetOf(ctx, opts);
 			const reply = await ctx.client.call(routes.queueNext, {
-				params: { name: await queueOf(ctx, opts) },
+				params: { name: target.name },
 			});
-			emit(ctx.format(), reply, formatNext);
+			const label = await labelFor(ctx, target);
+			emit(ctx.format(), reply, (next) => formatNext(next, label));
 		});
 
 	queue
@@ -229,13 +291,13 @@ function skippedReason(counts: QueueNext["skipped"][number]["counts"]): string {
 	return parts.length === 0 ? "all done, close it?" : parts.join(", ");
 }
 
-function formatNext(next: QueueNext): string {
+function formatNext(next: QueueNext, label: string): string {
 	const lines: string[] = [];
 	if (next.item === null) {
-		lines.push(`Nothing ready in queue ${next.queue}.`);
+		lines.push(`Nothing ready in queue ${label}.`);
 	} else {
 		lines.push(
-			`Next in ${next.queue}: ${next.item.id} ${oneLine(next.item.title)}`,
+			`Next in ${label}: ${next.item.id} ${oneLine(next.item.title)}`,
 			"",
 			formatTicketList(next.ready),
 		);

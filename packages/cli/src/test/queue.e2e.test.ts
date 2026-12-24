@@ -222,20 +222,70 @@ test("use binds the calling session; its queue is the default; session names add
 	expect(ids((await json<QueueNext>(["queue", "next"])).ready)).toEqual([a]);
 
 	// Another agent's queue by session name: mails it, naming the sender.
+	expect((await run(["queue", "add", b, "--queue", other.name])).stdout).toBe(
+		`Added ${b} to queue theirs (${other.name}'s queue).\n`,
+	);
+	await json(["queue", "remove", b, "--queue", other.name]);
 	await json(["queue", "add", b, "--queue", other.name]);
+	expect(
+		(await run(["queue", "list", "--queue", other.name])).stdout,
+	).toContain("1    ");
+	expect(
+		(await run(["--output", "json", "queue", "add", a, "--queue", "x"])).stdout,
+	).not.toContain("queue x");
+	await json(["queue", "remove", a, "--queue", "x"]);
+	// A bound session's default queue is named with its session.
+	expect((await run(["queue", "move", a, "--first"])).stdout).toBe(
+		`Moved ${a} in queue mine (${me.name}'s queue).\n`,
+	);
 	expect(
 		ids(await json<QueueItem[]>(["queue", "list", "--queue", other.name])),
 	).toEqual([b]);
 	const inbox = await client.call(routes.sessionInbox, {
 		params: { id: String(other.id) },
 	});
-	expect(inbox.data.map((m) => m.body)).toEqual([
-		`${b} added to your queue theirs by ${me.name}`,
-	]);
+	const mail = `${b} added to your queue theirs by ${me.name}`;
+	expect(inbox.data.map((m) => m.body)).toEqual([mail, mail]);
 
 	// Unbinding falls back to main.
 	expect((await run(["queue", "use", "--none"])).stdout).toBe(
 		`Session ${me.name} is no longer bound to a queue.\n`,
 	);
 	expect(await json<QueueItem[]>(["queue", "list"])).toEqual([]);
+});
+
+test("help text, invalid queue message and remove partial failure", async () => {
+	const { make, json, run } = await setup();
+	const help = (await run(["queue", "add", "--help"])).stdout.replace(
+		/\s+/g,
+		" ",
+	);
+	expect(help).toContain(
+		"queue name or session name (default: the calling session's queue, else main)",
+	);
+	expect((await run(["queue", "queues", "--help"])).stdout).not.toContain(
+		"--queue",
+	);
+	expect((await run(["queue", "use", "--help"])).stdout).not.toContain(
+		"--queue",
+	);
+	expect(
+		(await run(["queue", "remove", "--help"])).stdout.replace(/\s+/g, " "),
+	).toContain("stops at the first failure");
+
+	const bad = await run(["queue", "list", "--queue", "nosuchsession#1"]);
+	expect(bad.code).toBe(1);
+	expect(bad.stderr).toContain(
+		"error[invalid_argument]: invalid queue: nosuchsession#1 (a queue name: lowercase letters, digits and -, or a session name <harness>@<host>#<id>)",
+	);
+
+	const [a, b, c] = [await make("A"), await make("B"), await make("C")];
+	await json(["queue", "add", a, b]);
+	const partial = await run(["queue", "remove", a, c, b]);
+	expect(partial.code).toBe(1);
+	expect(partial.stderr).toContain(`removed: ${a}`);
+	expect(partial.stderr).toContain("error[not_found]");
+	expect(ids(await json<QueueItem[]>(["queue", "list"]))).toEqual([b]);
+	const first = await run(["queue", "remove", c]);
+	expect(first.stderr).not.toContain("removed:");
 });

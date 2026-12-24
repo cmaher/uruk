@@ -103,11 +103,11 @@ Agent sessions are registered by harness hooks, not by hand: Claude Code, Codex 
 
 ## Queue
 
-A queue is a named, ordered list of tickets (any project, usually epics) an agent works through. A queue exists while it has items; the default is `main`. `--queue <name>` on any subcommand picks another.
+A queue is a named, ordered list of tickets (any project, usually epics) an agent works through. A queue exists while it has items; the default is `main`. `--queue <name|session>` on `add`, `remove`, `move`, `list` and `next` picks another (not on `queues` or `use`).
 
 ```
 uruk queue add <ids...> [--first | --before <id> | --after <id>]   # default: the end; one already queued is a conflict
-uruk queue remove|rm <ids...>
+uruk queue remove|rm <ids...>                                       # one request per ID, in order; stops at the first failure (earlier IDs stay removed; stderr says `removed: ...`)
 uruk queue move <id> (--first | --before <id> | --after <id>)      # exactly one
 uruk queue list|ls [--all]                                          # POS ID STATUS READY BLOCKED WORKING VERIFY TITLE; --all adds closed
 uruk queue next                                                     # read-only: nothing is claimed
