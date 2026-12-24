@@ -76,6 +76,19 @@ describe("StreamManager", () => {
 		expect(epic?.mermaid.split("\n")[0]).toBe("flowchart LR");
 	});
 
+	test("an epic whose only active work is a to_verify ticket is a stream", () => {
+		const { streams, tickets, create } = setup();
+		create("epic");
+		create("checked", "gs-1");
+		tickets.update("gs-2", { status: "to_verify" });
+		const [stream] = streams.list().streams;
+		expect(stream?.nodes.map((n) => [n.id, n.state])).toEqual([
+			["gs-1", "ready"],
+			["gs-2", "to_verify"],
+		]);
+		expect(stream?.mermaid).toContain("classDef to_verify");
+	});
+
 	test("one-node streams: unclaimed in_progress and stale claims are stale, a claimed open ticket is ready", () => {
 		const { streams } = fixture();
 		const states = streams

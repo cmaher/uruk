@@ -13,6 +13,7 @@ const GLYPHS: Readonly<Record<StreamState, string>> = {
 	done: "✓",
 	in_progress: "▶",
 	in_review: "◆",
+	to_verify: "◇",
 	ready: "○",
 	blocked: "✗",
 	stale: "!",
@@ -23,7 +24,7 @@ export function registerStreams(agent: Command, ctx: Ctx): void {
 	agent
 		.command("streams")
 		.description(
-			"Work streams in flight: epics with claimed or in_progress/in_review work, and idle sessions",
+			"Work streams in flight: epics with claimed or in_progress/in_review/to_verify work, and idle sessions",
 		)
 		.option(
 			"-p, --project <key>",

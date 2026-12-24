@@ -1,6 +1,6 @@
 /**
  * Work streams: the parentless tickets whose subtree has work in flight (a
- * claim, live or stale, or an in_progress / in_review ticket), each with its
+ * claim, live or stale, or an in_progress / in_review / to_verify ticket), each with its
  * whole subtree, the `blocks` edges inside it and a mermaid flowchart.
  */
 import type { Db } from "../db.js";
@@ -22,6 +22,7 @@ export const STREAM_STATES = [
 	"done",
 	"in_progress",
 	"in_review",
+	"to_verify",
 	"ready",
 	"blocked",
 	"stale",
@@ -30,6 +31,7 @@ export type StreamState = (typeof STREAM_STATES)[number];
 
 const IN_PROGRESS: TicketStatus = "in_progress";
 const IN_REVIEW: TicketStatus = "in_review";
+const TO_VERIFY: TicketStatus = "to_verify";
 
 export interface StreamNode {
 	id: string;
@@ -112,7 +114,7 @@ export class StreamManager {
 		const rows = this.db
 			.prepare(
 				`WITH RECURSIVE active(id) AS (
-					SELECT id FROM ticket WHERE status IN (?, ?)
+					SELECT id FROM ticket WHERE status IN (?, ?, ?)
 					UNION SELECT ticket_id FROM ticket_claim
 				 ),
 				 up(id, parent_id) AS (
@@ -125,7 +127,9 @@ export class StreamManager {
 				   AND (? IS NULL AND p.archived_at IS NULL OR p.id = ?)
 				 ORDER BY p.key, t.rank, t.id`,
 			)
-			.all(IN_PROGRESS, IN_REVIEW, projectId, projectId) as { id: number }[];
+			.all(IN_PROGRESS, IN_REVIEW, TO_VERIFY, projectId, projectId) as {
+			id: number;
+		}[];
 		return rows.map((r) => r.id);
 	}
 
@@ -163,6 +167,8 @@ function stateOf(ticket: Ticket): StreamState {
 			return "done";
 		case IN_REVIEW:
 			return "in_review";
+		case TO_VERIFY:
+			return "to_verify";
 		case IN_PROGRESS:
 			return ticket.claim && !ticket.claim.stale ? "in_progress" : "stale";
 		default:

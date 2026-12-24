@@ -109,6 +109,7 @@ export const STREAM_STATES = [
 	"done",
 	"in_progress",
 	"in_review",
+	"to_verify",
 	"ready",
 	"blocked",
 	"stale",

@@ -9,6 +9,7 @@ const CLASS_DEFS: Readonly<Record<StreamState, string>> = {
 	done: "fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af",
 	in_progress: "fill:#dbeafe,stroke:#2563eb,color:#1e3a8a",
 	in_review: "fill:#ede9fe,stroke:#7c3aed,color:#4c1d95",
+	to_verify: "fill:#fef3c7,stroke:#d97706,color:#78350f",
 	ready: "fill:#dcfce7,stroke:#16a34a,color:#14532d",
 	blocked: "fill:#fee2e2,stroke:#dc2626,color:#7f1d1d",
 	stale:

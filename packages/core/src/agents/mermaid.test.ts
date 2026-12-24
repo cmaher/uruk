@@ -104,6 +104,16 @@ describe("streamMermaid", () => {
 		`);
 	});
 
+	test("to_verify has its own amber style", () => {
+		const text = streamMermaid({
+			nodes: [node("gs-1", "x", "to_verify", null)],
+			edges: [],
+		});
+		expect(text).toContain(
+			"classDef to_verify fill:#fef3c7,stroke:#d97706,color:#78350f",
+		);
+	});
+
 	test("a root whose parent lies outside the stream is still drawn", () => {
 		const text = streamMermaid({
 			nodes: [node("gs-2", "Child root", "ready", "gs-1")],
