@@ -76,8 +76,7 @@ async function workerStarted(
 		body: { harness_agent_id: agentId, agent_type: input.agentType },
 	});
 	return [
-		`You are uruk worker ${worker.name} of agent session ${session.name}.`,
-		"Use uruk ticket and uruk queue as usual; setting a ticket in_progress claims it for you.",
+		`You are uruk worker ${session.name}/${worker.name} (a subagent of ${session.name}). When you take a ticket: uruk ticket claim <id> --worker ${worker.name} (or uruk ticket update <id> --status in_progress --worker ${worker.name}). Set --status to_verify when your work needs a human check; never close tickets you were not told to close.`,
 	];
 }
 

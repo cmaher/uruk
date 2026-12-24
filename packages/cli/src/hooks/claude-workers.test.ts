@@ -19,8 +19,9 @@ test("SubagentStart starts a worker and tells the subagent its name", async () =
 	const out = await hook("claude", "worker-start", "claude-subagent-start");
 	const parsed = JSON.parse(out).hookSpecificOutput;
 	expect(parsed.hookEventName).toBe("SubagentStart");
-	expect(parsed.additionalContext).toContain("You are uruk worker w1");
-	expect(parsed.additionalContext).toContain("claude@laptop#1");
+	expect(parsed.additionalContext).toBe(
+		"You are uruk worker claude@laptop#1/w1 (a subagent of claude@laptop#1). When you take a ticket: uruk ticket claim <id> --worker w1 (or uruk ticket update <id> --status in_progress --worker w1). Set --status to_verify when your work needs a human check; never close tickets you were not told to close.",
+	);
 	expect(await workers(client)).toMatchObject([
 		{ name: "w1", harness_agent_id: AGENT, agent_type: "general-purpose" },
 	]);
