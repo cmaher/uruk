@@ -9,6 +9,7 @@ import type { z } from "zod";
 import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
 import { Loaded, useParam } from "../components/Loaded.js";
+import { StatusChip } from "../components/StatusChip.js";
 import {
 	ProjectSelect,
 	RoadmapSelect,
@@ -105,7 +106,7 @@ function FeatureView({ feature: f }: { feature: Feature }) {
 											{t.id}
 										</Link>
 										<span className="truncate">{t.title}</span>
-										<span className="badge badge-xs">{t.status}</span>
+										<StatusChip status={t.status} />
 									</li>
 								))}
 							</ul>

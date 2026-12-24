@@ -3,10 +3,3 @@
 @plugin "daisyui" {
 	themes: all;
 }
-
-/* to_verify: amber chip, readable on light and dark themes alike. */
-.status-to-verify {
-	background-color: #fef3c7;
-	color: #92400e;
-	border-color: #d97706;
-}

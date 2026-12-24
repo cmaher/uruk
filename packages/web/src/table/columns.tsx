@@ -7,7 +7,7 @@ import {
 	type UpdateTicketRequest,
 } from "@uruk/contract";
 import type { ReactNode } from "react";
-import { StatusChip } from "../components/StatusChip.js";
+import { statusTone } from "../components/StatusChip.js";
 import type { ViewColumn } from "../views/working.js";
 
 /** A table row: a ticket from the query, or a child shown under an expanded epic. */
@@ -63,7 +63,7 @@ function InlineSelect({
 }) {
 	return (
 		<select
-			className="select select-ghost select-xs"
+			className={`select select-ghost select-xs ${statusTone(value, "select")}`}
 			aria-label={label}
 			value={value}
 			onClick={(e) => e.stopPropagation()}
@@ -121,15 +121,12 @@ export function renderCell(
 			);
 		case "status":
 			return (
-				<span className="inline-flex items-center gap-1">
-					<StatusChip status={t.status} />
-					<InlineSelect
-						label={`status of ${t.id}`}
-						value={t.status}
-						options={plain(TICKET_STATUSES)}
-						onChange={(v) => ctx.edit(t.id, { status: v as Ticket["status"] })}
-					/>
-				</span>
+				<InlineSelect
+					label={`status of ${t.id}`}
+					value={t.status}
+					options={plain(TICKET_STATUSES)}
+					onChange={(v) => ctx.edit(t.id, { status: v as Ticket["status"] })}
+				/>
 			);
 		case "type":
 			return (

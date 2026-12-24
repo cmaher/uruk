@@ -155,7 +155,7 @@ describe("TicketPage", () => {
 		).toBe("my long draft");
 	});
 
-	it("shows an amber chip for to_verify and offers it in the picker", async () => {
+	it("shows an amber status select for to_verify and offers it in the picker", async () => {
 		const fake = api(ticket("ur-1", { status: "to_verify" }), {
 			"PATCH /api/tickets/ur-1": () => ticket("ur-1", { status: "to_verify" }),
 		});
@@ -164,7 +164,7 @@ describe("TicketPage", () => {
 			name: "status",
 		})) as HTMLSelectElement;
 		expect(picker.value).toBe("to_verify");
-		expect(document.querySelector(".status-to-verify")).not.toBeNull();
+		expect(picker.className).toContain("select-warning");
 		fireEvent.change(picker, { target: { value: "open" } });
 		fireEvent.change(picker, { target: { value: "to_verify" } });
 		await waitFor(() =>

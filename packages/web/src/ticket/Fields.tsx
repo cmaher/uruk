@@ -8,7 +8,6 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useApiQuery } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
-import { StatusChip } from "../components/StatusChip.js";
 import {
 	FeatureSelect,
 	PrioritySelect,
@@ -44,15 +43,12 @@ export function Fields({
 	return (
 		<div className="grid gap-1">
 			<Field label="status">
-				<span className="inline-flex items-center gap-1">
-					<StatusChip status={ticket.status} />
-					<StatusSelect
-						label="status"
-						statuses={TICKET_STATUSES}
-						value={ticket.status}
-						onChange={onStatus}
-					/>
-				</span>
+				<StatusSelect
+					label="status"
+					statuses={TICKET_STATUSES}
+					value={ticket.status}
+					onChange={onStatus}
+				/>
 			</Field>
 			<Field label="type">
 				<select

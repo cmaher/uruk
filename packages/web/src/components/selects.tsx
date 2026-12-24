@@ -2,6 +2,7 @@ import { PRIORITIES } from "@uruk/contract";
 import type { MouseEvent, ReactNode } from "react";
 import { useApiQuery } from "../api/queries.js";
 import { ProjectOptions } from "../projects/label.js";
+import { statusTone } from "./StatusChip.js";
 
 interface SelectProps {
 	label: string;
@@ -58,6 +59,7 @@ export function StatusSelect<S extends string>({
 	statuses,
 	value = "",
 	onChange,
+	className = "select-xs",
 	...props
 }: SelectProps & {
 	statuses: readonly S[];
@@ -65,7 +67,12 @@ export function StatusSelect<S extends string>({
 	onChange: (status: S) => void;
 }) {
 	return (
-		<Select {...props} value={value} onChange={(v) => onChange(v as S)}>
+		<Select
+			{...props}
+			className={`${className} ${statusTone(value, "select")}`}
+			value={value}
+			onChange={(v) => onChange(v as S)}
+		>
 			{statuses.map((s) => (
 				<option key={s}>{s}</option>
 			))}

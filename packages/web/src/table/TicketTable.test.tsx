@@ -51,7 +51,7 @@ function Harness({ pageSize }: { pageSize: number }) {
 const ALL = [
 	ticket("ur-1", { title: "epic", children_total: 2, children_closed: 1 }),
 	ticket("ur-2", { title: "second" }),
-	ticket("ur-3", { title: "third" }),
+	ticket("ur-3", { title: "third", status: "to_verify" }),
 ];
 const KIDS = [
 	ticket("ur-4", { title: "kid a", parent: "ur-1" }),
@@ -259,6 +259,26 @@ describe("TicketTable", () => {
 				body: { status: "closed" },
 			}),
 		]);
+	});
+
+	it("marks a to_verify status select amber and can set to_verify", async () => {
+		const { mutations } = setup();
+		await waitFor(() => expect(rowTitles()).toHaveLength(3));
+		const status = (id: string) =>
+			screen.getByRole("combobox", {
+				name: `status of ${id}`,
+			}) as HTMLSelectElement;
+		expect(status("ur-3").className).toContain("select-warning");
+		expect(status("ur-2").className).not.toContain("select-warning");
+		fireEvent.change(status("ur-2"), { target: { value: "to_verify" } });
+		await waitFor(() =>
+			expect(mutations()).toEqual([
+				expect.objectContaining({
+					path: "/api/tickets/ur-2",
+					body: { status: "to_verify" },
+				}),
+			]),
+		);
 	});
 
 	it("bulk set priority reports which tickets failed", async () => {
