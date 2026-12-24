@@ -14,8 +14,8 @@ use reqwest::Method;
 use serde_json::json;
 use urukui::api::{
     AddActivity, ChangeKind, CreateTicket, Edge, EdgeDirection, EdgeKind, Feature, FeatureCounts,
-    PlanStatus, Project, Rank, Repo, Roadmap, Ticket, TicketCounts, TicketDetail, TicketStatus,
-    TicketType, UpdateFeature, UpdateSettings, UpdateTicket, View,
+    PlanStatus, Project, QueueItem, Rank, Repo, Roadmap, Ticket, TicketCounts, TicketDetail,
+    TicketStatus, TicketType, UpdateFeature, UpdateSettings, UpdateTicket, View,
 };
 use urukui::client::{ClientError, EventBytes, UrukClient};
 use urukui::remote::{self, Target};
@@ -154,9 +154,58 @@ async fn exercise(c: &UrukClient, key: &str, home: &Path) {
     };
     assert_eq!(roadmap.feature_counts, counts);
 
+    exercise_queue(c, key).await;
     exercise_counts(c, key).await;
     exercise_views_and_settings(c, key).await;
     exercise_archive(c, key).await;
+}
+
+/// A queue: add, list, rank, remove and the queue names.
+async fn exercise_queue(c: &UrukClient, key: &str) {
+    let mut ids = Vec::new();
+    for title in ["q1", "q2", "q3"] {
+        let t: TicketDetail = post(
+            c,
+            &["api", "tickets"],
+            json!({"project": key, "title": title}),
+        )
+        .await;
+        ids.push(t.ticket.id);
+    }
+    let queue = format!("tui-{key}");
+    let queue = queue.as_str();
+    for id in &ids {
+        let added = c.add_queue_item(queue, id).await.unwrap();
+        assert_eq!(added[0].id, *id);
+    }
+    let order = |items: Vec<QueueItem>| items.into_iter().map(|i| i.id).collect::<Vec<_>>();
+    let items = c.list_queue_items(queue).await.unwrap();
+    assert_eq!(
+        items.iter().map(|i| i.position).collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    assert_eq!(items[0].title, "q1");
+    assert_eq!(items[0].status, TicketStatus::Open);
+    assert_eq!(items[0].project, key);
+    assert_eq!(items[0].counts.ready, 1);
+    let ranked = c
+        .rank_queue_item(queue, &ids[2], &Rank::Before(ids[0].clone()))
+        .await
+        .unwrap();
+    let want = vec![ids[2].clone(), ids[0].clone(), ids[1].clone()];
+    assert_eq!(order(ranked), want);
+    let names = c.list_queues().await.unwrap();
+    let ours = names
+        .iter()
+        .find(|q| q.name == queue)
+        .expect("queue listed");
+    assert_eq!(ours.items, 3);
+    let rest = c.remove_queue_item(queue, &ids[0]).await.unwrap();
+    assert_eq!(order(rest), [ids[2].clone(), ids[1].clone()]);
+    assert_eq!(
+        order(c.list_queue_items(queue).await.unwrap()),
+        [ids[2].clone(), ids[1].clone()]
+    );
 }
 
 /// A project with a root and a repo: list, resolve_cwd, and a ticket with repo and branch.
@@ -560,8 +609,8 @@ async fn exercise_views_and_settings(c: &UrukClient, key: &str) {
         "views not in rank order"
     );
     let page = c.query_tickets(&view.query, 100, 0).await.unwrap();
-    // 3 from exercise_tickets, 1 in the repo, 10 for the ticket counts.
-    assert_eq!(page.total, 14);
+    // 3 from exercise_tickets, 1 in the repo, 3 for the queue, 10 for the ticket counts.
+    assert_eq!(page.total, 17);
     assert!(page.tickets.iter().all(|t| t.project == key));
     match c.query_tickets("status:", 10, 0).await {
         Err(ClientError::Api(e)) => assert_eq!(e.code, "invalid_argument"),

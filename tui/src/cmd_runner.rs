@@ -15,6 +15,7 @@ use super::msg::{
     DataMsg, Msg, PendingTicket, PlanOpMsg, PlanOpResult, PlanRollback, QueryPage, Rollback,
     TicketOpMsg, TicketOpResult,
 };
+use super::pages::queue_list::QueueOp;
 use super::plan::PlanKind;
 use super::state::StateStore;
 
@@ -73,6 +74,7 @@ impl CmdRunner {
             Cmd::Fetch(fetch) => self.execute_fetch(fetch),
             Cmd::TicketOp { op, rollback } => self.execute_ticket_op(op, rollback),
             Cmd::PlanOp { op, rollback } => self.execute_plan_op(op, rollback),
+            Cmd::QueueOp(op) => self.execute_queue_op(op),
             Cmd::SubscribeEvents => {
                 let (client, tx) = (self.client.clone(), self.msg_tx.clone());
                 tokio::spawn(run_event_stream(client, tx, STREAM_IDLE_TIMEOUT));
@@ -128,6 +130,16 @@ impl CmdRunner {
             let result = run_plan_op(&client, &op).await;
             let msg = PlanOpResult { result, rollback };
             let _ = tx.send(Msg::PlanOpResult(Box::new(msg)));
+        });
+    }
+
+    /// Run a queue change in a task and send how it went.
+    fn execute_queue_op(&self, op: QueueOp) {
+        let tx = self.msg_tx.clone();
+        let client = self.client.clone();
+        tokio::spawn(async move {
+            let result = run_queue_op(&client, &op).await.map_err(text);
+            let _ = tx.send(Msg::Data(Box::new(DataMsg::QueueOpDone(result))));
         });
     }
 
@@ -234,6 +246,11 @@ async fn run_fetch(client: &UrukClient, fetch: FetchCmd) -> DataMsg {
             let result = client.get_feature(&id).await.map_err(text);
             DataMsg::FeatureLoaded { id, result }
         }
+        FetchCmd::Queues => DataMsg::QueuesLoaded(client.list_queues().await.map_err(text)),
+        FetchCmd::QueueItems { name } => {
+            let result = client.list_queue_items(&name).await.map_err(text);
+            DataMsg::QueueItemsLoaded { name, result }
+        }
         FetchCmd::Settings => DataMsg::SettingsLoaded(client.get_settings().await.map_err(text)),
     }
 }
@@ -303,6 +320,17 @@ async fn run_plan_op(client: &UrukClient, op: &PlanOpMsg) -> Result<(), ClientEr
             PlanKind::Roadmap => client.rank_roadmap(id, rank).await.map(drop),
         },
     }
+}
+
+/// Make one queue change's call.
+async fn run_queue_op(client: &UrukClient, op: &QueueOp) -> Result<(), ClientError> {
+    let queue = op.queue();
+    match op {
+        QueueOp::Add { ticket, .. } => client.add_queue_item(queue, ticket).await,
+        QueueOp::Remove { ticket, .. } => client.remove_queue_item(queue, ticket).await,
+        QueueOp::Move { ticket, rank, .. } => client.rank_queue_item(queue, ticket, rank).await,
+    }
+    .map(drop)
 }
 
 fn text(e: ClientError) -> String {

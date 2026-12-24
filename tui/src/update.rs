@@ -127,6 +127,7 @@ fn dispatch_root_page_key(model: Model, key: crossterm::event::KeyEvent) -> (Mod
             super::navigation::PageId::FeatureDetail { .. } => {
                 Some(&super::pages::feature_detail::HANDLER)
             }
+            super::navigation::PageId::QueueList => Some(&super::pages::queue_list::QueueHandler),
             super::navigation::PageId::RoadmapList => Some(&super::pages::roadmaps_list::HANDLER),
             super::navigation::PageId::RoadmapDetail { .. } => {
                 Some(&super::pages::roadmap_detail::HANDLER)
@@ -148,6 +149,9 @@ fn dispatch_root_page_key(model: Model, key: crossterm::event::KeyEvent) -> (Mod
 fn handle_nav(model: Model, nav_msg: NavMsg) -> (Model, Vec<Cmd>) {
     if let NavMsg::Plan(nav) = nav_msg {
         return handle_plan_nav(model, nav);
+    }
+    if let NavMsg::Queue(nav) = nav_msg {
+        return super::pages::queue_list::handle_nav(model, nav);
     }
 
     if matches!(
@@ -465,6 +469,13 @@ fn handle_data(mut model: Model, data_msg: DataMsg) -> (Model, Vec<Cmd>) {
         | DataMsg::FeatureLoaded { .. }
         | DataMsg::RoadmapsLoaded { .. }
         | DataMsg::RoadmapLoaded { .. }) => return handle_plan_data(model, msg),
+        DataMsg::QueuesLoaded(result) => {
+            return super::pages::queue_list::apply_queues(model, result);
+        }
+        DataMsg::QueueItemsLoaded { name, result } => {
+            return super::pages::queue_list::apply_items(model, &name, result);
+        }
+        DataMsg::QueueOpDone(result) => return super::pages::queue_list::op_done(model, result),
         DataMsg::DetailLoaded(result) => {
             if let Ok(detail) = &result {
                 super::pages::ticket_body::replace_body(&mut model, &detail.ticket);
@@ -872,7 +883,7 @@ mod tests {
         let model = Model::initial();
         assert_eq!(model.navigation_model.active_tab, TabId::Tickets);
         let (new_model, _cmds) = update(model, Msg::Nav(NavMsg::TabNext));
-        assert_eq!(new_model.navigation_model.active_tab, TabId::Help);
+        assert_eq!(new_model.navigation_model.active_tab, TabId::Queue);
     }
 
     #[test]

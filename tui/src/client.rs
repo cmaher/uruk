@@ -16,9 +16,9 @@ use serde::de::DeserializeOwned;
 use url::Url;
 
 use crate::api::{
-    Activity, AddActivity, CreateTicket, Feature, Project, Rank, ResolveCwd, Roadmap, TicketDetail,
-    TicketQueryResponse, UiSettings, UpdateFeature, UpdateRoadmap, UpdateSettings, UpdateTicket,
-    View,
+    Activity, AddActivity, AddQueueItems, CreateTicket, Feature, Project, QueueItem, QueueName,
+    Rank, ResolveCwd, Roadmap, TicketDetail, TicketQueryResponse, UiSettings, UpdateFeature,
+    UpdateRoadmap, UpdateSettings, UpdateTicket, View,
 };
 use crate::remote::Target;
 
@@ -289,6 +289,50 @@ impl UrukClient {
     pub async fn rank_roadmap(&self, id: &str, rank: &Rank) -> Result<Roadmap, ClientError> {
         self.send(Method::POST, &["api", "roadmaps", id, "rank"], rank)
             .await
+    }
+
+    /// Queues with at least one visible item.
+    pub async fn list_queues(&self) -> Result<Vec<QueueName>, ClientError> {
+        self.get(&["api", "queues"], &[]).await
+    }
+
+    /// A queue's items in order (closed tickets are left out).
+    pub async fn list_queue_items(&self, name: &str) -> Result<Vec<QueueItem>, ClientError> {
+        self.get(&["api", "queues", name], &[]).await
+    }
+
+    /// Adds `ticket` at the end of the queue; returns the added items.
+    pub async fn add_queue_item(
+        &self,
+        name: &str,
+        ticket: &str,
+    ) -> Result<Vec<QueueItem>, ClientError> {
+        let body = AddQueueItems {
+            tickets: vec![ticket.to_string()],
+        };
+        self.send(Method::POST, &["api", "queues", name, "items"], &body)
+            .await
+    }
+
+    /// Removes `ticket` from the queue; returns the remaining items.
+    pub async fn remove_queue_item(
+        &self,
+        name: &str,
+        ticket: &str,
+    ) -> Result<Vec<QueueItem>, ClientError> {
+        let segments = ["api", "queues", name, "items", ticket];
+        self.call(Method::DELETE, &segments, &[], None::<&()>).await
+    }
+
+    /// Moves `ticket` directly before or after another item; returns the items.
+    pub async fn rank_queue_item(
+        &self,
+        name: &str,
+        ticket: &str,
+        rank: &Rank,
+    ) -> Result<Vec<QueueItem>, ClientError> {
+        let segments = ["api", "queues", name, "items", ticket, "rank"];
+        self.send(Method::POST, &segments, rank).await
     }
 
     /// Opens `GET /api/events` and returns its raw bytes. No overall timeout:

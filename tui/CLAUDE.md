@@ -73,6 +73,7 @@ Each page implements the `Component` trait and handles a specific view:
 - `feature_detail.rs` — A feature: fields, body, its tickets (`feature:<id> status:all`)
 - `roadmap_detail.rs` — A roadmap: fields, body, then child roadmaps followed by its features
 - `plan_list.rs` — Loading, keys and render helpers shared by the list and detail plan pages; ID columns ask for the width of their longest ID (`id_width`); narrow terminals (about 60 columns) can still cut it
+- `queue_list.rs` — The Queue tab: one queue's items in order (`GET /api/queues/:name`), `K`/`J` rank before the previous / after the next item, `d` remove, `a` add by ID (text input), `[`/`]` cycle the queues that have items; changes are not optimistic (call, then refetch)
 - `help_page.rs` — Static help (`tui/help.md`, embedded at compile time)
 
 ### Components (`components/`)
@@ -104,7 +105,7 @@ Reusable rendering components (not navigation pages):
 - Terminal setup (alternate screen, raw mode) and teardown happen in `main.rs` to guarantee cleanup even on panic.
 - Every server call is async, executed by `CmdRunner` (never inline in `update`), and results arrive as `Msg` variants. Server errors show in the banner as `code: message`.
 - Edits apply to the model at once; the `Cmd::TicketOp` carries a `Rollback` that undoes them if the call fails.
-- Tabs are Roadmaps (`m`), Features (`f`), Tickets (`t`) and Help (`~`), in that order (`TabId::all`); the app starts on Tickets; `J`/`K` reorder only among siblings (a roadmap's children, a feature within its roadmap, a ticket's children).
+- Tabs are Roadmaps (`m`), Features (`f`), Tickets (`t`), Queue (`u`; `q` is back) and Help (`~`), in that order (`TabId::all`); the app starts on Tickets; `J`/`K` reorder only among siblings (a roadmap's children, a feature within its roadmap, a ticket's children).
 - Live updates: the `/api/events` stream is dropped and reconnected after 60 s of silence (`STREAM_IDLE_TIMEOUT` in `cmd_runner.rs`), and a `reset` refetches everything.
 - Feature and roadmap IDs are opaque strings the server resolves (`mcraft-F1`, general `F-93`, or a retired ID); never parse them. `Feature`/`Roadmap` carry `project` (`None` = general).
 - Theme colors are generated at compile time from `themes/themes.css` via `build.rs` (oklch to sRGB conversion).

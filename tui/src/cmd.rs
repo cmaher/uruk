@@ -32,6 +32,8 @@ pub enum Cmd {
         op: PlanOpMsg,
         rollback: Option<PlanRollback>,
     },
+    /// Change a queue; answers with `DataMsg::QueueOpDone`.
+    QueueOp(crate::pages::queue_list::QueueOp),
     /// Stream `/api/events` for the rest of the session, reconnecting with
     /// backoff; sends `Msg::Live`, `Msg::Changed` (a `Reset` after each
     /// reconnect).
@@ -101,6 +103,10 @@ pub enum FetchCmd {
     Roadmaps { parent: Option<String> },
     /// Fetch one roadmap.
     Roadmap { id: String },
+    /// Fetch the queues that have items.
+    Queues,
+    /// Fetch one queue's items.
+    QueueItems { name: String },
     /// Fetch the settings shared with the web UI.
     Settings,
 }

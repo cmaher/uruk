@@ -9,6 +9,7 @@ pub enum TabId {
     Tickets,
     Features,
     Roadmaps,
+    Queue,
     Help,
 }
 
@@ -19,6 +20,7 @@ impl TabId {
             TabId::Roadmaps,
             TabId::Features,
             TabId::Tickets,
+            TabId::Queue,
             TabId::Help,
         ]
     }
@@ -28,7 +30,8 @@ impl TabId {
         match self {
             TabId::Roadmaps => TabId::Features,
             TabId::Features => TabId::Tickets,
-            TabId::Tickets => TabId::Help,
+            TabId::Tickets => TabId::Queue,
+            TabId::Queue => TabId::Help,
             TabId::Help => TabId::Roadmaps,
         }
     }
@@ -39,6 +42,7 @@ impl TabId {
             TabId::Tickets => "Tickets",
             TabId::Features => "Features",
             TabId::Roadmaps => "Roadmaps",
+            TabId::Queue => "Queue",
             TabId::Help => "Help",
         }
     }
@@ -73,6 +77,8 @@ pub enum PageId {
     RoadmapList,
     /// Detail page for a roadmap.
     RoadmapDetail { roadmap_id: String },
+    /// The Queue tab's root list.
+    QueueList,
     /// The root help page (static markdown content).
     HelpPage,
 }
@@ -97,6 +103,7 @@ impl NavigationModel {
         tab_stacks.insert(TabId::Tickets, vec![PageId::TicketList]);
         tab_stacks.insert(TabId::Features, vec![PageId::FeatureList]);
         tab_stacks.insert(TabId::Roadmaps, vec![PageId::RoadmapList]);
+        tab_stacks.insert(TabId::Queue, vec![PageId::QueueList]);
         tab_stacks.insert(TabId::Help, vec![PageId::HelpPage]);
         Self {
             active_tab: TabId::Tickets,
@@ -277,6 +284,7 @@ fn init_page(page: &PageId, model: &mut Model) -> Vec<Cmd> {
                 roadmap_id.clone(),
             )]
         }
+        PageId::QueueList => vec![super::pages::queue_list::start_fetch(model)],
         PageId::HelpPage => {
             super::pages::help_page::init_help_page(model);
             vec![]
@@ -412,18 +420,20 @@ mod tests {
     fn tab_next_cycles() {
         assert_eq!(TabId::Roadmaps.next(), TabId::Features);
         assert_eq!(TabId::Features.next(), TabId::Tickets);
-        assert_eq!(TabId::Tickets.next(), TabId::Help);
+        assert_eq!(TabId::Tickets.next(), TabId::Queue);
+        assert_eq!(TabId::Queue.next(), TabId::Help);
         assert_eq!(TabId::Help.next(), TabId::Roadmaps);
     }
 
     #[test]
-    fn tabs_display_roadmaps_features_tickets_help() {
+    fn tabs_display_roadmaps_features_tickets_queue_help() {
         assert_eq!(
             TabId::all(),
             [
                 TabId::Roadmaps,
                 TabId::Features,
                 TabId::Tickets,
+                TabId::Queue,
                 TabId::Help
             ]
         );

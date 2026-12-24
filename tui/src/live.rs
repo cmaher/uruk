@@ -17,11 +17,12 @@ use super::update::update;
 pub const COALESCE: Duration = Duration::from_millis(150);
 
 /// Kinds whose changes can alter what a ticket list or plan page shows.
-const DATA_KINDS: [ChangeKind; 4] = [
+const DATA_KINDS: [ChangeKind; 5] = [
     ChangeKind::Ticket,
     ChangeKind::Feature,
     ChangeKind::Roadmap,
     ChangeKind::Project,
+    ChangeKind::Queue,
 ];
 
 /// The stream connected or dropped.
@@ -89,6 +90,7 @@ fn page_refetch(model: &Model, batch: &ChangeBatch, everything: bool) -> Cmd {
             .ticket_activities
             .as_ref()
             .map_or(Cmd::None, super::update::activities_fetch_cmd),
+        PageId::QueueList if any_data => crate::pages::queue_list::fetch_cmd(model),
         PageId::FeatureList
         | PageId::FeatureDetail { .. }
         | PageId::RoadmapList

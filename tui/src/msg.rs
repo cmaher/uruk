@@ -1,8 +1,8 @@
 use crate::draft::Draft;
 use crossterm::event::KeyEvent;
 use urukui::api::{
-    Activity, ChangeKind, Feature, PlanStatus, Rank, Roadmap, Ticket, TicketDetail, TicketListItem,
-    TicketType, UiSettings, UpdateTicket, View,
+    Activity, ChangeKind, Feature, PlanStatus, QueueItem, QueueName, Rank, Roadmap, Ticket,
+    TicketDetail, TicketListItem, TicketType, UiSettings, UpdateTicket, View,
 };
 use urukui::client::ClientError;
 
@@ -386,6 +386,8 @@ pub enum NavMsg {
 
     /// A key on a feature or roadmap page, handled by the current page.
     Plan(PlanNav),
+    /// A key on the Queue page.
+    Queue(crate::pages::queue_list::QueueNav),
 }
 
 /// Which table a ticket query fills.
@@ -451,6 +453,15 @@ pub enum DataMsg {
         id: String,
         result: Result<Feature, String>,
     },
+    /// The queues that have items.
+    QueuesLoaded(Result<Vec<QueueName>, String>),
+    /// A queue's items, in order.
+    QueueItemsLoaded {
+        name: String,
+        result: Result<Vec<QueueItem>, String>,
+    },
+    /// A queue change finished.
+    QueueOpDone(Result<(), String>),
     /// The settings shared with the web UI.
     SettingsLoaded(Result<UiSettings, String>),
 }

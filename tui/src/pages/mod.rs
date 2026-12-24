@@ -2,6 +2,7 @@ pub mod feature_detail;
 pub mod features_list;
 pub mod help_page;
 pub mod plan_list;
+pub mod queue_list;
 pub mod roadmap_detail;
 pub mod roadmaps_list;
 pub mod ticket_activities;

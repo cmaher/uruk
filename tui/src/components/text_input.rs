@@ -64,6 +64,9 @@ fn submit(mut model: Model, purpose: InputPurpose, text: String) -> (Model, Vec<
             }
             TicketOpMsg::AddActivity { ticket_id, message }
         }
+        InputPurpose::QueueAdd { queue } => {
+            return crate::pages::queue_list::add_submitted(model, queue, &text);
+        }
         InputPurpose::Branch { ticket_id } => TicketOpMsg::SetBranch {
             ticket_id,
             branch: text,
@@ -77,6 +80,7 @@ fn title(purpose: &InputPurpose) -> &'static str {
         InputPurpose::Query => " Query ",
         InputPurpose::Activity { .. } => " Add activity ",
         InputPurpose::Branch { .. } => " Branch ",
+        InputPurpose::QueueAdd { .. } => " Add to queue (ticket ID) ",
     }
 }
 

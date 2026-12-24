@@ -607,6 +607,8 @@ pub enum InputPurpose {
     Activity { ticket_id: String },
     /// A ticket's branch, sent as typed (empty clears it).
     Branch { ticket_id: String },
+    /// A ticket ID added at the end of `queue` (trimmed; blank is not sent).
+    QueueAdd { queue: String },
 }
 
 /// The state of the `/api/events` stream, shown in the header.
@@ -646,6 +648,8 @@ pub struct Model {
     pub feature_detail: Option<FeatureDetailModel>,
     /// The Roadmaps tab's list.
     pub roadmap_list: PlanListModel<Roadmap>,
+    /// The Queue tab's state.
+    pub queue: crate::pages::queue_list::QueueModel,
     /// Sub-model for the roadmap detail page (set when viewing a roadmap).
     pub roadmap_detail: Option<RoadmapDetailModel>,
     /// Active banner notification, if any.
@@ -707,6 +711,7 @@ impl Model {
             feature_list: PlanListModel::empty(),
             feature_detail: None,
             roadmap_list: PlanListModel::empty(),
+            queue: crate::pages::queue_list::QueueModel::empty(),
             roadmap_detail: None,
             banner: None,
             status: None,

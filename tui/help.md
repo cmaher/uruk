@@ -35,8 +35,16 @@ A keyboard-driven terminal UI for uruk tickets.
 * IDs are `mcraft-R1`, or `R-14` for a general roadmap
 * `S` sets the roadmap's status; `J`/`K` move the selected roadmap or feature among its siblings
 
+## Queue
+
+* Shows a queue in order: position, ID, status, leaf counts (ready/blocked/in progress/in review/stale/to verify) and title; `main` until you pick another
+* `Enter` opens the ticket; `J`/`K` move the selected item down/up; `d` removes it
+* `a` asks for a ticket ID and adds it at the end
+* `[`/`]` show the previous/next queue when several have items
+* Updates live when the queue or its tickets change
+
 ## Everywhere
 
-* Tabs run Roadmaps, Features, Tickets, Help; urukui starts on Tickets
-* `m` switches to Roadmaps, `f` to Features, `t` to Tickets, `~` to this help, `Tab` to the next tab
+* Tabs run Roadmaps, Features, Tickets, Queue, Help; urukui starts on Tickets
+* `m` switches to Roadmaps, `f` to Features, `t` to Tickets, `u` to Queue, `~` to this help, `Tab` to the next tab
 * `,` opens the theme picker on the current theme ("Follow the OS" above the light and dark columns; `Space` applies), `?` lists commands, `Q` or `Ctrl+C` quits

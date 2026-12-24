@@ -73,6 +73,7 @@ pub enum ChangeKind {
     Project,
     View,
     Settings,
+    Queue,
     Reset,
     #[serde(other)]
     Unknown,
@@ -224,6 +225,37 @@ pub struct Roadmap {
     pub ticket_counts: TicketCounts,
 }
 
+/// A queue with at least one visible item (`GET /api/queues`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct QueueName {
+    pub name: String,
+    pub items: u32,
+}
+
+/// How many of a queue item's leaves are in each state.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct LeafCounts {
+    pub ready: u32,
+    pub blocked: u32,
+    pub in_progress: u32,
+    pub in_review: u32,
+    pub stale: u32,
+    pub to_verify: u32,
+}
+
+/// One queue entry, in queue order (`GET /api/queues/:name`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct QueueItem {
+    pub id: String,
+    pub title: String,
+    pub status: TicketStatus,
+    /// 1-based among the returned items.
+    pub position: u32,
+    pub project: String,
+    pub counts: LeafCounts,
+}
+
 /// Settings shared with the web UI; `theme` is a daisyUI name or `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct UiSettings {
@@ -305,6 +337,12 @@ pub enum Rank {
     After(String),
 }
 
+/// `POST /api/queues/:name/items`: tickets added at the end, in order.
+#[derive(Debug, Clone, Serialize)]
+pub struct AddQueueItems {
+    pub tickets: Vec<String>,
+}
+
 /// `POST /api/tickets/:ref/activities`.
 #[derive(Debug, Clone, Serialize)]
 pub struct AddActivity {
@@ -334,6 +372,27 @@ mod tests {
         assert_eq!(status, TicketStatus::ToVerify);
         let counts: TicketCounts = serde_json::from_str(r#"{"to_verify":2}"#).unwrap();
         assert_eq!(counts.to_verify, 2);
+    }
+
+    #[test]
+    fn queue_wire_types_match_the_contract() {
+        let item: QueueItem = serde_json::from_str(
+            r#"{"id":"uruk-1","title":"T","status":"in_review","position":2,"project":"uruk",
+                "counts":{"ready":1,"blocked":0,"in_progress":2,"in_review":0,"stale":0,"to_verify":3}}"#,
+        )
+        .unwrap();
+        assert_eq!(item.status, TicketStatus::InReview);
+        assert_eq!((item.counts.ready, item.counts.to_verify), (1, 3));
+        let name: QueueName = serde_json::from_str(r#"{"name":"main","items":4}"#).unwrap();
+        assert_eq!(name.items, 4);
+        let event: ChangeEvent =
+            serde_json::from_str(r#"{"kind":"queue","ids":["main"]}"#).unwrap();
+        assert_eq!(event.kind, ChangeKind::Queue);
+        let add = serde_json::to_string(&AddQueueItems {
+            tickets: vec!["a".into()],
+        })
+        .unwrap();
+        assert_eq!(add, r#"{"tickets":["a"]}"#);
     }
 
     #[test]

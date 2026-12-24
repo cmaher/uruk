@@ -164,6 +164,7 @@ fn root_page_footer_commands(model: &Model) -> Vec<FooterCommand> {
         PageId::FeatureDetail { .. } => super::pages::feature_detail::HANDLER.footer_commands(),
         PageId::RoadmapList => super::pages::roadmaps_list::HANDLER.footer_commands(),
         PageId::RoadmapDetail { .. } => super::pages::roadmap_detail::HANDLER.footer_commands(),
+        PageId::QueueList => super::pages::queue_list::QueueHandler.footer_commands(),
         PageId::HelpPage => vec![],
         _ => vec![],
     }
@@ -187,6 +188,7 @@ fn render_page_content(
         PageId::TicketBody { .. } => render_ticket_body(area, buf, ctx, model),
         PageId::FeatureList => super::pages::features_list::render(area, buf, ctx, model),
         PageId::RoadmapList => super::pages::roadmaps_list::render(area, buf, ctx, model),
+        PageId::QueueList => super::pages::queue_list::render(area, buf, ctx, model),
         PageId::RoadmapDetail { .. } => super::pages::roadmap_detail::render(area, buf, ctx, model),
         PageId::HelpPage => render_help_page(area, buf, ctx, model),
     }

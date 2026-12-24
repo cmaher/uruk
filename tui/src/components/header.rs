@@ -23,6 +23,8 @@ fn tab_display_text(tab: TabId) -> String {
         TabId::Help => return " (~) help  ".to_string(),
         // `r` is refresh, so roadmaps switch on `m`.
         TabId::Roadmaps => return " road(m)aps  ".to_string(),
+        // `q` is back, so the queue switches on `u`.
+        TabId::Queue => return " q(u)eue  ".to_string(),
         _ => {}
     }
     let label = tab.label();
