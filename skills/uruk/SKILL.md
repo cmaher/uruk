@@ -100,6 +100,23 @@ Agent sessions are registered by harness hooks, not by hand: Claude Code, Codex 
 | `uruk ticket add-link <id> <other>` / `remove-link` | Symmetric "relates to" link |
 | `uruk ticket set-meta <id> <key> <value>` / `delete-meta <id> <key>` | Metadata |
 
+## Queue
+
+A queue is a named, ordered list of tickets (any project, usually epics) an agent works through. A queue exists while it has items; the default is `main`. `--queue <name>` on any subcommand picks another.
+
+```
+uruk queue add <ids...> [--first | --before <id> | --after <id>]   # default: the end; one already queued is a conflict
+uruk queue remove|rm <ids...>
+uruk queue move <id> (--first | --before <id> | --after <id>)      # exactly one
+uruk queue list|ls [--all]                                          # POS ID STATUS READY BLOCKED WORKING VERIFY TITLE; --all adds closed
+uruk queue next                                                     # read-only: nothing is claimed
+uruk queue queues                                                   # names and item counts
+```
+
+Closed tickets are hidden from `list` and skipped by `next`, and return in place when reopened.
+
+**Orchestrator loop:** when the user says "add X to the queue", run `uruk queue add X`. After finishing a unit, run `uruk queue next`: it names the first item with ready work and lists all its ready tickets (work them, in parallel when independent), then "Skipped:" items with why (`to_verify`, blocked, in progress, or "all done, close it?"). Tell the user about skipped `to_verify` items, since a human has to check them. `next` never claims; claim tickets as usual.
+
 ## Planning: Features and Roadmaps
 
 Features group tickets; roadmaps group features and nest. Each belongs to a project (`ur-F3`, `ur-R1`; numbered per project) or to none ("general": `F-93`, `R-14`), and can hold items from any project. Old IDs (`F-12` from before per-project numbering, or from a move) keep resolving everywhere, `feature:` queries and saved views included. JSON has `project` (null = general). Statuses: backlog, planned, in_progress, completed, canceled.

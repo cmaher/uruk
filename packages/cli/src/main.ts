@@ -9,6 +9,7 @@ import { registerFeature } from "./commands/feature.js";
 import { registerIdea } from "./commands/idea.js";
 import { registerImport } from "./commands/import.js";
 import { registerProject } from "./commands/project.js";
+import { registerQueue } from "./commands/queue.js";
 import { registerRepo } from "./commands/repo.js";
 import { registerRoadmap } from "./commands/roadmap.js";
 import { registerServer } from "./commands/server.js";
@@ -68,6 +69,7 @@ function buildProgram(ctx: Ctx): Command {
 	registerRoadmap(program, ctx);
 	registerIdea(program, ctx);
 	registerImport(program, ctx);
+	registerQueue(program, ctx);
 	registerView(program, ctx);
 	registerWeb(program, ctx);
 	requireNonEmptyArgs(program);
