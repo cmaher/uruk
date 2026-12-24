@@ -25,14 +25,15 @@ fn build(claim: &TicketClaim, now: i64, ctx: &TuiContext) -> Line<'static> {
             format!("{} (last seen {seen}{stale})", claim.name),
             if claim.stale { warn } else { plain },
         ),
-        Span::styled(" · ", key),
     ];
-    match &claim.worker {
-        Some(w) => spans.push(Span::styled(
+    // No worker on the claim: the JSON cannot tell "none on this ticket" from
+    // "the session has none", so only the holder is shown.
+    if let Some(w) = &claim.worker {
+        spans.push(Span::styled(" · ", key));
+        spans.push(Span::styled(
             worker_text(w, now),
             if w.quiet { warn } else { plain },
-        )),
-        None => spans.push(Span::styled("no worker", key)),
+        ));
     }
     Line::from(spans)
 }
@@ -130,7 +131,10 @@ mod tests {
 
     #[test]
     fn held_without_worker_or_type() {
-        assert!(text(&render(&claim(false, None))).ends_with("· no worker"));
+        assert_eq!(
+            text(&render(&claim(false, None))),
+            "Held by: claude@mini#350 (last seen 1m ago)"
+        );
         let line = render(&claim(false, Some(worker(false, None))));
         assert!(text(&line).ends_with("worker w3 (active 2m ago)"));
     }
