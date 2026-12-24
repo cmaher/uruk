@@ -2,7 +2,8 @@
  * Claude Code hooks (code.claude.com/docs/en/hooks, checked 2026-12-11).
  *
  * Mapping: SessionStart -> start; UserPromptSubmit, PostToolUse -> beat;
- * SessionEnd -> end; SubagentStart -> worker-start; SubagentStop ->
+ * Stop -> turn-end (the main agent's turn finished; it waits at an empty prompt, and a
+ * session blocked on a dialog or question never gets one); SessionEnd -> end; SubagentStart -> worker-start; SubagentStop ->
  * worker-end.
  *
  * Stdin: one JSON object with `session_id`, `cwd`, `hook_event_name` (plus

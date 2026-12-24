@@ -591,6 +591,12 @@ export const routes = {
 		body: registerSessionRequest,
 		response: agentSessionSchema,
 	},
+	/** The session finished a turn: it waits at an empty prompt until its next heartbeat. */
+	turnEndSession: {
+		method: "POST",
+		path: "/api/agents/sessions/:id/turn-end",
+		response: agentSessionSchema,
+	},
 	heartbeatSession: {
 		method: "POST",
 		path: "/api/agents/sessions/:id/heartbeat",

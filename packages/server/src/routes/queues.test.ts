@@ -1,12 +1,15 @@
 import { type ChangeEvent, routes } from "@uruk/contract";
+import { testClock } from "@uruk/core";
 import { beforeEach, expect, test } from "vitest";
 import { type TestApp, testApp } from "../testing.js";
 
 let t: TestApp;
+let clock: ReturnType<typeof testClock>;
 let events: ChangeEvent[];
 
 beforeEach(async () => {
-	t = testApp();
+	clock = testClock();
+	t = testApp(clock);
 	events = [];
 	t.hub.subscribe((e) => {
 		if (e.kind === "queue") events.push(e);
@@ -196,4 +199,51 @@ test("session queues: bind, unbind, session-name targets and mail to the owner",
 			)
 		).code,
 	).toBe("invalid_argument");
+});
+
+test("addQueueItems returns the idle bound session to wake only when the request asks", async () => {
+	const owner = await t.ok(
+		routes.registerSession,
+		{},
+		{
+			body: {
+				harness: "claude",
+				harness_session_id: "o",
+				host: "laptop",
+				pid: 55,
+				cwd: "/w",
+				rex_block: "block:2",
+			},
+		},
+	);
+	await t.ok(
+		routes.bindSessionQueue,
+		{ id: String(owner.id) },
+		{ body: { queue: "work" } },
+	);
+	await t.ok(routes.turnEndSession, { id: String(owner.id) });
+	clock.advance(6);
+	const a = await ticket("a");
+	const b = await ticket("b");
+	const plain = await t.ok(
+		routes.addQueueItems,
+		{ name: "work" },
+		{ body: { tickets: [a] } },
+	);
+	expect(plain.wake).toEqual([]);
+	const asked = await t.ok(
+		routes.addQueueItems,
+		{ name: "work" },
+		{ body: { tickets: [b], wake: { host: "laptop" } } },
+	);
+	expect(asked.wake).toEqual([
+		{
+			session: owner.id,
+			name: owner.name,
+			host: "laptop",
+			pid: 55,
+			rex_block: "block:2",
+			rex_server: null,
+		},
+	]);
 });

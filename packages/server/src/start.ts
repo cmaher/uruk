@@ -3,7 +3,13 @@ import type { Server } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { dirname, join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
-import { createManagers, type Db, migrate, openDatabase } from "@uruk/core";
+import {
+	type Clock,
+	createManagers,
+	type Db,
+	migrate,
+	openDatabase,
+} from "@uruk/core";
 import { createApp } from "./app.js";
 import { assertLoopback, loadConfig, type ServerConfig } from "./config.js";
 import { SOCKET_ENV } from "./guard.js";
@@ -25,6 +31,8 @@ export interface StartOptions {
 	handleSignals?: boolean;
 	/** Built SPA directory (default `packages/web/dist`). */
 	webDist?: string;
+	/** The server's clock (default: the system's); tests move it to age sessions. */
+	clock?: Clock;
 }
 
 /**
@@ -59,7 +67,7 @@ export async function startServer(
 	try {
 		await clearStaleSocket(socketPath);
 		db = withUmask(() => openPrivateDatabase(dbPath));
-		const managers = createManagers(db);
+		const managers = createManagers(db, options.clock);
 		// The default views, once per DB (see ViewManager.seedDefaults).
 		managers.views.seedDefaults();
 		const app = createApp(

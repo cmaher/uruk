@@ -343,6 +343,7 @@ describe("routes", () => {
 			"POST /api/agents/sessions/:id/end",
 			"POST /api/agents/sessions/:id/heartbeat",
 			"POST /api/agents/sessions/:id/queue",
+			"POST /api/agents/sessions/:id/turn-end",
 			"POST /api/agents/sessions/:id/workers",
 			"POST /api/agents/sessions/:id/workers/:worker/beat",
 			"POST /api/agents/sessions/:id/workers/:worker/end",

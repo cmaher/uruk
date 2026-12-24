@@ -12,7 +12,7 @@ export const STALE_AFTER_MS = 30 * 60 * 1000;
 /** A worker is quiet once this long passes without a beat. */
 export const QUIET_AFTER_MS = 10 * 60 * 1000;
 
-/** A session is wakeable once this long passes without a prompt or tool call. */
+/** A session is wakeable once its last turn ended this long ago. */
 export const WAKE_IDLE_MS = 5 * 60 * 1000;
 
 /** A session is woken at most this often. */

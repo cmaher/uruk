@@ -42,6 +42,15 @@ export async function runEvent(
 		return workerStarted(adapter, input, session, deps);
 	if (event === "worker-end") return workerEnded(adapter, input, session, deps);
 	if (input.agentId) return workerBeat(adapter, input, session, deps);
+	if (event === "turn-end") {
+		// Not registered (or ended): nothing to mark, and nothing to wake.
+		if (session) {
+			await deps.client.call(routes.turnEndSession, {
+				params: { id: String(session.id) },
+			});
+		}
+		return [];
+	}
 	if (event === "end") {
 		if (!session)
 			throw new Error(`no live session for ${describe(adapter, input)}`);
@@ -215,15 +224,34 @@ async function register(
 			cwd: input.cwd,
 			repo,
 			branch: repo ? await deps.branch(input.cwd) : undefined,
-			rex_block: nonEmpty(deps.env.REX_BLOCK),
-			rex_server: nonEmpty(deps.env.REX_SERVER),
+			...(await rexPane(deps, pid)),
 		},
 	});
 	return data;
 }
 
-function nonEmpty(value: string | undefined): string | undefined {
-	return value === undefined || value === "" ? undefined : value;
+/** The process names of the harnesses uruk hooks. */
+const HARNESS_PROCESSES = ["claude", "codex", "agy"];
+
+/**
+ * The Rex pane (`REX_BLOCK`/`REX_SERVER`) of harness process `pid`: none when unset or empty,
+ * or when another harness is among its ancestors (a nested child shares its parent's pane).
+ */
+async function rexPane(
+	deps: FlowDeps,
+	pid: number,
+): Promise<{ rex_block?: string; rex_server?: string }> {
+	const block = deps.env.REX_BLOCK;
+	if (block === undefined || block === "") return {};
+	const ancestry = await deps.ancestry();
+	const own = ancestry.findIndex((p) => p.pid === pid);
+	const outer = own < 0 ? [] : ancestry.slice(own + 1);
+	if (outer.some((p) => HARNESS_PROCESSES.includes(p.name))) return {};
+	const server = deps.env.REX_SERVER;
+	return {
+		rex_block: block,
+		...(server === undefined || server === "" ? {} : { rex_server: server }),
+	};
 }
 
 /** The session (not ended) for this harness session id on this host, or null. */

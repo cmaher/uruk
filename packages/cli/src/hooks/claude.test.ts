@@ -89,6 +89,80 @@ test("start records REX_BLOCK and REX_SERVER; unset or empty values are omitted"
 	expect([plain?.rex_block, plain?.rex_server]).toEqual([null, null]);
 });
 
+test("a harness nested in another harness does not claim its parent's Rex pane", async () => {
+	const { hook, client, env, outer } = t();
+	env.REX_BLOCK = "block:9";
+	outer.push({ pid: 900, name: "codex" });
+	await hook("claude", "start", "claude-session-start");
+	const [nested] = await sessions(client);
+	expect([nested?.rex_block, nested?.rex_server]).toEqual([null, null]);
+});
+
+test("turn-end tells the server the turn finished; a beat or a subagent's turn-end does not", async () => {
+	const calls: string[] = [];
+	const client = new Client({
+		label: "fake",
+		async send(req) {
+			const key = `${req.method} ${req.path.split("?")[0]}`;
+			calls.push(key);
+			const reply: Record<string, unknown> = {
+				"GET /api/agents/sessions": [
+					{
+						id: 3,
+						name: "claude@laptop#3",
+						harness: "claude",
+						harness_session_id: "s",
+						pid: 10,
+					},
+				],
+				"POST /api/agents/sessions/3/turn-end": {},
+				"POST /api/agents/sessions/3/workers/a1/beat": {},
+				"POST /api/agents/sessions/3/heartbeat": {
+					revived: false,
+					claims: [],
+					messages: [],
+					more: 0,
+				},
+			};
+			if (!(key in reply)) {
+				return {
+					status: 500,
+					text: JSON.stringify({ error: { code: "internal", message: key } }),
+				};
+			}
+			return { status: 200, text: JSON.stringify({ data: reply[key] }) };
+		},
+	});
+	const deps = {
+		client,
+		host: "laptop",
+		ancestry: async () => [{ pid: 10, name: "claude" }],
+		branch: async () => null,
+		env: {},
+		warn: (err: unknown) => {
+			throw err;
+		},
+	};
+	const input = { harnessSessionId: "s", cwd: "/w", harnessEvent: "Stop" };
+	await runEvent(claude, "turn-end", { ...input, agentId: "a1" }, deps);
+	expect(calls).not.toContain("POST /api/agents/sessions/3/turn-end");
+	await runEvent(
+		claude,
+		"beat",
+		{ ...input, harnessEvent: "PostToolUse" },
+		deps,
+	);
+	expect(calls).not.toContain("POST /api/agents/sessions/3/turn-end");
+	await runEvent(claude, "turn-end", input, deps);
+	expect(calls).toContain("POST /api/agents/sessions/3/turn-end");
+});
+
+test("the Stop fixture parses as a turn-end input", async () => {
+	const { hook } = t();
+	await hook("claude", "start", "claude-session-start");
+	expect(await hook("claude", "turn-end", "claude-stop")).toBe("");
+});
+
 test("UserPromptSubmit and PostToolUse heartbeat silently", async () => {
 	const { hook, client } = t();
 	await hook("claude", "start", "claude-session-start");

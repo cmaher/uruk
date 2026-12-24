@@ -1,10 +1,14 @@
 import type { AgentSession } from "@uruk/contract";
 
-/** What a hook does: register the session, heartbeat it, or end it; start or end a subagent worker. */
+/**
+ * What a hook does: register the session, heartbeat it, end it, or note that its turn ended
+ * (`turn-end`: it waits at an empty prompt, so it can be woken); start or end a subagent worker.
+ */
 export const HOOK_EVENTS = [
 	"start",
 	"beat",
 	"end",
+	"turn-end",
 	"worker-start",
 	"worker-end",
 ] as const;

@@ -5,7 +5,7 @@
  *
  * Mapping: SessionStart -> start; UserPromptSubmit, PostToolUse -> beat;
  * SessionEnd -> end (runs on archive/delete, normal exit, or 30 min idle;
- * 1 s default timeout, 3 s max). Stop is per turn, not per session: unmapped.
+ * 1 s default timeout, 3 s max). Stop (a turn finished) -> turn-end.
  *
  * Stdin: `session_id`, `cwd`, `hook_event_name`, `model`, `transcript_path`
  * plus event fields. Stdout: `hookSpecificOutput.additionalContext` with a

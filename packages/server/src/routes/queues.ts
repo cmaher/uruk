@@ -38,6 +38,7 @@ export function queueRoutes(mount: Mount, m: Managers): void {
 		({ params, body }) =>
 			m.queues.add(params.name, body.tickets, placeOf(body), {
 				by: body.session,
+				wakeHost: body.wake?.host,
 			}),
 		changed(),
 	);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { wakeTargetSchema } from "./agents.js";
+import { wakeRequestSchema, wakeTargetSchema } from "./agents.js";
 import { ticketListItemSchema, ticketStatusSchema } from "./tickets.js";
 
 /** Matches core's queue name rule; a route's `:name` may also be a session name. */
@@ -73,6 +73,8 @@ export const addQueueItemsRequest = z
 		tickets: z.array(z.string().min(1)).min(1),
 		/** The calling session: named as the sender in the owner's mail, and not mailed itself. */
 		session: z.number().int().positive().optional(),
+		/** Return (and mark woken) the bound sessions to wake on this host. */
+		wake: wakeRequestSchema.optional(),
 		first: z.literal(true).optional(),
 		before: z.string().min(1).optional(),
 		after: z.string().min(1).optional(),

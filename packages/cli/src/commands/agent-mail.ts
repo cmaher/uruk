@@ -3,7 +3,7 @@ import type { Command } from "commander";
 import type { Ctx } from "../context.js";
 import { emit, oneLine } from "../output.js";
 import { optionalSession, requireSession } from "../session.js";
-import { wakeTargets } from "../wake.js";
+import { wakeRequest, wakeTargets } from "../wake.js";
 import { minutesAgo } from "./ticket/format.js";
 
 /** `uruk agent send` and `uruk agent inbox`: mail between agent sessions. */
@@ -16,7 +16,12 @@ export function registerMail(agent: Command, ctx: Ctx): void {
 		.action(async (to: string, text: string) => {
 			const session = await optionalSession(ctx);
 			const reply = await ctx.client.call(routes.sendMessage, {
-				body: { from_session_id: session?.id, to, body: text },
+				body: {
+					from_session_id: session?.id,
+					to,
+					body: text,
+					wake: wakeRequest(ctx),
+				},
 			});
 			emit(
 				ctx.format(),

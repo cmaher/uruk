@@ -55,6 +55,8 @@ export interface WakeTarget {
 	session: number;
 	name: string;
 	host: string;
+	/** The harness process: a wake is skipped when it is gone. */
+	pid: number;
 	rex_block: string;
 	rex_server: string | null;
 }
@@ -80,12 +82,13 @@ export interface ListSessions {
 
 type SessionRow = Omit<AgentSession, "name" | "stale" | "workers"> & {
 	woken_at: string | null;
+	turn_ended_at: string | null;
 };
 
 const SELECT_SESSION = `SELECT s.id, s.harness, s.harness_session_id, s.host, s.pid, s.cwd,
 	(SELECT p.key FROM repo r JOIN project p ON p.id = r.project_id WHERE r.id = s.repo_id) AS project,
 	(SELECT r.name FROM repo r WHERE r.id = s.repo_id) AS repo,
-	s.branch, s.queue, s.rex_block, s.rex_server, s.woken_at, s.started_at, s.last_seen_at, s.ended_at
+	s.branch, s.queue, s.rex_block, s.rex_server, s.woken_at, s.turn_ended_at, s.started_at, s.last_seen_at, s.ended_at
 	FROM agent_session s`;
 
 export class AgentSessionManager {
@@ -137,7 +140,8 @@ export class AgentSessionManager {
 					 ON CONFLICT (harness, harness_session_id, host) DO UPDATE SET
 					   pid = excluded.pid, cwd = excluded.cwd, repo_id = excluded.repo_id,
 					   branch = excluded.branch, rex_block = excluded.rex_block,
-					   rex_server = excluded.rex_server, last_seen_at = excluded.last_seen_at, ended_at = NULL
+					   rex_server = excluded.rex_server, last_seen_at = excluded.last_seen_at, ended_at = NULL,
+					   turn_ended_at = NULL
 					 RETURNING id`,
 				)
 				.get(
@@ -153,6 +157,14 @@ export class AgentSessionManager {
 					at,
 					at,
 				) as { id: number };
+			// A pane holds one live session: older ones recorded it before a restart or reuse.
+			if (input.rexBlock) {
+				this.db
+					.prepare(
+						"UPDATE agent_session SET rex_block = NULL, rex_server = NULL WHERE host = ? AND rex_block = ? AND id != ?",
+					)
+					.run(input.host, input.rexBlock, row.id);
+			}
 			return row.id;
 		})();
 		return this.get(id);
@@ -161,10 +173,22 @@ export class AgentSessionManager {
 	/** Marks the session seen now; `revived` when it had gone stale. */
 	heartbeat(id: number): { revived: boolean } {
 		const session = this.live(id);
+		// A prompt or tool call: a new turn is under way.
 		this.db
-			.prepare("UPDATE agent_session SET last_seen_at = ? WHERE id = ?")
+			.prepare(
+				"UPDATE agent_session SET last_seen_at = ?, turn_ended_at = NULL WHERE id = ?",
+			)
 			.run(this.clock().toISOString(), id);
 		return { revived: session.stale };
+	}
+
+	/** The session finished a turn: it sits at an empty prompt until its next beat. */
+	turnEnd(id: number): AgentSession {
+		this.live(id);
+		this.db
+			.prepare("UPDATE agent_session SET turn_ended_at = ? WHERE id = ?")
+			.run(this.clock().toISOString(), id);
+		return this.get(id);
 	}
 
 	/** Ends the session and releases its claims. */
@@ -219,13 +243,14 @@ export class AgentSessionManager {
 	}
 
 	/**
-	 * The wakeable ones among `ids`, marked woken now: live, in a Rex pane, idle
-	 * for `WAKE_IDLE_MS`, and not woken within `WAKE_EVERY_MS` nor since their
-	 * last beat. Marking is what keeps two senders from both waking one.
+	 * The wakeable ones among `ids` on `host`, marked woken now: live, in a Rex
+	 * pane, their turn ended `WAKE_IDLE_MS` ago (a session mid-turn or waiting
+	 * on a dialog never had a turn end) and not woken within `WAKE_EVERY_MS`.
+	 * Marking is what keeps two senders from both waking one.
 	 */
-	takeWakeable(ids: number[]): WakeTarget[] {
+	takeWakeable(ids: number[], host: string): WakeTarget[] {
 		const now = this.clock();
-		const idleBefore = before(now, WAKE_IDLE_MS);
+		const endedBefore = before(now, WAKE_IDLE_MS);
 		const wokenBefore = before(now, WAKE_EVERY_MS);
 		const mark = this.db.prepare(
 			"UPDATE agent_session SET woken_at = ? WHERE id = ?",
@@ -237,18 +262,16 @@ export class AgentSessionManager {
 					.prepare(`${SELECT_SESSION} WHERE s.id = ?`)
 					.get(id) as SessionRow | undefined;
 				if (!row || row.ended_at !== null || row.rex_block === null) continue;
-				if (row.last_seen_at > idleBefore) continue;
-				const woken = row.woken_at;
-				if (
-					woken !== null &&
-					(woken > wokenBefore || woken >= row.last_seen_at)
-				)
+				if (row.host !== host) continue;
+				if (row.turn_ended_at === null || row.turn_ended_at > endedBefore)
 					continue;
+				if (row.woken_at !== null && row.woken_at > wokenBefore) continue;
 				mark.run(now.toISOString(), id);
 				targets.push({
 					session: id,
 					name: sessionName(row.harness, row.host, id),
 					host: row.host,
+					pid: row.pid,
 					rex_block: row.rex_block,
 					rex_server: row.rex_server,
 				});
@@ -315,7 +338,7 @@ export class AgentSessionManager {
 	}
 
 	private toSession(row: SessionRow): AgentSession {
-		const { woken_at: _woken, ...rest } = row;
+		const { woken_at: _woken, turn_ended_at: _ended, ...rest } = row;
 		return {
 			...rest,
 			name: sessionName(row.harness, row.host, row.id),

@@ -6,6 +6,7 @@ const target = (over: Partial<WakeTarget> = {}): WakeTarget => ({
 	session: 1,
 	name: "claude@laptop#1",
 	host: "laptop",
+	pid: 4242,
 	rex_block: "b7",
 	rex_server: null,
 	...over,
@@ -19,7 +20,7 @@ function deps(over: Partial<WakeDeps> = {}) {
 			calls.push(args);
 		},
 		host: "laptop",
-		enabled: true,
+		alive: () => true,
 		warn: (line) => warnings.push(line),
 		...over,
 	};
@@ -40,13 +41,12 @@ test("runs send then send-key for a local target, with -S for a remote Rex serve
 	]);
 });
 
-test("skips other hosts and does nothing when disabled", async () => {
-	const other = deps();
-	await wakeTargets([target({ host: "desk" })], other.d);
+test("skips other hosts and dead processes without a warning; no wake field is fine", async () => {
+	const other = deps({ alive: (pid) => pid !== 9 });
+	await wakeTargets([target({ host: "desk" }), target({ pid: 9 })], other.d);
+	await wakeTargets(undefined, other.d);
 	expect(other.calls).toEqual([]);
-	const off = deps({ enabled: false });
-	await wakeTargets([target()], off.d);
-	expect(off.calls).toEqual([]);
+	expect(other.warnings).toEqual([]);
 });
 
 test("a failing rex is one warning and never throws; later targets still wake", async () => {

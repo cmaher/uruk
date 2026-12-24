@@ -122,14 +122,19 @@ export class MessageManager {
 
 	/**
 	 * `send`, plus the recipient (for ticket mail, its current holder) when it
-	 * is wakeable now, marked woken in the same transaction.
+	 * is wakeable now on `wakeHost`, marked woken in the same transaction. No
+	 * `wakeHost`: nobody is woken or marked.
 	 */
-	sendWaking(input: SendMessage): {
+	sendWaking(
+		input: SendMessage,
+		wakeHost?: string | undefined,
+	): {
 		message: AgentMessage;
 		wake: WakeTarget[];
 	} {
 		return this.db.transaction(() => {
 			const message = this.send(input);
+			if (wakeHost === undefined) return { message, wake: [] };
 			const recipients =
 				input.toSession !== undefined
 					? [input.toSession]
@@ -140,7 +145,10 @@ export class MessageManager {
 								)
 								.all(input.toTicket) as { session_id: number }[]
 						).map((row) => row.session_id);
-			return { message, wake: this.sessions.takeWakeable(recipients) };
+			return {
+				message,
+				wake: this.sessions.takeWakeable(recipients, wakeHost),
+			};
 		})();
 	}
 

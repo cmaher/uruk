@@ -140,7 +140,7 @@ export class QueueManager {
 		queue: string,
 		refs: string[],
 		place?: QueuePlace,
-		options: { by?: number | null } = {},
+		options: { by?: number | null; wakeHost?: string | undefined } = {},
 	): { items: QueueItem[]; wake: WakeTarget[] } {
 		queue = this.resolveQueue(queue);
 		const by = options.by ?? null;
@@ -164,7 +164,7 @@ export class QueueManager {
 				previous = itemId;
 			}
 		})();
-		const wake = this.notify(queue, ids, sender);
+		const wake = this.notify(queue, ids, sender, options.wakeHost);
 		const items = this.list(queue).filter((item) =>
 			ids.includes(this.tickets.resolve(item.id)),
 		);
@@ -265,6 +265,7 @@ export class QueueManager {
 		queue: string,
 		ticketIds: number[],
 		sender: AgentSession | null,
+		wakeHost: string | undefined,
 	): WakeTarget[] {
 		const bound = this.db
 			.prepare(
@@ -287,8 +288,10 @@ export class QueueManager {
 		const body = `${what} added to your queue ${queue} by ${sender?.name ?? "human"}`;
 		return bound.flatMap(
 			({ id }) =>
-				this.messages.sendWaking({ from: sender?.id, toSession: id, body })
-					.wake,
+				this.messages.sendWaking(
+					{ from: sender?.id, toSession: id, body },
+					wakeHost,
+				).wake,
 		);
 	}
 

@@ -50,6 +50,11 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 		},
 	);
 	mount(
+		routes.turnEndSession,
+		({ params }) => withClaims(m.sessions.turnEnd(sessionId(params.id))),
+		NO_CHANGES,
+	);
+	mount(
 		routes.heartbeatSession,
 		({ params }) => {
 			const id = sessionId(params.id);
@@ -147,13 +152,16 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 					`bad session name ${body.to}: expected <harness>@<host>#<id>`,
 				);
 			}
-			const { message, wake } = m.messages.sendWaking({
-				from: body.from_session_id,
-				...(to
-					? { toSession: namedSession(m, body.to, Number(to[1])) }
-					: { toTicket: m.tickets.resolve(body.to) }),
-				body: body.body,
-			});
+			const { message, wake } = m.messages.sendWaking(
+				{
+					from: body.from_session_id,
+					...(to
+						? { toSession: namedSession(m, body.to, Number(to[1])) }
+						: { toTicket: m.tickets.resolve(body.to) }),
+					body: body.body,
+				},
+				body.wake?.host,
+			);
 			return { ...message, wake };
 		},
 		// No client shows mail.

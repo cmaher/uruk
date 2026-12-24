@@ -225,10 +225,18 @@ export const wakeTargetSchema = z.object({
 	session: z.number().int(),
 	name: z.string(),
 	host: z.string(),
+	/** The harness process; a wake is skipped when it is gone. */
+	pid: z.number().int(),
 	rex_block: z.string(),
 	rex_server: z.string().nullable(),
 });
 export type WakeTarget = z.infer<typeof wakeTargetSchema>;
+
+/**
+ * Asks for the recipients to wake: only idle sessions in a Rex pane on `host` (the sender's
+ * own host, where its CLI can run rex) are returned, and marked woken.
+ */
+export const wakeRequestSchema = z.strictObject({ host: z.string().min(1) });
 
 /** The sent message and the recipients the sender should wake. */
 export const sendMessageResponse = agentMessageSchema.extend({
@@ -243,6 +251,7 @@ export const sendMessageRequest = z.strictObject({
 	from_session_id: z.number().int().positive().optional(),
 	to: z.string().min(1),
 	body: z.string().min(1),
+	wake: wakeRequestSchema.optional(),
 });
 
 /** `all` adds mail already read. */

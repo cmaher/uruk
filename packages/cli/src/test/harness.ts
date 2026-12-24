@@ -36,6 +36,8 @@ export interface E2e {
 	run(args: string[], opts?: RunOpts): Promise<Run>;
 	/** Runs with `--output json`, expects exit 0 and returns the envelope's `data`. */
 	json<T = unknown>(args: string[], opts?: RunOpts): Promise<T>;
+	/** Moves the server's clock forward (sessions age without waiting). */
+	advance(minutes: number): void;
 	/** Stops the server (for "server down" tests). */
 	stop(): Promise<void>;
 }
@@ -50,14 +52,20 @@ export function useE2e(): () => E2e {
 	let current: E2e | undefined;
 	let server: RunningServer | undefined;
 	let root = "";
+	let clockSkew: (minutes: number) => void = () => {};
 	beforeEach(async () => {
 		assertBuilt();
 		root = realpathSync(mkdtempSync(join(tmpdir(), "uruk-cli-")));
 		const home = join(root, "home");
 		const dir = join(root, "work");
 		mkdirSync(dir);
+		let skewMs = 0;
+		clockSkew = (minutes) => {
+			skewMs += minutes * 60_000;
+		};
 		server = await startServer(loadConfig({ URUK_HOME: home }), {
 			handleSignals: false,
+			clock: () => new Date(Date.now() + skewMs),
 		});
 		const run: E2e["run"] = (args, opts = {}) =>
 			spawnBin(args, {
@@ -75,6 +83,7 @@ export function useE2e(): () => E2e {
 				expect(res.code).toBe(0);
 				return (JSON.parse(res.stdout) as { data: never }).data;
 			},
+			advance: (minutes) => clockSkew(minutes),
 			async stop() {
 				await server?.close();
 				server = undefined;

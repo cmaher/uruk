@@ -10,7 +10,12 @@ export interface Remote {
 /** Where the CLI's requests go: the local server's socket, or a remote server. */
 export type Target =
 	| { kind: "local"; config: ServerConfig }
-	| { kind: "remote"; remote: Remote };
+	| { kind: "remote"; remote: Remote; wakeIdle: boolean };
+
+/** `[agents] wake_idle` from config.toml (default true), whichever server the CLI talks to. */
+export function wakeIdle(target: Target): boolean {
+	return target.kind === "local" ? target.config.wakeIdle : target.wakeIdle;
+}
 
 /** `URUK_URL` wins; otherwise `[remote] url` in config.toml. uruk has no authentication. */
 export function resolveTarget(env: NodeJS.ProcessEnv = process.env): Target {
@@ -22,12 +27,17 @@ export function resolveTarget(env: NodeJS.ProcessEnv = process.env): Target {
 		);
 	}
 	if (env.URUK_URL) {
-		return { kind: "remote", remote: validRemote(env.URUK_URL, "URUK_URL") };
+		return {
+			kind: "remote",
+			remote: validRemote(env.URUK_URL, "URUK_URL"),
+			wakeIdle: config.wakeIdle,
+		};
 	}
 	if (config.remote === undefined) return { kind: "local", config };
 	return {
 		kind: "remote",
 		remote: validRemote(config.remote.url, `[remote] url in ${path}`),
+		wakeIdle: config.wakeIdle,
 	};
 }
 

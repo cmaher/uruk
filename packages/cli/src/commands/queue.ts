@@ -10,7 +10,7 @@ import { UsageError } from "../errors.js";
 import { nonEmpty } from "../options.js";
 import { emit, oneLine, table } from "../output.js";
 import { optionalSession, requireSession } from "../session.js";
-import { wakeTargets } from "../wake.js";
+import { wakeRequest, wakeTargets } from "../wake.js";
 import { formatTicketList } from "./ticket/format.js";
 
 const DEFAULT_QUEUE = "main";
@@ -129,7 +129,12 @@ export function registerQueue(program: Command, ctx: Ctx): void {
 			const place = placement(opts, false);
 			const session = await optionalSession(ctx);
 			const target = await targetOf(ctx, opts, session);
-			const body = { tickets: ids, ...place, session: session?.id };
+			const body = {
+				tickets: ids,
+				...place,
+				session: session?.id,
+				wake: wakeRequest(ctx),
+			};
 			const reply = await ctx.client.call(routes.addQueueItems, {
 				params: { name: target.name },
 				body,

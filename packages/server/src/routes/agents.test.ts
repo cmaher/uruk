@@ -476,3 +476,60 @@ test("claim with worker and no_worker names the wire fields", async () => {
 	);
 	expect(upd.message).toBe("worker and no_worker are mutually exclusive");
 });
+
+test("sendMessage returns the idle recipient to wake only when the request asks", async () => {
+	const rex = await t.ok(
+		routes.registerSession,
+		{},
+		{
+			body: {
+				harness: "claude",
+				harness_session_id: "r",
+				host: "laptop",
+				pid: 321,
+				cwd: "/w",
+				rex_block: "block:4",
+				rex_server: "mini",
+			},
+		},
+	);
+	// no turn-end: never wakeable
+	clock.advance(30);
+	const to = { to: rex.name, body: "hi" };
+	expect(
+		(
+			await t.ok(
+				routes.sendMessage,
+				{},
+				{ body: { ...to, wake: { host: "laptop" } } },
+			)
+		).wake,
+	).toEqual([]);
+	await t.ok(routes.turnEndSession, { id: String(rex.id) });
+	clock.advance(5);
+	expect((await t.ok(routes.sendMessage, {}, { body: to })).wake).toEqual([]);
+	expect(
+		(
+			await t.ok(
+				routes.sendMessage,
+				{},
+				{ body: { ...to, wake: { host: "desk" } } },
+			)
+		).wake,
+	).toEqual([]);
+	const woken = await t.ok(
+		routes.sendMessage,
+		{},
+		{ body: { ...to, wake: { host: "laptop" } } },
+	);
+	expect(woken.wake).toEqual([
+		{
+			session: rex.id,
+			name: rex.name,
+			host: "laptop",
+			pid: 321,
+			rex_block: "block:4",
+			rex_server: "mini",
+		},
+	]);
+});
