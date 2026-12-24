@@ -15,6 +15,7 @@ pub enum TicketStatus {
     Open,
     InProgress,
     InReview,
+    ToVerify,
     Closed,
     #[serde(other)]
     Unknown,
@@ -179,6 +180,7 @@ pub struct TicketCounts {
     pub open: u32,
     pub in_progress: u32,
     pub in_review: u32,
+    pub to_verify: u32,
     pub closed: u32,
 }
 
@@ -328,6 +330,10 @@ mod tests {
         assert_eq!(event.kind, ChangeKind::Unknown);
         let status: TicketStatus = serde_json::from_str(r#""archived""#).unwrap();
         assert_eq!(status, TicketStatus::Unknown);
+        let status: TicketStatus = serde_json::from_str(r#""to_verify""#).unwrap();
+        assert_eq!(status, TicketStatus::ToVerify);
+        let counts: TicketCounts = serde_json::from_str(r#"{"to_verify":2}"#).unwrap();
+        assert_eq!(counts.to_verify, 2);
     }
 
     #[test]

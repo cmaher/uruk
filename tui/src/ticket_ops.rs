@@ -31,6 +31,7 @@ fn status_text(op: &TicketOpMsg) -> String {
         TicketOpMsg::ForceClose { ticket_id } => format!("Force-closing {ticket_id}..."),
         TicketOpMsg::Open { ticket_id } => format!("Reopening {ticket_id}..."),
         TicketOpMsg::Review { ticket_id } => format!("Marking {ticket_id} in review..."),
+        TicketOpMsg::ToVerify { ticket_id } => format!("Marking {ticket_id} to verify..."),
         TicketOpMsg::SetPriority {
             ticket_id,
             priority,
@@ -68,6 +69,9 @@ fn apply_optimistic(model: &mut Model, op: &TicketOpMsg) -> Option<Rollback> {
         TicketOpMsg::Open { ticket_id } => (ticket_id, Box::new(|t| t.status = TicketStatus::Open)),
         TicketOpMsg::Review { ticket_id } => {
             (ticket_id, Box::new(|t| t.status = TicketStatus::InReview))
+        }
+        TicketOpMsg::ToVerify { ticket_id } => {
+            (ticket_id, Box::new(|t| t.status = TicketStatus::ToVerify))
         }
         TicketOpMsg::SetPriority {
             ticket_id,

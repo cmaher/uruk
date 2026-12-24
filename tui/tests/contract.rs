@@ -141,6 +141,7 @@ async fn exercise(c: &UrukClient, key: &str, home: &Path) {
         open: 0,
         in_progress: 0,
         in_review: 0,
+        to_verify: 0,
         closed: 1,
     };
     assert_eq!(feature.ticket_counts, one_closed);
@@ -261,6 +262,7 @@ async fn exercise_counts(c: &UrukClient, key: &str) {
         open: 1,
         in_progress: 2,
         in_review: 3,
+        to_verify: 0,
         closed: 4,
     };
     assert_eq!(

@@ -157,6 +157,7 @@ pub fn handle_ticket_table_nav(mut model: Model, nav_msg: NavMsg) -> (Model, Vec
         NavMsg::TicketListClose => handle_close(model),
         NavMsg::TicketListOpen => handle_open(model),
         NavMsg::TicketListReview => handle_review(model),
+        NavMsg::TicketListToVerify => handle_to_verify(model),
         NavMsg::TicketListGoto => handle_goto(model),
         NavMsg::TicketListCreate => crate::create_ticket::start_create_flow(model),
         NavMsg::TicketListEdit => handle_edit(model),
@@ -510,6 +511,18 @@ fn handle_review(model: Model) -> (Model, Vec<Cmd>) {
     }
 }
 
+/// Mark the selected ticket to verify.
+fn handle_to_verify(model: Model) -> (Model, Vec<Cmd>) {
+    if let Some(ticket) = model.ticket_list.table.selected_ticket() {
+        let msg = Msg::TicketOp(TicketOpMsg::ToVerify {
+            ticket_id: ticket.id.clone(),
+        });
+        crate::update::update(model, msg)
+    } else {
+        (model, vec![])
+    }
+}
+
 /// Edit the selected ticket in $EDITOR.
 fn handle_edit(model: Model) -> (Model, Vec<Cmd>) {
     if let Some(ticket) = model.ticket_list.table.selected_ticket() {
@@ -593,6 +606,11 @@ impl InputHandler for TicketListHandler {
             FooterCommand {
                 key_label: "R".to_string(),
                 description: "Review".to_string(),
+                common: false,
+            },
+            FooterCommand {
+                key_label: "V".to_string(),
+                description: "To verify".to_string(),
                 common: false,
             },
             FooterCommand {
@@ -688,6 +706,7 @@ fn handle_operation_key(key: KeyEvent) -> Option<Msg> {
         KeyCode::Char('X') => Some(Msg::Nav(NavMsg::TicketListClose)),
         KeyCode::Char('O') => Some(Msg::Nav(NavMsg::TicketListOpen)),
         KeyCode::Char('R') => Some(Msg::Nav(NavMsg::TicketListReview)),
+        KeyCode::Char('V') => Some(Msg::Nav(NavMsg::TicketListToVerify)),
         KeyCode::Char('E') => Some(Msg::Nav(NavMsg::TicketListEdit)),
         KeyCode::Char('C') => Some(Msg::Nav(NavMsg::TicketListCreate)),
         _ => None,
@@ -877,6 +896,23 @@ mod tests {
             handle_ticket_table_nav(model, NavMsg::TicketTableNavigate { delta: -1 });
         assert_eq!(new_model.ticket_list.table.selected_row, 0);
         assert!(cmds.is_empty());
+    }
+
+    #[test]
+    fn shift_v_marks_the_selected_ticket_to_verify() {
+        let msg = handle_operation_key(key(KeyCode::Char('V')));
+        assert!(matches!(msg, Some(Msg::Nav(NavMsg::TicketListToVerify))));
+        let mut model = Model::initial();
+        model.ticket_list.table.tickets = vec![row("ur-abc", "Test")];
+        model.ticket_list.table.total_count = 1;
+        let (model, cmds) = handle_ticket_table_nav(model, NavMsg::TicketListToVerify);
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            crate::cmd::Cmd::TicketOp { op: TicketOpMsg::ToVerify { ticket_id }, .. }
+                if ticket_id == "ur-abc"
+        )));
+        let status = model.ticket_list.table.tickets[0].ticket.status;
+        assert_eq!(status, urukui::api::TicketStatus::ToVerify);
     }
 
     #[test]

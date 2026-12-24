@@ -85,6 +85,7 @@ fn status_label(status: TicketStatus) -> &'static str {
         TicketStatus::Open => "○ Open",
         TicketStatus::InProgress => "◐ In progress",
         TicketStatus::InReview => "◑ In review",
+        TicketStatus::ToVerify => "◒ To verify",
         TicketStatus::Closed => "● Closed",
         TicketStatus::Unknown => "? Unknown",
     }

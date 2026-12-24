@@ -18,6 +18,7 @@ const HEADERS: [&str; 6] = ["ID", "P", "Type", "Status", "Progress", "Title"];
 const SYM_OPEN: &str = "○";
 const SYM_IN_PROGRESS: &str = "◐";
 const SYM_IN_REVIEW: &str = "◑";
+const SYM_TO_VERIFY: &str = "◒";
 const SYM_CLOSED: &str = "●";
 const SYM_BLOCKED: &str = "□"; // U+25A2 White Square — not closed, has open blockers
 
@@ -38,7 +39,7 @@ fn table_widths() -> Vec<Constraint> {
 }
 
 /// Derive the display label for the Status column: `●` closed, `□` blocked,
-/// `◐` in progress, `◑` in review, `○` open.
+/// `◐` in progress, `◑` in review, `◒` to verify, `○` open.
 fn status_label(ticket: &Ticket) -> &'static str {
     if ticket.status == TicketStatus::Closed {
         SYM_CLOSED
@@ -48,6 +49,8 @@ fn status_label(ticket: &Ticket) -> &'static str {
         SYM_IN_PROGRESS
     } else if ticket.status == TicketStatus::InReview {
         SYM_IN_REVIEW
+    } else if ticket.status == TicketStatus::ToVerify {
+        SYM_TO_VERIFY
     } else {
         SYM_OPEN
     }
@@ -356,6 +359,8 @@ mod tests {
         assert_eq!(status_label(&t), "◐");
         t.status = TicketStatus::InReview;
         assert_eq!(status_label(&t), "◑");
+        t.status = TicketStatus::ToVerify;
+        assert_eq!(status_label(&t), "◒");
         t.blocked = true;
         assert_eq!(status_label(&t), "□");
         t.status = TicketStatus::Closed;

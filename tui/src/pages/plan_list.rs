@@ -126,9 +126,12 @@ pub fn show_error(model: Model, message: String) -> (Model, Vec<Cmd>) {
     crate::update::update(model, Msg::BannerShow { message, variant })
 }
 
-/// `open/in progress/in review/closed` ticket counts.
+/// `open/in progress/in review/to verify/closed` ticket counts.
 pub fn counts_cell(c: &TicketCounts) -> String {
-    format!("{}/{}/{}/{}", c.open, c.in_progress, c.in_review, c.closed)
+    format!(
+        "{}/{}/{}/{}/{}",
+        c.open, c.in_progress, c.in_review, c.to_verify, c.closed
+    )
 }
 
 /// Render a list's state: loading, error, empty (`noun`), or its table.

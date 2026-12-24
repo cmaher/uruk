@@ -286,7 +286,9 @@ pub enum NavMsg {
 
     // ── Ticket table messages (shared across ticket list and detail) ──
     /// Navigate within the ticket table by delta (+1 down, -1 up).
-    TicketTableNavigate { delta: i32 },
+    TicketTableNavigate {
+        delta: i32,
+    },
     /// Page right in the ticket table.
     TicketTablePageRight,
     /// Page left in the ticket table.
@@ -305,6 +307,7 @@ pub enum NavMsg {
     TicketListOpen,
     /// Mark the selected ticket in the list in review.
     TicketListReview,
+    TicketListToVerify,
     /// Open the goto menu for the selected ticket.
     TicketListGoto,
     /// Create a new ticket (opens the create ticket flow).
@@ -320,7 +323,9 @@ pub enum NavMsg {
 
     // ── Ticket detail page messages ────────────────────────────────
     /// Navigate within the ticket detail children table by delta (+1 down, -1 up).
-    TicketDetailNavigate { delta: i32 },
+    TicketDetailNavigate {
+        delta: i32,
+    },
     /// Page right in the ticket detail children table.
     TicketDetailPageRight,
     /// Page left in the ticket detail children table.
@@ -339,6 +344,7 @@ pub enum NavMsg {
     TicketDetailOpen,
     /// Mark the selected child in the detail in review.
     TicketDetailReview,
+    TicketDetailToVerify,
     /// Open the goto menu for the selected child.
     TicketDetailGoto,
     /// Toggle show/hide closed children filter.
@@ -356,11 +362,15 @@ pub enum NavMsg {
     /// Add an activity to the ticket on the detail page.
     TicketDetailAddActivity,
     /// Move the selected child up (-1) or down (+1) in rank order.
-    TicketDetailRank { delta: i32 },
+    TicketDetailRank {
+        delta: i32,
+    },
 
     // ── Ticket activities page messages ──────────────────────────────
     /// Navigate within the activities table by delta (+1 down, -1 up).
-    ActivitiesNavigate { delta: i32 },
+    ActivitiesNavigate {
+        delta: i32,
+    },
     /// Page right in the activities table.
     ActivitiesPageRight,
     /// Page left in the activities table.
@@ -471,6 +481,10 @@ pub enum TicketOpMsg {
     },
     /// Mark a ticket in review (PR up, waiting on CI or merge).
     Review {
+        ticket_id: String,
+    },
+    /// Mark a ticket to verify (work done, waiting on a human check).
+    ToVerify {
         ticket_id: String,
     },
     SetPriority {
