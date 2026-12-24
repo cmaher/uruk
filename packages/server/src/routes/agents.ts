@@ -1,6 +1,10 @@
-import { routes, type AgentSession as WireSession } from "@uruk/contract";
-import { type Managers, UrukError } from "@uruk/core";
-import { event, lineages } from "../emits.js";
+import {
+	routes,
+	type AgentSession as WireSession,
+	type AgentWorker as WireWorker,
+} from "@uruk/contract";
+import { type AgentWorker, type Managers, UrukError } from "@uruk/core";
+import { event, lineages, ticketEvent } from "../emits.js";
 import { type Mount, NO_CHANGES } from "../mount.js";
 
 type CoreSession = Omit<WireSession, "claims">;
@@ -94,6 +98,40 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 			return () => event("ticket", lineages(m, before));
 		},
 	);
+	// A worker's start or end changes the "Held by" line of every ticket the session holds.
+	const heldChange = ({ params }: { params: { id: string } }) => {
+		const before = heldIds(sessionId(params.id));
+		return () => ticketEvent(m, ...before);
+	};
+	mount(
+		routes.startWorker,
+		({ params, body }) =>
+			toWire(
+				m.workers.start(sessionId(params.id), {
+					name: body.name,
+					harnessAgentId: body.harness_agent_id,
+					agentType: body.agent_type,
+				}),
+			),
+		heldChange,
+	);
+	mount(
+		routes.beatWorker,
+		({ params }) => toWire(m.workers.beat(sessionId(params.id), params.worker)),
+		NO_CHANGES,
+	);
+	mount(
+		routes.endWorker,
+		({ params }) => toWire(m.workers.end(sessionId(params.id), params.worker)),
+		heldChange,
+	);
+	mount(routes.listWorkers, ({ query }) =>
+		m.workers.list({ quiet: query.quiet, all: query.all }).map((w) => ({
+			...toWire(w),
+			session: w.session,
+			session_name: w.session_name,
+		})),
+	);
 	mount(routes.sessionInbox, ({ params, query }) =>
 		m.messages.inbox(sessionId(params.id), { all: query.all }),
 	);
@@ -122,6 +160,19 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 		const { streams, idle } = m.streams.list({ project: query.project });
 		return { streams, idle: idle.map((s) => ({ ...s, claims: [] })) };
 	});
+}
+
+/** The wire shape of a worker: no internal ids. */
+function toWire(w: AgentWorker): WireWorker {
+	return {
+		name: w.name,
+		agent_type: w.agent_type,
+		harness_agent_id: w.harness_agent_id,
+		started_at: w.started_at,
+		last_seen_at: w.last_seen_at,
+		ended_at: w.ended_at,
+		quiet: w.quiet,
+	};
 }
 
 /** A session id path parameter. */

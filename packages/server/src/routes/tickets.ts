@@ -1,5 +1,5 @@
 import { routes } from "@uruk/contract";
-import { type Managers, parseTicketQuery } from "@uruk/core";
+import { type Managers, parseTicketQuery, UrukError } from "@uruk/core";
 import { event, lineages, ticketEvent } from "../emits.js";
 import type { Mount } from "../mount.js";
 
@@ -16,10 +16,24 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 	mount(routes.getTicket, ({ params }) => m.tickets.get(params.ref));
 	mount(
 		routes.updateTicket,
-		({ params, body: { session_id, ...body } }) =>
-			m.tickets.get(
-				m.tickets.update(params.ref, { ...body, sessionId: session_id }).id,
-			),
+		({ params, body: { session_id, no_worker, ...body } }) => {
+			if (
+				(body.worker !== undefined || no_worker) &&
+				(session_id === undefined || body.status !== "in_progress")
+			) {
+				throw new UrukError(
+					"invalid_argument",
+					"worker and no_worker need session_id and status in_progress",
+				);
+			}
+			return m.tickets.get(
+				m.tickets.update(params.ref, {
+					...body,
+					sessionId: session_id,
+					noWorker: no_worker,
+				}).id,
+			);
+		},
 		// Before and after: a parent change touches the old and new chains.
 		({ params }) => {
 			const before = lineages(m, [params.ref]);
@@ -52,7 +66,11 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 		routes.claimTicket,
 		({ params, body }) =>
 			m.tickets.get(
-				m.tickets.claim(params.ref, body.session_id, { force: body.force }).id,
+				m.tickets.claim(params.ref, body.session_id, {
+					force: body.force,
+					worker: body.worker,
+					noWorker: body.no_worker,
+				}).id,
 			),
 		({ params }) =>
 			() =>

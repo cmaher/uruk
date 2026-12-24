@@ -136,6 +136,10 @@ export const updateTicketRequest = z.strictObject({
 	force: z.boolean().optional(),
 	/** The calling agent session: in_progress claims, closed releases. */
 	session_id: z.number().int().positive().optional(),
+	/** With `session_id` and in_progress: the session's worker on the ticket (name or agent id). */
+	worker: z.string().min(1).optional(),
+	/** With `session_id` and in_progress: clear the ticket's worker. */
+	no_worker: z.literal(true).optional(),
 });
 export type UpdateTicketRequest = z.infer<typeof updateTicketRequest>;
 

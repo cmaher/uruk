@@ -3,17 +3,21 @@ import {
 	agentMessageSchema,
 	agentSessionListResponse,
 	agentSessionSchema,
+	agentWorkerSchema,
 	claimTicketRequest,
 	heartbeatResponse,
 	inboxQuery,
 	inboxResponse,
 	listSessionsQuery,
 	listStreamsQuery,
+	listWorkersQuery,
 	registerSessionRequest,
 	releaseTicketRequest,
 	releaseTicketResponse,
 	sendMessageRequest,
+	startWorkerRequest,
 	streamsResponse,
+	workerListResponse,
 } from "./agents.js";
 import {
 	brainListResponse,
@@ -602,6 +606,32 @@ export const routes = {
 		method: "POST",
 		path: "/api/agents/sessions/:id/end",
 		response: agentSessionSchema,
+	},
+	/** Starts a worker in the session; one with the same name or agent id is attached to and revived. */
+	startWorker: {
+		method: "POST",
+		path: "/api/agents/sessions/:id/workers",
+		body: startWorkerRequest,
+		response: agentWorkerSchema,
+	},
+	/** Marks the worker (name or agent id; made if unknown) and its session seen. Takes no mail. */
+	beatWorker: {
+		method: "POST",
+		path: "/api/agents/sessions/:id/workers/:worker/beat",
+		response: agentWorkerSchema,
+	},
+	/** Ends the worker (idempotent); its claims stay with the session, without a worker. */
+	endWorker: {
+		method: "POST",
+		path: "/api/agents/sessions/:id/workers/:worker/end",
+		response: agentWorkerSchema,
+	},
+	/** Live workers of live sessions, oldest first; `all` adds ended ones, `quiet` keeps quiet ones. */
+	listWorkers: {
+		method: "GET",
+		path: "/api/agents/workers",
+		query: listWorkersQuery,
+		response: workerListResponse,
 	},
 	/** The session's unread mail, oldest first (not marked read); `all` adds what it was sent or read. */
 	sessionInbox: {

@@ -388,3 +388,67 @@ test("streams: in-flight epics with derived states and mermaid, idle sessions, p
 		await t.fail(routes.listStreams, {}, { query: { project: "Bad Key" } }),
 	).toMatchObject({ status: 400, code: "invalid_argument" });
 });
+
+test("workers: start, claim for a worker, hand off, end, list", async () => {
+	const a = await register("a");
+	const w = await t.ok(
+		routes.startWorker,
+		{ id: String(a.id) },
+		{ body: { agent_type: "Explore", harness_agent_id: "a1dd99861de6639b0" } },
+	);
+	expect(w).toMatchObject({ name: "w1", agent_type: "Explore", quiet: false });
+	expect(w).not.toHaveProperty("id");
+	expect((await t.ok(routes.listSessions, {}))[0]?.workers).toHaveLength(1);
+
+	const claimed = await t.ok(
+		routes.claimTicket,
+		{ ref: "gs-2" },
+		{ body: { session_id: a.id, worker: "a1dd99861de6639b0" } },
+	);
+	expect(claimed.claim?.worker).toMatchObject({ name: "w1" });
+	const cleared = await t.ok(
+		routes.claimTicket,
+		{ ref: "gs-2" },
+		{ body: { session_id: a.id, no_worker: true } },
+	);
+	expect(cleared.claim?.worker).toBeNull();
+	await t.ok(
+		routes.updateTicket,
+		{ ref: "gs-2" },
+		{ body: { status: "in_progress", session_id: a.id, worker: "w1" } },
+	);
+
+	events.length = 0;
+	await t.ok(routes.beatWorker, { id: String(a.id), worker: "w1" });
+	expect(events).toEqual([]);
+	await t.ok(routes.endWorker, { id: String(a.id), worker: "w1" });
+	expect(events).toEqual([{ kind: "ticket", ids: ["gs-2", "gs-1"] }]);
+	expect(
+		(await t.ok(routes.getTicket, { ref: "gs-2" })).claim?.worker,
+	).toBeNull();
+
+	expect(await t.ok(routes.listWorkers, {})).toEqual([]);
+	const all = await t.ok(routes.listWorkers, {}, { query: { all: "true" } });
+	expect(all).toMatchObject([{ name: "w1", session: a.id }]);
+});
+
+test("worker errors: invalid name, unknown worker, worker without in_progress", async () => {
+	const a = await register("a");
+	expect(
+		await t.fail(
+			routes.startWorker,
+			{ id: String(a.id) },
+			{ body: { name: "None!" } },
+		),
+	).toMatchObject({ status: 400, code: "invalid_argument" });
+	expect(
+		await t.fail(routes.endWorker, { id: String(a.id), worker: "nope" }),
+	).toMatchObject({ status: 404, code: "not_found" });
+	expect(
+		await t.fail(
+			routes.updateTicket,
+			{ ref: "gs-2" },
+			{ body: { status: "closed", session_id: a.id, worker: "w1" } },
+		),
+	).toMatchObject({ code: "invalid_argument" });
+});

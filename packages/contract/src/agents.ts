@@ -81,6 +81,28 @@ export const listSessionsQuery = z.strictObject({
 
 export const agentSessionListResponse = z.array(agentSessionSchema);
 
+/** A worker with the session it belongs to. */
+export const listedWorkerSchema = agentWorkerSchema.extend({
+	session: z.number().int(),
+	session_name: z.string(),
+});
+export type ListedWorker = z.infer<typeof listedWorkerSchema>;
+
+/** Starts (or revives) a worker; `name` defaults to `w<n>`. */
+export const startWorkerRequest = z.strictObject({
+	name: z.string().min(1).optional(),
+	harness_agent_id: z.string().min(1).optional(),
+	agent_type: z.string().min(1).optional(),
+});
+
+/** `quiet`: only quiet workers; `all`: ended ones too. */
+export const listWorkersQuery = z.strictObject({
+	quiet: queryBoolean.optional(),
+	all: queryBoolean.optional(),
+});
+
+export const workerListResponse = z.array(listedWorkerSchema);
+
 /** Mail delivered by a heartbeat (marked read): sender name (null: a human) and ticket ref for ticket mail. */
 export const deliveredMessageSchema = z.object({
 	from: z.string().nullable(),
@@ -100,10 +122,16 @@ export const heartbeatResponse = z.object({
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
 
-/** `force` takes the ticket from a live holder. */
+/**
+ * `force` takes the ticket from a live holder. `worker` (a name or agent id of
+ * the session's worker, made if unknown) assigns the ticket to it; `no_worker`
+ * clears the assignment. The two are mutually exclusive.
+ */
 export const claimTicketRequest = z.strictObject({
 	session_id: z.number().int().positive(),
 	force: z.boolean().optional(),
+	worker: z.string().min(1).optional(),
+	no_worker: z.literal(true).optional(),
 });
 
 export const releaseTicketRequest = z.strictObject({
