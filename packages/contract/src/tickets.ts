@@ -31,6 +31,15 @@ export const planRef = z.string().min(1);
 export const AGENT_HARNESSES = ["claude", "codex", "agy"] as const;
 export const agentHarnessSchema = z.enum(AGENT_HARNESSES);
 
+/** The session's worker a claimed ticket is assigned to. */
+export const claimWorkerSchema = z.object({
+	name: z.string(),
+	agent_type: z.string().nullable(),
+	last_seen_at: timestamp,
+	/** Live and unseen for a while. */
+	quiet: z.boolean(),
+});
+
 /** The agent session holding a ticket. */
 export const ticketClaimSchema = z.object({
 	/** The session's number (the `#<n>` in its name). */
@@ -42,6 +51,7 @@ export const ticketClaimSchema = z.object({
 	last_seen_at: timestamp,
 	/** No heartbeat for 30 minutes: another session may take the ticket. */
 	stale: z.boolean(),
+	worker: claimWorkerSchema.nullable(),
 });
 export type TicketClaim = z.infer<typeof ticketClaimSchema>;
 

@@ -16,6 +16,19 @@ export const heldTicketSchema = z.object({
 });
 export type HeldTicket = z.infer<typeof heldTicketSchema>;
 
+/** A session's subagent worker. */
+export const agentWorkerSchema = z.object({
+	name: z.string(),
+	agent_type: z.string().nullable(),
+	harness_agent_id: z.string().nullable(),
+	started_at: timestamp,
+	last_seen_at: timestamp,
+	ended_at: timestamp.nullable(),
+	/** Live and unseen for a while. */
+	quiet: z.boolean(),
+});
+export type AgentWorker = z.infer<typeof agentWorkerSchema>;
+
 /** A registered harness session (Claude Code, Codex, agy) and what it holds. */
 export const agentSessionSchema = z.object({
 	/** The `#<n>` in its name; path parameter of the session routes. */
@@ -39,6 +52,8 @@ export const agentSessionSchema = z.object({
 	/** No heartbeat for 30 minutes: its claims can be taken without force. */
 	stale: z.boolean(),
 	claims: z.array(heldTicketSchema),
+	/** Its live (not ended) workers, oldest first. */
+	workers: z.array(agentWorkerSchema),
 });
 export type AgentSession = z.infer<typeof agentSessionSchema>;
 

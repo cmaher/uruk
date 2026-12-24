@@ -52,6 +52,7 @@ function session(
 		ended_at: null,
 		stale: false,
 		claims: [],
+		workers: [],
 	};
 }
 
