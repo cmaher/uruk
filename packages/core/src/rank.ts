@@ -11,8 +11,8 @@ export type RankTarget = { before: string } | { after: string };
  * no `parentColumn` every row is a sibling of every other.
  */
 export interface RankScope {
-	table: "ticket" | "feature" | "roadmap" | "view";
-	parentColumn: "parent_id" | "roadmap_id" | null;
+	table: "ticket" | "feature" | "roadmap" | "view" | "queue_item";
+	parentColumn: "parent_id" | "roadmap_id" | "queue" | null;
 }
 
 /** The sibling column as SQL: `NULL` (one flat list) without a parent column. */
@@ -24,7 +24,7 @@ function parentSql(scope: RankScope): string {
 export function appendRank(
 	db: Db,
 	scope: RankScope,
-	parent: number | null,
+	parent: number | string | null,
 	excludeId: number | null = null,
 ): string {
 	const row = db
@@ -55,7 +55,7 @@ export function rankNextTo(
 			.prepare(
 				`SELECT id, ${parentColumn} AS parent, rank FROM ${table} WHERE id = ?`,
 			)
-			.get(id) as { id: number; parent: number | null; rank: string };
+			.get(id) as { id: number; parent: number | string | null; rank: string };
 	const item = row(itemId);
 	const anchor = row(resolve(before ? target.before : target.after));
 	if (anchor.id === item.id) {

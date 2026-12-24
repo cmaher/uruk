@@ -1,0 +1,222 @@
+/**
+ * Work queues: named, ordered lists of tickets across projects (`queue_item`).
+ * A queue exists while it has items; closed tickets keep their item but are
+ * hidden, and return in place when reopened.
+ */
+import type { Clock } from "./agents/presence.js";
+import type { Db } from "./db.js";
+import { UrukError } from "./errors.js";
+import type { TicketStatus } from "./model.js";
+import { appendRank, type RankScope, rankNextTo } from "./rank.js";
+import type { TicketManager } from "./tickets/manager.js";
+import { CLOSED, externalIdSql } from "./tickets/rollups.js";
+
+export const DEFAULT_QUEUE = "main";
+
+const RANK_SCOPE: RankScope = { table: "queue_item", parentColumn: "queue" };
+const QUEUE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Where an added or moved ticket goes; `first` is before the first visible item. */
+export type QueuePlace =
+	| { first: true }
+	| { before: string }
+	| { after: string };
+
+/** A queue item's ticket, in brief. */
+export interface QueueEntryRef {
+	id: string;
+	title: string;
+	status: TicketStatus;
+}
+
+export interface QueueItem extends QueueEntryRef {
+	/** 1-based among the returned items. */
+	position: number;
+	project: string;
+}
+
+export interface QueueName {
+	name: string;
+	/** Visible (not closed) items. */
+	items: number;
+}
+
+interface ItemRow {
+	id: number;
+	ticket_id: number;
+	ref: string;
+	title: string;
+	status: TicketStatus;
+	project: string;
+}
+
+/** The queue name, once it is valid. */
+export function requireQueueName(name: string): string {
+	if (!QUEUE_NAME.test(name)) {
+		throw new UrukError(
+			"invalid_argument",
+			`invalid queue name: ${name} (lowercase letters, digits and dashes, at most 32 characters)`,
+		);
+	}
+	return name;
+}
+
+export class QueueManager {
+	constructor(
+		private readonly db: Db,
+		private readonly tickets: TicketManager,
+		private readonly clock: Clock,
+	) {}
+
+	/**
+	 * Adds tickets in the given order, at the end or at `place` (several refs
+	 * keep their order). Everything or nothing: an unknown, closed or already
+	 * queued ticket aborts the call.
+	 */
+	add(queue: string, refs: string[], place?: QueuePlace): QueueItem[] {
+		requireQueueName(queue);
+		const ids = refs.map((ref) => this.tickets.resolve(ref));
+		this.db.transaction(() => {
+			const anchor = place ? this.anchor(queue, place) : null;
+			let previous: number | null = null;
+			for (const [index, ticketId] of ids.entries()) {
+				this.assertAddable(queue, refs[index] as string, ticketId);
+				const itemId = this.insert(queue, ticketId);
+				if (anchor !== null) {
+					this.placeNextTo(
+						itemId,
+						previous === null ? anchor : { after: previous },
+					);
+				}
+				previous = itemId;
+			}
+		})();
+		return this.list(queue).filter((item) =>
+			ids.includes(this.tickets.resolve(item.id)),
+		);
+	}
+
+	/** Removes tickets from the queue; one not in it is not_found. */
+	remove(queue: string, refs: string[]): void {
+		requireQueueName(queue);
+		this.db.transaction(() => {
+			const items = refs.map((ref) => this.item(queue, ref));
+			for (const id of items) {
+				this.db.prepare("DELETE FROM queue_item WHERE id = ?").run(id);
+			}
+		})();
+	}
+
+	/** Moves a queued ticket; the anchor must be queued too. */
+	move(queue: string, ref: string, place: QueuePlace): QueueItem[] {
+		requireQueueName(queue);
+		this.db.transaction(() => {
+			const id = this.item(queue, ref);
+			const anchor = this.anchor(queue, place);
+			if (anchor !== null && !("before" in anchor && anchor.before === id)) {
+				this.placeNextTo(id, anchor);
+			}
+		})();
+		return this.list(queue);
+	}
+
+	/** Items in rank order; closed tickets only with `all`. */
+	list(queue: string, options: { all?: boolean } = {}): QueueItem[] {
+		requireQueueName(queue);
+		return this.rows(queue, options.all ?? false).map((row, index) => ({
+			position: index + 1,
+			id: row.ref,
+			title: row.title,
+			status: row.status,
+			project: row.project,
+		}));
+	}
+
+	/** Queues with at least one item, by name. */
+	names(): QueueName[] {
+		return this.db
+			.prepare(
+				`SELECT q.queue AS name, count(*) AS items FROM queue_item q
+				 JOIN ticket t ON t.id = q.ticket_id WHERE t.status != ?
+				 GROUP BY q.queue ORDER BY q.queue`,
+			)
+			.all(CLOSED) as QueueName[];
+	}
+
+	private rows(queue: string, all: boolean): ItemRow[] {
+		return this.db
+			.prepare(
+				`SELECT q.id, q.ticket_id, ${externalIdSql("t")} AS ref, t.title, t.status,
+				 (SELECT key FROM project WHERE id = t.project_id) AS project
+				 FROM queue_item q JOIN ticket t ON t.id = q.ticket_id
+				 WHERE q.queue = ? AND (? OR t.status != ?) ORDER BY q.rank, q.id`,
+			)
+			.all(queue, all ? 1 : 0, CLOSED) as ItemRow[];
+	}
+
+	/** The item id (internal) of a queued ticket; not_found when it is not queued. */
+	private item(queue: string, ref: string): number {
+		const row = this.db
+			.prepare("SELECT id FROM queue_item WHERE queue = ? AND ticket_id = ?")
+			.get(queue, this.tickets.resolve(ref)) as { id: number } | undefined;
+		if (!row) {
+			throw new UrukError("not_found", `${ref} is not in queue ${queue}`);
+		}
+		return row.id;
+	}
+
+	/** The item `place` names, as a rank target; null for `first` with nothing visible. */
+	private anchor(
+		queue: string,
+		place: QueuePlace,
+	): { before: number } | { after: number } | null {
+		if ("first" in place) {
+			const first = this.rows(queue, false)[0];
+			return first ? { before: first.id } : null;
+		}
+		if ("before" in place) return { before: this.item(queue, place.before) };
+		return { after: this.item(queue, place.after) };
+	}
+
+	private placeNextTo(
+		itemId: number,
+		target: { before: number } | { after: number },
+	): void {
+		const text =
+			"before" in target
+				? { before: String(target.before) }
+				: { after: String(target.after) };
+		rankNextTo(this.db, RANK_SCOPE, itemId, text, Number);
+	}
+
+	private assertAddable(queue: string, ref: string, ticketId: number): void {
+		const row = this.db
+			.prepare("SELECT status FROM ticket WHERE id = ?")
+			.get(ticketId) as { status: TicketStatus };
+		if (row.status === CLOSED) {
+			throw new UrukError("invalid_argument", `${ref} is closed`);
+		}
+		const at = this.rows(queue, false).findIndex(
+			(r) => r.ticket_id === ticketId,
+		);
+		if (at >= 0) {
+			throw new UrukError(
+				"conflict",
+				`${ref} is already in queue ${queue} at position ${at + 1}; use move`,
+			);
+		}
+	}
+
+	private insert(queue: string, ticketId: number): number {
+		const at = this.clock().toISOString();
+		return Number(
+			this.db
+				.prepare(
+					`INSERT INTO queue_item (queue, ticket_id, rank, added_at, updated_at)
+					 VALUES (?, ?, ?, ?, ?)`,
+				)
+				.run(queue, ticketId, appendRank(this.db, RANK_SCOPE, queue), at, at)
+				.lastInsertRowid,
+		);
+	}
+}

@@ -16,6 +16,13 @@ export {
 	TICKET_STATUSES,
 	TICKET_TYPES,
 } from "./model.js";
+export {
+	DEFAULT_QUEUE,
+	type QueueEntryRef,
+	type QueueItem,
+	type QueueName,
+	type QueuePlace,
+} from "./queues.js";
 export { UI_SETTING_KEYS } from "./settings.js";
 export { testClock, testManagers } from "./testing.js";
 export { parseTicketQuery } from "./tickets/query.js";

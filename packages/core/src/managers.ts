@@ -16,6 +16,7 @@ import { FeatureManager } from "./planning/features.js";
 import { IdeaManager } from "./planning/ideas.js";
 import { RoadmapManager } from "./planning/roadmaps.js";
 import { ProjectManager } from "./projects.js";
+import { QueueManager } from "./queues.js";
 import { ReadyManager } from "./ready.js";
 import { RepoManager } from "./repos.js";
 import { SettingsManager } from "./settings.js";
@@ -42,6 +43,7 @@ export interface Managers {
 	roadmaps: RoadmapManager;
 	ideas: IdeaManager;
 	importer: ImportManager;
+	queues: QueueManager;
 	views: ViewManager;
 	settings: SettingsManager;
 }
@@ -79,6 +81,7 @@ export function createManagers(db: Db, clock: Clock = systemClock): Managers {
 		roadmaps,
 		ideas: new IdeaManager(db, projects, features, roadmaps),
 		importer: new ImportManager(db, projects, tickets),
+		queues: new QueueManager(db, tickets, clock),
 		views: new ViewManager(db, settings),
 		settings,
 	};
