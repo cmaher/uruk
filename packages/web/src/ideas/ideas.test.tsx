@@ -96,14 +96,13 @@ describe("IdeasPage", () => {
 		const fake = api({ "POST /api/ideas": () => idea("I-9", { project }) });
 		const { toasts } = renderAt(ROUTES, `/ideas${search}`, fake.fetchImpl);
 		await shown();
-		expect(screen.getByText("adds to").textContent).toBe(`adds to ${place}`);
 		const box = add(place, " hover ");
 		await waitFor(() => expect(box.value).toBe(""));
 		expect(fake.mutations()[0]?.body).toEqual({ title: "hover", project });
 		expect(toasts()).toEqual([`added I-9 to ${place}`]);
 	});
 
-	it("keeps the text when adding fails, and text typed while it saves", async () => {
+	it("takes one add at a time: read-only while it saves, kept on failure, cleared on success", async () => {
 		let answer: (r: unknown) => void = () => {};
 		const fake = api({
 			"POST /api/ideas": () =>
@@ -114,27 +113,43 @@ describe("IdeasPage", () => {
 		renderAt(ROUTES, "/ideas", fake.fetchImpl);
 		await shown();
 		const box = add("General", "one");
-		const add_ = () =>
-			screen.getByRole<HTMLButtonElement>("button", { name: "Add" });
 		await waitFor(() => expect(fake.mutations()).toHaveLength(1));
+		expect(box.readOnly).toBe(true);
+		expect(box.disabled).toBe(false);
+		fireEvent.submit(box.closest("form") as HTMLFormElement);
 		await act(async () => answer(errorResponse(500, "internal", "no")));
-		await waitFor(() => expect(add_().disabled).toBe(false));
+		await waitFor(() => expect(box.readOnly).toBe(false));
 		expect(box.value).toBe("one");
+		expect(fake.mutations()).toHaveLength(1);
 		fireEvent.submit(box.closest("form") as HTMLFormElement);
 		await waitFor(() => expect(fake.mutations()).toHaveLength(2));
-		fireEvent.change(box, { target: { value: "two" } });
 		await act(async () => answer(idea("I-9")));
-		await waitFor(() => expect(add_().disabled).toBe(false));
-		expect(box.value).toBe("two");
+		await waitFor(() => expect(box.readOnly).toBe(false));
+		expect(box.value).toBe("");
 	});
 
-	it("shortens long notes until asked", async () => {
-		renderAt(ROUTES, "/ideas", api().fetchImpl);
+	it("does not promote while the title is open or saving", async () => {
+		let answer: (r: unknown) => void = () => {};
+		const fake = api({
+			"GET /api/ideas": () => [idea("I-3")],
+			"PATCH /api/ideas/I-3": () =>
+				new Promise((resolve) => {
+					answer = resolve;
+				}),
+		});
+		renderAt(ROUTES, "/ideas", fake.fetchImpl);
 		await shown();
-		const more = button("Show more");
-		expect(more.getAttribute("aria-expanded")).toBe("false");
-		fireEvent.click(more);
-		expect(button("Show less").getAttribute("aria-expanded")).toBe("true");
+		const promote = () => button("Promote…") as HTMLButtonElement;
+		expect(promote().disabled).toBe(false);
+		editTitle("Wind board", "I-3");
+		expect(promote().disabled).toBe(true);
+		fireEvent.keyDown(screen.getByRole("textbox", { name: "I-3 title" }), {
+			key: "Enter",
+		});
+		await waitFor(() => expect(fake.mutations()).toHaveLength(1));
+		expect(promote().disabled).toBe(true);
+		await act(async () => answer(idea("I-3")));
+		await waitFor(() => expect(promote().disabled).toBe(false));
 	});
 
 	it("keeps a notes draft through a failed save and a failed refetch, and promotes only saved notes", async () => {
@@ -332,7 +347,6 @@ describe("IdeaPage", () => {
 		await screen.findByRole("link", { name: "web-I1" });
 		expect(router.state.location.pathname).toBe("/ideas/web-I1");
 		expect(router.state.historyAction).toBe("REPLACE");
-		expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 		fireEvent.change(screen.getByRole("combobox", { name: "web-I1 project" }), {
 			target: { value: "__general__" },
 		});

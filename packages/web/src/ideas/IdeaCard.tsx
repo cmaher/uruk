@@ -1,5 +1,5 @@
 import { type Idea, parsePlanRef } from "@uruk/contract";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { settled, useApiMutation } from "../api/queries.js";
 import { InlineText } from "../components/InlineText.js";
@@ -9,10 +9,6 @@ import { useMoveItem } from "../planning/project.js";
 import { BodyEditor } from "../ticket/Body.js";
 import { useToasts } from "../toast.js";
 import { PromoteDialog } from "./PromoteDialog.js";
-
-/** Notes longer than this (or with more lines) start shortened in the list. */
-const SHORT_CHARS = 300;
-const SHORT_LINES = 4;
 
 /**
  * One idea with its actions; `full` never shortens the notes. `onEditing`
@@ -56,7 +52,7 @@ export function IdeaCard({
 				<Link className="link font-mono text-xs" to={`/ideas/${idea.id}`}>
 					{idea.id}
 				</Link>
-				<div className="min-w-48 flex-1">
+				<div className="min-w-48 flex-1 wrap-anywhere">
 					<InlineText
 						label={`${idea.id} title`}
 						className={full ? "text-lg font-semibold" : "font-medium"}
@@ -87,9 +83,9 @@ export function IdeaCard({
 					<>
 						<button
 							{...action}
-							// It copies the saved notes, not the draft.
-							disabled={pending || notesOpen}
-							title={notesOpen ? "Save or cancel the notes first" : undefined}
+							// It copies the saved title and notes, not a draft.
+							disabled={pending || editing}
+							title={editing ? "Save or cancel your edit first" : undefined}
 							onClick={() => setPromoting(true)}
 						>
 							Promote…
@@ -132,24 +128,37 @@ function Notes({
 	onEdit: () => void;
 }) {
 	const [open, setOpen] = useState(false);
-	const long =
-		!full &&
-		(text.length > SHORT_CHARS || text.split("\n").length > SHORT_LINES);
+	const [long, setLong] = useState(false);
+	const box = useRef<HTMLDivElement>(null);
+	const content = useRef<HTMLDivElement>(null);
+	const shortened = !full && !open;
+	// Long = taller than the shortened box, whenever text or width change.
+	// While open there is no such box to compare with: the answer stands.
+	useLayoutEffect(() => {
+		if (!shortened || !text) return;
+		const measure = () => {
+			const el = box.current;
+			if (el) setLong(el.scrollHeight > el.clientHeight);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		if (content.current) observer.observe(content.current);
+		return () => observer.disconnect();
+	}, [shortened, text]);
 	return (
 		<div>
 			{text && (
 				<div
-					className={
-						long && !open
-							? "max-h-24 overflow-hidden mask-b-from-50% opacity-80"
-							: "opacity-80"
-					}
+					ref={box}
+					className={`opacity-80 ${shortened ? "max-h-24 overflow-hidden" : ""} ${shortened && long ? "mask-b-from-50%" : ""}`}
 				>
-					<Markdown text={text} />
+					<div ref={content}>
+						<Markdown text={text} />
+					</div>
 				</div>
 			)}
 			<div className="flex gap-1">
-				{long && (
+				{long && !full && text && (
 					<button
 						type="button"
 						className="btn btn-ghost btn-xs"

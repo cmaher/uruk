@@ -40,7 +40,6 @@ export function IdeasPage() {
 	const status = IDEA_STATUSES.find((s) => s === asked) ?? "open";
 	const ideas = useApiQuery("listIdeas", EVERY_IDEA);
 	const toasts = useToasts();
-	const place = filter ?? "General";
 	const create = useApiMutation("createIdea", {
 		onSuccess: (idea) =>
 			toasts.info(`added ${idea.id} to ${idea.project ?? "General"}`),
@@ -89,20 +88,14 @@ export function IdeasPage() {
 					))}
 				</fieldset>
 			</div>
-			<div className="flex items-center gap-2">
-				<AddForm
-					className="flex-1"
-					label={`New idea in ${place}`}
-					onAdd={(title) =>
-						settled(
-							create.mutateAsync({ body: { title, project: filter ?? null } }),
-						)
-					}
-				/>
-				<span className="text-xs opacity-70">
-					adds to <b>{place}</b>
-				</span>
-			</div>
+			<AddForm
+				label={`New idea in ${filter ?? "General"}`}
+				onAdd={(title) =>
+					settled(
+						create.mutateAsync({ body: { title, project: filter ?? null } }),
+					)
+				}
+			/>
 			<Loaded query={ideas} keep>
 				{(all) => {
 					const matching = new Set(

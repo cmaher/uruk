@@ -52,3 +52,59 @@ test("ideas: jot one down, see another client's, promote, and follow the links b
 	await main.getByRole("link", { name: "web-I1" }).click();
 	await expect(page).toHaveURL(`${origin}/ideas/web-I1`);
 });
+
+test("ideas: only notes taller than the box are shortened, and long words wrap", async ({
+	page,
+	uruk,
+}) => {
+	const { cliJson, origin } = uruk;
+	const word = "x".repeat(400);
+	const add = (title: string, body: string) =>
+		cliJson(["idea", "add", title, "--general", "--body", body]);
+	// Many source lines, or many characters, but little height.
+	await add("Soft breaks", "a\nb\nc\nd\ne\nf\ng");
+	await add("Link", `[docs](https://example.com/${word})`);
+	await add("Tall", Array.from({ length: 9 }, (_, i) => `- ${i}`).join("\n"));
+	await add(`Word ${word}`, `${word}\n\n| a | b |\n|---|---|\n| ${word} | c |`);
+
+	await page.setViewportSize({ width: 1000, height: 800 });
+	await page.goto(`${origin}/ideas`);
+	const card = (title: string) =>
+		page
+			.getByRole("list", { name: "open ideas" })
+			.getByRole("listitem")
+			.filter({
+				has: page.getByRole("button", { name: `edit ${title} title` }),
+			});
+	const more = (id: string) =>
+		card(id).getByRole("button", { name: "Show more" });
+	await expect(more("I-3")).toBeVisible();
+	await expect(more("I-1")).toHaveCount(0);
+	await expect(more("I-2")).toHaveCount(0);
+
+	await more("I-3").click();
+	await expect(card("I-3").getByText("8", { exact: true })).toBeInViewport();
+	await card("I-3").getByRole("button", { name: "Show less" }).click();
+	await expect(more("I-3")).toBeVisible();
+
+	for (const path of ["/ideas", "/ideas/I-4"]) {
+		await page.goto(origin + path);
+		const title = page.getByRole("button", { name: "edit I-4 title" });
+		const titleBox = await title.boundingBox();
+		const project = await page
+			.getByRole("combobox", { name: "I-4 project" })
+			.boundingBox();
+		if (!titleBox || !project) throw new Error("not laid out");
+		// The text itself, which could spill out of its box.
+		expect(await title.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+		expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(project.x);
+		const notes = page.getByRole("table");
+		const table = await notes.boundingBox();
+		expect((table?.x ?? 0) + (table?.width ?? 0)).toBeLessThan(1000);
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth - window.innerWidth,
+			),
+		).toBeLessThanOrEqual(0);
+	}
+});

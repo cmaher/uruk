@@ -38,7 +38,7 @@ const GFM = [remarkGfm];
  */
 export function Markdown({ text }: { text: string }) {
 	return (
-		<div className="space-y-1 text-sm [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_pre]:overflow-x-auto [&_pre]:bg-base-200 [&_pre]:p-2 [&_a]:link [&_code]:font-mono [&_li]:ml-4 [&_ol]:list-decimal [&_ul]:list-disc [&_ul.contains-task-list]:list-none [&_table]:table [&_table]:table-xs [&_table]:w-auto">
+		<div className="space-y-1 text-sm wrap-anywhere [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_pre]:overflow-x-auto [&_pre]:bg-base-200 [&_pre]:p-2 [&_a]:link [&_code]:font-mono [&_li]:ml-4 [&_ol]:list-decimal [&_ul]:list-disc [&_ul.contains-task-list]:list-none [&_table]:table [&_table]:table-xs [&_table]:w-auto">
 			<ReactMarkdown
 				skipHtml
 				remarkPlugins={GFM}

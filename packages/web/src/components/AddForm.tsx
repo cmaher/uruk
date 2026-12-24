@@ -3,7 +3,7 @@ import { useState } from "react";
 /**
  * One-field "text + Add" form. `onAdd` gets the trimmed text and resolves
  * true when saved; only then is the field cleared (a failure keeps it, and
- * the error is toasted). `multiline` uses a textarea.
+ * the error is toasted); until then it is read-only. `multiline` uses a textarea.
  */
 export function AddForm({
 	label,
@@ -26,6 +26,8 @@ export function AddForm({
 		"aria-label": label,
 		placeholder,
 		value: text,
+		// Not `disabled`, which would drop the focus.
+		readOnly: busy,
 		onChange: (e: { target: { value: string } }) => setText(e.target.value),
 	};
 	return (
@@ -38,8 +40,7 @@ export function AddForm({
 				setBusy(true);
 				const ok = await onAdd(trimmed);
 				setBusy(false);
-				// Text typed since then is the next item: keep it.
-				if (ok) setText((now) => (now === text ? "" : now));
+				if (ok) setText("");
 			}}
 		>
 			{multiline ? (
