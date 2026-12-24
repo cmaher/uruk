@@ -16,9 +16,9 @@ use serde::de::DeserializeOwned;
 use url::Url;
 
 use crate::api::{
-    Activity, AddActivity, AddQueueItems, CreateTicket, Feature, Project, QueueItem, QueueName,
-    Rank, ResolveCwd, Roadmap, TicketDetail, TicketQueryResponse, UiSettings, UpdateFeature,
-    UpdateRoadmap, UpdateSettings, UpdateTicket, View,
+    Activity, AddActivity, AddQueueItems, AddedQueueItems, CreateTicket, Feature, Project,
+    QueueItem, QueueName, Rank, ResolveCwd, Roadmap, TicketDetail, TicketQueryResponse, UiSettings,
+    UpdateFeature, UpdateRoadmap, UpdateSettings, UpdateTicket, View,
 };
 use crate::remote::Target;
 
@@ -311,8 +311,10 @@ impl UrukClient {
         let body = AddQueueItems {
             tickets: vec![ticket.to_string()],
         };
-        self.send(Method::POST, &["api", "queues", name, "items"], &body)
-            .await
+        let added: AddedQueueItems = self
+            .send(Method::POST, &["api", "queues", name, "items"], &body)
+            .await?;
+        Ok(added.items)
     }
 
     /// Removes `ticket` from the queue; returns the remaining items.

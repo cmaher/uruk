@@ -369,6 +369,12 @@ pub struct AddQueueItems {
     pub tickets: Vec<String>,
 }
 
+/// The reply to `AddQueueItems`: the added items (`wake`, for CLIs that run rex, is ignored).
+#[derive(Debug, Clone, Deserialize)]
+pub struct AddedQueueItems {
+    pub items: Vec<QueueItem>,
+}
+
 /// `POST /api/tickets/:ref/activities`.
 #[derive(Debug, Clone, Serialize)]
 pub struct AddActivity {
