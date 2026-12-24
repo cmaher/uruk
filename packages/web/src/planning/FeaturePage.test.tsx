@@ -39,31 +39,6 @@ it("replaces a retired ID with the current one", async () => {
 	expect(tickets.map((r) => r.search.get("feature"))).toEqual(["web-F1"]);
 });
 
-it("moves to General and lands on the new ID", async () => {
-	let current = feature("web-F1", "web");
-	const fake = fakeApi({
-		...BASE,
-		"GET /api/features/web-F1": () => current,
-		"GET /api/features/F-94": () => current,
-		"PATCH /api/features/web-F1": () => {
-			current = feature("F-94", null);
-			return current;
-		},
-	});
-	const { router, toasts } = renderAt(
-		ROUTES,
-		"/features/web-F1",
-		fake.fetchImpl,
-	);
-	fireEvent.change(await screen.findByRole("combobox", { name: "project" }), {
-		target: { value: "__general__" },
-	});
-	await screen.findByText("F-94");
-	expect(router.state.location.pathname).toBe("/features/F-94");
-	expect(fake.mutations()[0]?.body).toEqual({ project: null });
-	await waitFor(() => expect(toasts()).toEqual(["web-F1 is now F-94"]));
-});
-
 it.each(["here", "by another client"])(
 	"keeps unsaved text when the feature moves %s, and saves it to the moved feature",
 	async (by) => {
@@ -79,7 +54,7 @@ it.each(["here", "by another client"])(
 			"PATCH /api/features/web-F1": moveAway,
 			"PATCH /api/features/F-94": () => current,
 		});
-		const { router, queryClient } = renderAt(
+		const { router, queryClient, toasts } = renderAt(
 			ROUTES,
 			"/features/web-F1",
 			fake.fetchImpl,
@@ -104,6 +79,10 @@ it.each(["here", "by another client"])(
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe("/features/F-94"),
 		);
+		if (by === "here") {
+			expect(fake.mutations()[0]?.body).toEqual({ project: null });
+			await waitFor(() => expect(toasts()).toEqual(["web-F1 is now F-94"]));
+		}
 		expect(
 			screen.getByRole<HTMLInputElement>("textbox", { name: "title" }).value,
 		).toBe("Find");

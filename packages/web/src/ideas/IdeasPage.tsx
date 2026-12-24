@@ -1,5 +1,5 @@
 import { IDEA_STATUSES, type Idea, type IdeaStatus } from "@uruk/contract";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { settled, useApiMutation, useApiQuery } from "../api/queries.js";
 import { AddForm } from "../components/AddForm.js";
@@ -47,7 +47,7 @@ export function IdeasPage() {
 	// Ideas being edited stay listed when a move, drop or promotion (maybe
 	// another client's) takes them out of the filter, so the draft survives.
 	const [editing, setEditing] = useState<ReadonlySet<string>>(new Set());
-	const onEditing = useCallback((key: string, on: boolean) => {
+	const onEditing = (key: string, on: boolean) => {
 		setEditing((keys) => {
 			if (keys.has(key) === on) return keys;
 			const next = new Set(keys);
@@ -55,7 +55,7 @@ export function IdeasPage() {
 			else next.delete(key);
 			return next;
 		});
-	}, []);
+	};
 	const setStatus = (next: IdeaStatus) =>
 		setParams((prev) => {
 			const params = new URLSearchParams(prev);
@@ -116,7 +116,10 @@ export function IdeasPage() {
 									key={key}
 									className="border-b border-base-300 py-2 last:border-0"
 								>
-									<ListedIdea itemKey={key} idea={idea} onEditing={onEditing} />
+									<IdeaCard
+										idea={idea}
+										onEditing={(on) => onEditing(key, on)}
+									/>
 								</li>
 							))}
 						</ul>
@@ -125,20 +128,4 @@ export function IdeasPage() {
 			</Loaded>
 		</section>
 	);
-}
-
-function ListedIdea({
-	itemKey,
-	idea,
-	onEditing,
-}: {
-	itemKey: string;
-	idea: Idea;
-	onEditing: (key: string, editing: boolean) => void;
-}) {
-	const report = useCallback(
-		(editing: boolean) => onEditing(itemKey, editing),
-		[itemKey, onEditing],
-	);
-	return <IdeaCard idea={idea} onEditing={report} />;
 }

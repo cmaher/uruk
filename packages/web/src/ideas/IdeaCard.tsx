@@ -12,7 +12,7 @@ import { PromoteDialog } from "./PromoteDialog.js";
 
 /**
  * One idea with its actions; `full` never shortens the notes. `onEditing`
- * (a stable function) hears when its title or notes start and stop being edited.
+ * hears when its title or notes start and stop being edited.
  */
 export function IdeaCard({
 	idea,

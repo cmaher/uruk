@@ -30,7 +30,7 @@ export const ROADMAP_SCOPE: PlanScope = {
 
 export const IDEA_SCOPE: IdScope = { table: "idea", prefix: "I" };
 
-const SCOPES = [FEATURE_SCOPE, ROADMAP_SCOPE, IDEA_SCOPE] as const;
+export const PLAN_SCOPES = [FEATURE_SCOPE, ROADMAP_SCOPE, IDEA_SCOPE] as const;
 /** The general sequence's `plan_seq.scope`; a project's is its key. */
 const GENERAL = "";
 
@@ -117,7 +117,7 @@ export function renamePlanItems(
 	project: ProjectKeyRow,
 	newKey: string,
 ): void {
-	for (const scope of SCOPES) {
+	for (const scope of PLAN_SCOPES) {
 		for (const { id, seq } of projectItems(db, scope, project.id)) {
 			const old = formatPlanRef(scope.prefix, { project: project.key, seq });
 			insertPlanAlias(db, scope, old, id);
@@ -138,7 +138,7 @@ export function retiredPlanIds(
 	key: string,
 	selfId: number | null,
 ): string[] {
-	return SCOPES.flatMap((scope) => {
+	return PLAN_SCOPES.flatMap((scope) => {
 		const { table, prefix } = scope;
 		const rows = db
 			.prepare(
@@ -156,39 +156,6 @@ export function retiredPlanIds(
 	});
 }
 
-/** What deleting a project does to its plan items. */
-export interface PlanRelease {
-	/** Items that become general. */
-	features: number;
-	roadmaps: number;
-	ideas: number;
-	/** `<key>-F<n>` / `<key>-R<n>` / `<key>-I<n>` aliases removed. */
-	aliases: number;
-}
-
-/** Counts what `releasePlanItems` would change. */
-export function previewPlanRelease(
-	db: Db,
-	project: ProjectKeyRow,
-): PlanRelease {
-	const aliases = SCOPES.map(
-		(scope) =>
-			(
-				db
-					.prepare(
-						`SELECT count(*) AS n FROM ${scope.table}_alias WHERE alias GLOB ?`,
-					)
-					.get(aliasGlob(scope, project.key)) as { n: number }
-			).n,
-	);
-	return {
-		features: projectItems(db, FEATURE_SCOPE, project.id).length,
-		roadmaps: projectItems(db, ROADMAP_SCOPE, project.id).length,
-		ideas: projectItems(db, IDEA_SCOPE, project.id).length,
-		aliases: aliases.reduce((sum, n) => sum + n, 0),
-	};
-}
-
 /**
  * Makes a project's features, roadmaps and ideas general, with new general IDs in
  * old-number order, and removes the aliases that would keep its key retired.
@@ -196,7 +163,7 @@ export function previewPlanRelease(
  */
 export function releasePlanItems(db: Db, project: ProjectKeyRow): void {
 	const at = now();
-	for (const scope of SCOPES) {
+	for (const scope of PLAN_SCOPES) {
 		const release = db.prepare(
 			`UPDATE ${scope.table} SET project_id = NULL, seq = ?, updated_at = ? WHERE id = ?`,
 		);
@@ -210,7 +177,7 @@ export function releasePlanItems(db: Db, project: ProjectKeyRow): void {
 }
 
 /** Matches exactly the key's own aliases: keys have no glob characters and no capitals. */
-function aliasGlob(scope: IdScope, key: string): string {
+export function aliasGlob(scope: IdScope, key: string): string {
 	return `${key}-${scope.prefix}[0-9]*`;
 }
 

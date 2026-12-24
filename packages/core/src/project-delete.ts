@@ -1,7 +1,7 @@
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import { now } from "./paths.js";
-import { previewPlanRelease, releasePlanItems } from "./planning/ids.js";
+import { aliasGlob, PLAN_SCOPES, releasePlanItems } from "./planning/ids.js";
 import type { ProjectRow } from "./projects.js";
 import { appendRank } from "./rank.js";
 
@@ -36,7 +36,12 @@ export function previewDeletion(db: Db, project: ProjectRow): ProjectDeletion {
 			}
 		).n;
 	const id = project.id;
-	const plan = previewPlanRelease(db, project);
+	const planAliases = PLAN_SCOPES.map((scope) =>
+		count(
+			`${scope.table}_alias WHERE alias GLOB ?`,
+			aliasGlob(scope, project.key),
+		),
+	);
 	return {
 		key: project.key,
 		tickets: count("ticket WHERE project_id = ?", id),
@@ -50,12 +55,12 @@ export function previewDeletion(db: Db, project: ProjectRow): ProjectDeletion {
 		aliases:
 			count(`ticket_alias WHERE ticket_id IN (${OWN})`, id) +
 			keyAliases(db, project).length +
-			plan.aliases,
+			planAliases.reduce((sum, n) => sum + n, 0),
 		repos: count("repo WHERE project_id = ?", id),
 		unparented: foreignChildren(db, id).length,
-		features: plan.features,
-		roadmaps: plan.roadmaps,
-		ideas: plan.ideas,
+		features: count("feature WHERE project_id = ?", id),
+		roadmaps: count("roadmap WHERE project_id = ?", id),
+		ideas: count("idea WHERE project_id = ?", id),
 	};
 }
 

@@ -15,24 +15,6 @@ import {
 	planExternalIdSql,
 } from "./ids.js";
 
-/** A stored feature or roadmap; `parent` is its `parentColumn`. Internal ids — never serialize. */
-export interface PlanRow {
-	id: number;
-	seq: number;
-	project_id: number | null;
-	/** Its project's key. */
-	project: string | null;
-	parent: number | null;
-	title: string;
-	body: string;
-	status: PlanStatus;
-	rank: string;
-	/** ID of the idea it was promoted from. */
-	idea: string | null;
-	created_at: string | null;
-	updated_at: string | null;
-}
-
 /** The client-facing fields shared by features and roadmaps. */
 export interface PlanItem {
 	/** `<project>-F<seq>` / `<project>-R<seq>`; `F-<seq>` / `R-<seq>` when general. */
@@ -47,6 +29,14 @@ export interface PlanItem {
 	idea: string | null;
 	created_at: string | null;
 	updated_at: string | null;
+}
+
+/** A stored feature or roadmap; `parent` is its `parentColumn`. Internal ids — never serialize. */
+export interface PlanRow extends Omit<PlanItem, "id"> {
+	id: number;
+	seq: number;
+	project_id: number | null;
+	parent: number | null;
 }
 
 export interface CreatePlanItem {
