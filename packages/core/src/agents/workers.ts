@@ -14,10 +14,11 @@ const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** Names the `worker:` query term gives a meaning of its own. */
 const RESERVED_NAMES: ReadonlySet<string> = new Set(["none", "quiet"]);
 /**
- * A ref that looks like a harness agent id (16+ lowercase alphanumerics, no
- * hyphen) is never taken for a hand-made name when it has to be created.
+ * The shape of a Claude Code subagent id: `a` + 16 hex digits (e.g.
+ * `a1dd99861de6639b0`), checked against Claude Code hook input on 2026-12-24.
+ * Such a ref is always an agent id, never a name.
  */
-const AGENT_ID_PATTERN = /^[a-z0-9]{16,}$/;
+const AGENT_ID_PATTERN = /^a[0-9a-f]{16}$/;
 
 export interface AgentWorker {
 	name: string;
@@ -147,11 +148,11 @@ export class WorkerManager {
 			throw new UrukError("not_found", `worker ${ref} not found`);
 		}
 		const at = this.clock().toISOString();
-		if (NAME_PATTERN.test(ref) && !AGENT_ID_PATTERN.test(ref)) {
-			this.checkName(ref);
-			return this.insert(sessionId, ref, null, null, at);
+		if (AGENT_ID_PATTERN.test(ref)) {
+			return this.insert(sessionId, this.nextName(sessionId), ref, null, at);
 		}
-		return this.insert(sessionId, this.nextName(sessionId), ref, null, at);
+		this.checkName(ref);
+		return this.insert(sessionId, ref, null, null, at);
 	}
 
 	/**
@@ -226,10 +227,14 @@ export class WorkerManager {
 	}
 
 	private checkName(name: string): void {
-		if (!NAME_PATTERN.test(name) || RESERVED_NAMES.has(name)) {
+		if (
+			!NAME_PATTERN.test(name) ||
+			RESERVED_NAMES.has(name) ||
+			AGENT_ID_PATTERN.test(name)
+		) {
 			throw new UrukError(
 				"invalid_argument",
-				`worker name must match ${NAME_PATTERN.source} and not be none or quiet: ${name}`,
+				`invalid worker name: ${name} (lowercase letters, digits and -, up to 32)`,
 			);
 		}
 	}

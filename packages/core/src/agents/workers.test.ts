@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { errorCode, testClock, testManagers, testSession } from "../testing.js";
+import { parseTicketQuery } from "../tickets/query.js";
 
 function setup() {
 	const clock = testClock();
@@ -79,11 +80,16 @@ describe("WorkerManager", () => {
 		const named = workers.resolve(session, "helper", { create: true });
 		expect(named.name).toBe("helper");
 		expect(named.harness_agent_id).toBeNull();
-		const byId = workers.resolve(session, "f".repeat(20), { create: true });
+		const id2 = "a1dd99861de6639b0";
+		const byId = workers.resolve(session, id2, { create: true });
 		expect(byId.name).toBe("w3");
-		expect(byId.harness_agent_id).toBe("f".repeat(20));
-		const upper = workers.resolve(session, "Weird Ref", { create: true });
-		expect(upper.harness_agent_id).toBe("Weird Ref");
+		expect(byId.harness_agent_id).toBe(id2);
+		expect(
+			errorCode(() => workers.resolve(session, "Reviewer_2", { create: true })),
+		).toBe("invalid_argument");
+		expect(
+			errorCode(() => workers.resolve(session, "Weird Ref", { create: true })),
+		).toBe("invalid_argument");
 	});
 
 	test("a worker ref resolves only within its own session", () => {
@@ -160,5 +166,39 @@ describe("WorkerManager", () => {
 		]);
 		expect(all[0]?.session_name).toBe("claude@laptop#1");
 		expect(workers.list({ sessionId: 99 })).toEqual([]);
+	});
+
+	test("a long hand-made name stays one worker named so across claim, start and beat", () => {
+		const { workers, tickets, session } = setup();
+		tickets.claim("gs-1", session, { worker: "securityreviewer" });
+		workers.start(session, { name: "securityreviewer" });
+		workers.beat(session, "securityreviewer");
+		expect(workers.list().map((w) => w.name)).toEqual(["securityreviewer"]);
+		expect(
+			tickets.query(parseTicketQuery("worker:securityreviewer")).tickets,
+		).toHaveLength(1);
+		expect(
+			errorCode(() => workers.start(session, { name: "a1dd99861de6639b0" })),
+		).toBe("invalid_argument");
+	});
+
+	test("an orchestrator-made agent id attaches to the later SubagentStart", () => {
+		const { workers, tickets, session } = setup();
+		tickets.claim("gs-1", session, { worker: "a1dd99861de6639b0" });
+		const started = workers.start(session, {
+			harnessAgentId: "a1dd99861de6639b0",
+			agentType: "Explore",
+		});
+		expect(started.name).toBe("w1");
+		expect(workers.list()).toHaveLength(1);
+		expect(tickets.get("gs-1").claim?.worker?.agent_type).toBe("Explore");
+	});
+
+	test("session end keeps worker numbering for a revived session", () => {
+		const { workers, sessions, session } = setup();
+		workers.start(session);
+		sessions.end(session);
+		testSession({ sessions }, "a");
+		expect(workers.start(session).name).toBe("w2");
 	});
 });

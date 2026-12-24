@@ -57,6 +57,9 @@ export class ClaimManager {
 	claim(ticketId: number, sessionId: number, options: ClaimOptions = {}): void {
 		const session = this.sessions.live(sessionId);
 		const ref = requireOpenTicket(this.db, ticketId);
+		if (options.worker !== undefined && options.worker.trim() === "") {
+			throw new UrukError("invalid_argument", "worker must not be empty");
+		}
 		if (options.worker !== undefined && options.noWorker) {
 			throw new UrukError(
 				"invalid_argument",
@@ -76,9 +79,10 @@ export class ClaimManager {
 		}
 		const at = this.clock().toISOString();
 		this.db.transaction(() => {
-			const worker = options.worker
-				? this.worker(session.id, options.worker)
-				: null;
+			const worker =
+				options.worker !== undefined
+					? this.worker(session.id, options.worker)
+					: null;
 			this.db
 				.prepare(
 					`INSERT INTO ticket_claim (ticket_id, session_id, claimed_at, worker_id) VALUES (?, ?, ?, ?)

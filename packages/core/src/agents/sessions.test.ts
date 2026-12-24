@@ -201,7 +201,8 @@ describe("AgentSessionManager", () => {
 			).n;
 		expect(count()).toBe(2);
 		sessions.end(a.id);
-		expect(count()).toBe(0);
+		expect(count()).toBe(2);
+		expect(sessions.get(a.id).workers).toEqual([]);
 		const b = register("b");
 		workers.start(b.id);
 		clock.advance(25 * 60);

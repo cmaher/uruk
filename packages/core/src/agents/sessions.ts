@@ -151,7 +151,12 @@ export class AgentSessionManager {
 		const session = this.live(id);
 		this.db.transaction(() => {
 			this.releaseAll(session, "session ended");
-			this.db.prepare("DELETE FROM agent_worker WHERE session_id = ?").run(id);
+			// Ended, not deleted: a revived session keeps counting from w<n+1>.
+			this.db
+				.prepare(
+					"UPDATE agent_worker SET ended_at = ? WHERE session_id = ? AND ended_at IS NULL",
+				)
+				.run(this.clock().toISOString(), id);
 			this.db
 				.prepare("UPDATE agent_session SET ended_at = ? WHERE id = ?")
 				.run(this.clock().toISOString(), id);

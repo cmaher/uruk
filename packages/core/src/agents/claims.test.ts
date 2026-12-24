@@ -368,4 +368,16 @@ describe("status-driven claiming", () => {
 			expect(tickets.get("gs-1").claim).toBeNull();
 		}
 	});
+
+	test("an empty worker is invalid_argument on first claim and re-claim", () => {
+		const { tickets, session } = setup();
+		const a = session("a");
+		expect(errorCode(() => tickets.claim("gs-1", a, { worker: "" }))).toBe(
+			"invalid_argument",
+		);
+		tickets.claim("gs-1", a);
+		expect(errorCode(() => tickets.claim("gs-1", a, { worker: " " }))).toBe(
+			"invalid_argument",
+		);
+	});
 });
