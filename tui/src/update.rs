@@ -565,7 +565,7 @@ pub fn start_ticket_detail_fetch(model: &mut Model, ticket_id: String) -> Cmd {
         .ticket_detail
         .as_ref()
         .filter(|d| d.ticket_id == ticket_id)
-        .is_none_or(|d| d.show_closed);
+        .is_some_and(|d| d.show_closed);
     model.ticket_detail = Some(TicketDetailModel {
         ticket_id,
         data: LoadState::Loading,
@@ -711,6 +711,20 @@ mod tests {
         let (model, _) = update(model, msg);
         let activities = model.ticket_detail.unwrap().activities;
         assert_eq!(activities.data().unwrap().activities.len(), 1);
+    }
+
+    #[test]
+    fn detail_hides_closed_children_until_toggled() {
+        let mut model = Model::initial();
+        start_ticket_detail_fetch(&mut model, "ur-abc".into());
+        assert!(!model.ticket_detail.as_ref().unwrap().show_closed);
+
+        // Refetching the same ticket keeps the toggle; another ticket resets it.
+        model.ticket_detail.as_mut().unwrap().show_closed = true;
+        start_ticket_detail_fetch(&mut model, "ur-abc".into());
+        assert!(model.ticket_detail.as_ref().unwrap().show_closed);
+        start_ticket_detail_fetch(&mut model, "ur-xyz".into());
+        assert!(!model.ticket_detail.unwrap().show_closed);
     }
 
     #[test]
