@@ -64,12 +64,14 @@ describe("RoadmapManager", () => {
 			open: 1,
 			in_progress: 0,
 			in_review: 0,
+			to_verify: 0,
 			closed: 1,
 		});
 		expect(roadmaps.get("R-2").ticket_counts).toEqual({
 			open: 0,
 			in_progress: 0,
 			in_review: 0,
+			to_verify: 0,
 			closed: 1,
 		});
 	});

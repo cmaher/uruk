@@ -46,6 +46,7 @@ import type {
 
 const OPEN: TicketStatus = "open";
 const IN_PROGRESS: TicketStatus = "in_progress";
+const TO_VERIFY: TicketStatus = "to_verify";
 /** Tickets are siblings when they share `parent_id` (top-level: across all projects). */
 const RANK_SCOPE: RankScope = { table: "ticket", parentColumn: "parent_id" };
 
@@ -349,8 +350,8 @@ export class TicketManager {
 	}
 
 	/**
-	 * in_progress from a session claims; closed, and moving back to open,
-	 * release; in_review (and open to open) keep the claim.
+	 * in_progress from a session claims; closed, to_verify, and moving back to
+	 * open, release; in_review (and open to open) keep the claim.
 	 */
 	private applyClaim(
 		id: number,
@@ -363,6 +364,8 @@ export class TicketManager {
 			this.claims.claim(id, by, { force: input.force });
 		} else if (status === CLOSED) {
 			this.claims.releaseOnStatus(id, "close", by);
+		} else if (status === TO_VERIFY) {
+			this.claims.releaseOnStatus(id, "to_verify", by);
 		} else if (status === OPEN && from !== OPEN) {
 			this.claims.releaseOnStatus(id, "reopen", by);
 		}

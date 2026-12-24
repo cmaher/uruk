@@ -54,6 +54,12 @@ function fixture() {
 }
 
 describe("TicketManager.query", () => {
+	test("status:to_verify parses and matches only to_verify tickets", () => {
+		const { q, tickets } = fixture();
+		tickets.update("gs-5", { status: "to_verify" });
+		expect(q("status:to_verify")).toEqual(["gs-5"]);
+	});
+
 	test("defaults to open, in-progress and in-review, by priority", () => {
 		const { q, tickets } = fixture();
 		expect(q("")).toEqual(["gs-2", "gs-1", "gs-3", "ur-1", "gs-5"]);

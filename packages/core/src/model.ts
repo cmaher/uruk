@@ -33,6 +33,7 @@ export const TICKET_STATUSES = [
 	"open",
 	"in_progress",
 	"in_review",
+	"to_verify",
 	"closed",
 ] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];

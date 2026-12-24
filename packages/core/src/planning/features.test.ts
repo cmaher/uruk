@@ -57,6 +57,7 @@ describe("FeatureManager", () => {
 			open: 1,
 			in_progress: 0,
 			in_review: 1,
+			to_verify: 0,
 			closed: 1,
 		});
 	});

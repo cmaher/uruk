@@ -8,6 +8,7 @@ export const TICKET_STATUSES = [
 	"open",
 	"in_progress",
 	"in_review",
+	"to_verify",
 	"closed",
 ] as const;
 export const EDGE_KINDS = ["blocks", "relates_to"] as const;

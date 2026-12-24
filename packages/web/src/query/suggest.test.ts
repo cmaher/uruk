@@ -16,6 +16,7 @@ describe("suggest", () => {
 			"status:open",
 			"status:in_progress",
 			"status:in_review",
+			"status:to_verify",
 			"status:closed",
 			"status:all",
 		]);

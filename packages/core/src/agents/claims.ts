@@ -96,12 +96,12 @@ export class ClaimManager {
 	}
 
 	/**
-	 * Releases whoever holds the ticket because `by` (null: no session) closed
-	 * or reopened it (`on`).
+	 * Releases whoever holds the ticket because `by` (null: no session) closed,
+	 * reopened or marked it to_verify (`on`).
 	 */
 	releaseOnStatus(
 		ticketId: number,
-		on: "close" | "reopen",
+		on: "close" | "reopen" | "to_verify",
 		by: number | null,
 	): void {
 		const holder = this.holder(ticketId);
@@ -117,7 +117,7 @@ export class ClaimManager {
 		const name = this.sessions.live(by).name;
 		const message =
 			by === holder.id
-				? `released by ${name}`
+				? `released by ${name}${on === "to_verify" ? " (to_verify)" : ""}`
 				: `claim of ${holder.name} released on ${on} by ${name}`;
 		this.drop(ticketId, name, message);
 	}

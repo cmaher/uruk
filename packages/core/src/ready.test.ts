@@ -22,6 +22,8 @@ test("ready lists open unblocked descendants by priority then rank", () => {
 	const blocker = create("blocker", epic, 4);
 	tickets.update(busy, { status: "in_progress" });
 	tickets.update(done, { status: "closed" });
+	const waiting = create("waiting", epic, 0);
+	tickets.update(waiting, { status: "to_verify" });
 	graph.addBlock(late, blocker);
 	tickets.create({ project: "gs", title: "elsewhere" });
 

@@ -80,7 +80,9 @@ describe("RoadmapsPage", () => {
 		);
 		// Per-status counts wrap on narrow screens rather than disappear.
 		const counts = within(r1).getAllByTestId("counts")[0];
-		expect(counts?.textContent).toBe("open 3in progress 0in review 0closed 1");
+		expect(counts?.textContent).toBe(
+			"open 3in progress 0in review 0to verify 0closed 1",
+		);
 		expect(counts?.className.split(" ")).not.toContain("hidden");
 	});
 

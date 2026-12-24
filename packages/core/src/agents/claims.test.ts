@@ -149,6 +149,26 @@ describe("status-driven claiming", () => {
 		]);
 	});
 
+	test("to_verify releases the claim, from in_review too; back to in_progress claims again", () => {
+		const { tickets, session, messages } = setup();
+		const a = session("a");
+		tickets.update("gs-1", { status: "in_progress", sessionId: a });
+		tickets.update("gs-1", { status: "in_review", sessionId: a });
+		expect(tickets.get("gs-1").claim?.session).toBe(a);
+		const done = tickets.update("gs-1", { status: "to_verify", sessionId: a });
+		expect(done.claim).toBeNull();
+		expect(done.status).toBe("to_verify");
+		expect(messages().at(-1)).toBe("released by claude@laptop#1 (to_verify)");
+		tickets.update("gs-1", { status: "in_progress", sessionId: a });
+		expect(tickets.get("gs-1").claim?.session).toBe(a);
+		tickets.update("gs-1", { status: "to_verify" });
+		expect(messages().at(-1)).toBe(
+			"claim of claude@laptop#1 released on to_verify",
+		);
+		tickets.update("gs-1", { status: "open" });
+		expect(tickets.get("gs-1").status).toBe("open");
+	});
+
 	test("in_progress without a session claims nothing", () => {
 		const { tickets } = setup();
 		expect(tickets.update("gs-1", { status: "in_progress" }).claim).toBeNull();

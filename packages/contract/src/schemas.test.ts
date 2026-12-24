@@ -54,7 +54,13 @@ const ticket = {
 		stale: false,
 	},
 };
-const ticketCounts = { open: 1, in_progress: 0, in_review: 2, closed: 3 };
+const ticketCounts = {
+	open: 1,
+	in_progress: 0,
+	in_review: 2,
+	to_verify: 0,
+	closed: 3,
+};
 const feature = {
 	id: "gs-F3",
 	project: "gs",
