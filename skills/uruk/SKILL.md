@@ -92,7 +92,7 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 
 ### Workers (subagents)
 
-A claim belongs to the session; a **worker** says which of the session's helpers (subagents) is on a ticket, so an orchestrator sees what each is doing, what nobody is on, and what went quiet. Claude Code's hooks start and end workers (`w1`, `w2`, … ) automatically and beat for them; for other harnesses or by hand use the CLI. All need a calling session (exit 2 outside one).
+A claim belongs to the session; a **worker** says which of the session's helpers (subagents) is on a ticket, so an orchestrator sees what each is doing, what nobody is on, and what went quiet. Claude Code's hooks start and end workers (`w1`, `w2`, … ) automatically and beat for them; for other harnesses or by hand use the CLI. All need a calling session (exit 2 outside one). Codex and agy sessions are registered by their own uruk hooks too (dotfiles), so these commands work there.
 
 | Command | Effect |
 |---|---|
@@ -100,8 +100,8 @@ A claim belongs to the session; a **worker** says which of the session's helpers
 | `uruk ticket claim <id> --no-worker` | Clear the ticket's worker |
 | `uruk ticket update <id> --status in_progress --worker <w>` / `--no-worker` | Same, with the status change; `--worker` without `--status in_progress` is exit 2 |
 | `uruk agent worker start <name> [--type <agent type>]` | Start (or revive) a hand-made worker; names are `[a-z0-9][a-z0-9-]{0,31}`, not `none` or `quiet` |
-| `uruk agent worker beat <name>` / `end <name>` | Mark it active (also marks your session alive, takes no mail) / end it (its claims stay yours, with no worker) |
-| `uruk agent worker ls [--quiet] [--all]` | Live workers of every session and what they hold (`--quiet`: unseen for 10 minutes; `--all`: ended too) |
+| `uruk agent worker beat <name>` / `end <name>` | `beat` marks it active (also marks your session alive, takes no mail) and, like `--worker`, creates an unknown name or agent id; a beat on an ended worker is ignored (use `start` to revive). `end` ends it (its claims stay yours, with no worker); ending an unknown one is `not_found` |
+| `uruk agent worker ls [--quiet] [--all]` | Live workers of every session and what they hold (`--quiet`: unseen for 10 minutes; `--all`: ended too); the HOLDS column is text only (for JSON run `uruk ticket list -q claimed:yes`) |
 
 When you hand a ticket to a subagent, claim it for the subagent: `uruk ticket claim <id> --worker <agentId>` (the Agent tool returns the id). A subagent told its worker name (the start hook injects it) claims with `--worker <name>`. Find unattended work with `uruk ticket list -q 'status:in_progress worker:none'` or `worker:quiet`. `uruk agent ls` lists each session's live workers; `agent streams` shows `<session>/<worker>` on claimed nodes.
 

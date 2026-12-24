@@ -164,6 +164,9 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		exclusive(updateCmd, field, `no-${field}`);
 	}
 	updateCmd.action(async (id: string, opts: UpdateOpts) => {
+		if (opts.worker !== undefined && opts.status === undefined) {
+			throw new UsageError(WORKER_STATUS_MSG);
+		}
 		await update(
 			ctx,
 			id,
@@ -313,6 +316,7 @@ interface UpdateOpts {
 	worker?: string | false;
 }
 
+const WORKER_STATUS_MSG = "--worker and --no-worker need --status in_progress";
 const WORKER_FLAG = "--worker <name|agent-id>";
 const WORKER_HELP =
 	"assign the ticket to this worker of the calling session (made if unknown)";
@@ -387,7 +391,7 @@ async function update(
 ): Promise<Ticket> {
 	const wantsWorker = body.worker !== undefined || body.no_worker === true;
 	if (wantsWorker && body.status !== "in_progress") {
-		throw new UsageError("--worker and --no-worker need --status in_progress");
+		throw new UsageError(WORKER_STATUS_MSG);
 	}
 	const session = wantsWorker
 		? { id: await requireSession(ctx) }

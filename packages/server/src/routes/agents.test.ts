@@ -452,3 +452,27 @@ test("worker errors: invalid name, unknown worker, worker without in_progress", 
 		),
 	).toMatchObject({ code: "invalid_argument" });
 });
+
+test("claim with worker and no_worker names the wire fields", async () => {
+	const a = await register("a");
+	const err = await t.fail(
+		routes.claimTicket,
+		{ ref: "gs-2" },
+		{ body: { session_id: a.id, worker: "w1", no_worker: true } },
+	);
+	expect(err).toMatchObject({ code: "invalid_argument" });
+	expect(err.message).toBe("worker and no_worker are mutually exclusive");
+	const upd = await t.fail(
+		routes.updateTicket,
+		{ ref: "gs-2" },
+		{
+			body: {
+				status: "in_progress",
+				session_id: a.id,
+				worker: "w1",
+				no_worker: true,
+			},
+		},
+	);
+	expect(upd.message).toBe("worker and no_worker are mutually exclusive");
+});

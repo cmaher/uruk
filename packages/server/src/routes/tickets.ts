@@ -17,6 +17,7 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 	mount(
 		routes.updateTicket,
 		({ params, body: { session_id, no_worker, ...body } }) => {
+			checkWorkerFlags({ worker: body.worker, no_worker });
 			if (
 				(body.worker !== undefined || no_worker) &&
 				(session_id === undefined || body.status !== "in_progress")
@@ -64,14 +65,16 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 	);
 	mount(
 		routes.claimTicket,
-		({ params, body }) =>
-			m.tickets.get(
+		({ params, body }) => {
+			checkWorkerFlags(body);
+			return m.tickets.get(
 				m.tickets.claim(params.ref, body.session_id, {
 					force: body.force,
 					worker: body.worker,
 					noWorker: body.no_worker,
 				}).id,
-			),
+			);
+		},
 		({ params }) =>
 			() =>
 				ticketEvent(m, params.ref),
@@ -91,4 +94,17 @@ export function ticketRoutes(mount: Mount, m: Managers): void {
 		({ params, body }) => m.tickets.get(m.tickets.rank(params.ref, body).id),
 		() => (data) => ticketEvent(m, data.id),
 	);
+}
+
+/** `worker` and `no_worker` together (wire names; core words it with its own). */
+function checkWorkerFlags(body: {
+	worker?: string | undefined;
+	no_worker?: true | undefined;
+}): void {
+	if (body.worker !== undefined && body.no_worker) {
+		throw new UrukError(
+			"invalid_argument",
+			"worker and no_worker are mutually exclusive",
+		);
+	}
 }

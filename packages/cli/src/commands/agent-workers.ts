@@ -52,7 +52,11 @@ export function registerWorkers(agent: Command, ctx: Ctx): void {
 				const reply = await ctx.client.call(route, {
 					params: { id: String(id), worker: name },
 				});
-				emit(ctx.format(), reply, (w) => `${past} worker ${w.name}`);
+				emit(ctx.format(), reply, (w) =>
+					verb === "beat" && w.ended_at !== null
+						? `Worker ${w.name} has ended; beat ignored (run uruk agent worker start ${w.name} to revive it).`
+						: `${past} worker ${w.name}`,
+				);
 			});
 	}
 
@@ -113,8 +117,9 @@ export function formatWorkers(
 	const rows = workers.map((w) => [
 		`${w.session_name}/${w.name}${w.ended_at ? " (ended)" : w.quiet ? " (quiet)" : ""}`,
 		w.agent_type ?? "-",
+		w.harness_agent_id ?? "-",
 		minutesAgo(w.last_seen_at, now),
 		workerHolds(w, held).join(", ") || "-",
 	]);
-	return `${table(["WORKER", "TYPE", "ACTIVE", "HOLDS"], rows)}\n\n${workers.length} worker(s)`;
+	return `${table(["WORKER", "TYPE", "AGENT ID", "ACTIVE", "HOLDS"], rows)}\n\n${workers.length} worker(s)`;
 }

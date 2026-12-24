@@ -106,7 +106,7 @@ test("worker start/beat/end/ls, claim with worker, hand-off, --no-worker and dis
 		/^Held by: .* \(last seen 0m ago\) · worker scout \(Explore, active 0m ago\)$/m,
 	);
 	const ls = (await run(["agent", "worker", "ls"])).stdout;
-	expect(ls).toMatch(/^WORKER +TYPE +ACTIVE +HOLDS$/m);
+	expect(ls).toMatch(/^WORKER +TYPE +AGENT ID +ACTIVE +HOLDS$/m);
 	expect(ls).toContain(`${mine.name}/scout`);
 	expect(ls).toContain(a);
 	expect(ls).toContain(`${mine.name}/helper`);
