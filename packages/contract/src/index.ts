@@ -10,6 +10,7 @@ export * from "./plan-ref.js";
 export * from "./planning.js";
 export * from "./projects.js";
 export * from "./query/index.js";
+export * from "./queues.js";
 export * from "./routes.js";
 export * from "./settings.js";
 export * from "./tickets.js";

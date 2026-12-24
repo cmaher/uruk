@@ -13,6 +13,7 @@ import { ideaRoutes } from "./routes/ideas.js";
 import { importRoutes } from "./routes/import.js";
 import { planningRoutes } from "./routes/planning.js";
 import { projectRoutes } from "./routes/projects.js";
+import { queueRoutes } from "./routes/queues.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { ticketGraphRoutes } from "./routes/ticket-graph.js";
 import { ticketRoutes } from "./routes/tickets.js";
@@ -53,6 +54,7 @@ export function createApp(
 	ideaRoutes(mount, managers);
 	importRoutes(app, mount, managers);
 	viewRoutes(mount, managers);
+	queueRoutes(mount, managers);
 	settingsRoutes(mount, managers);
 	staticRoutes(app, options.webDist ?? DEFAULT_WEB_DIST);
 	return app;

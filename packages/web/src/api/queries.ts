@@ -124,6 +124,10 @@ const AFFECTS: Readonly<
 	},
 	idea: { items: ["getIdea"], lists: ["listIdeas"] },
 	view: { items: ["getView"], lists: ["listViews"] },
+	queue: {
+		items: [],
+		lists: ["listQueues", "listQueueItems", "queueNext"],
+	},
 	settings: { items: [], lists: ["getSettings"] },
 };
 

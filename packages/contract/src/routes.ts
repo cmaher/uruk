@@ -70,6 +70,14 @@ import {
 	resolveCwdResponse,
 	updateProjectRequest,
 } from "./projects.js";
+import {
+	addQueueItemsRequest,
+	listQueueItemsQuery,
+	queueItemListResponse,
+	queueNameListResponse,
+	queueNextResponse,
+	rankQueueItemRequest,
+} from "./queues.js";
 import { uiSettingsSchema, updateUiSettingsRequest } from "./settings.js";
 import {
 	activityListResponse,
@@ -177,6 +185,46 @@ export const routes = {
 		path: "/api/views/:ref/rank",
 		body: rankRequest,
 		response: viewSchema,
+	},
+
+	/** Queues with at least one visible item. */
+	listQueues: {
+		method: "GET",
+		path: "/api/queues",
+		response: queueNameListResponse,
+	},
+	/** `:name` is a queue name or a session name (that session's queue). */
+	listQueueItems: {
+		method: "GET",
+		path: "/api/queues/:name",
+		query: listQueueItemsQuery,
+		response: queueItemListResponse,
+	},
+	/** Returns the added items. */
+	addQueueItems: {
+		method: "POST",
+		path: "/api/queues/:name/items",
+		body: addQueueItemsRequest,
+		response: queueItemListResponse,
+	},
+	/** Returns the queue's remaining items. */
+	removeQueueItem: {
+		method: "DELETE",
+		path: "/api/queues/:name/items/:ref",
+		response: queueItemListResponse,
+	},
+	/** Returns the queue's items. */
+	rankQueueItem: {
+		method: "POST",
+		path: "/api/queues/:name/items/:ref/rank",
+		body: rankQueueItemRequest,
+		response: queueItemListResponse,
+	},
+	/** Read-only: nothing is claimed. */
+	queueNext: {
+		method: "GET",
+		path: "/api/queues/:name/next",
+		response: queueNextResponse,
 	},
 
 	listProjects: {

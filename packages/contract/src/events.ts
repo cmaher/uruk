@@ -11,6 +11,7 @@ export const CHANGE_KINDS = [
 	"idea",
 	"project",
 	"view",
+	"queue",
 	"settings",
 	"reset",
 ] as const;
