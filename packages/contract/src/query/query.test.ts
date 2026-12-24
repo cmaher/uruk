@@ -169,6 +169,19 @@ describe("parseQuery keys", () => {
 		expect(formatQuery(ok("holder:NONE"))).toBe("holder:none");
 	});
 
+	it("worker: none, quiet or a name, kept verbatim", () => {
+		expect(filter("worker:None,quiet,w3,Helper").values).toEqual([
+			null,
+			"quiet",
+			"w3",
+			"Helper",
+		]);
+		expect(filter("-worker:w1").negated).toBe(true);
+		expect(formatQuery(ok("worker:NONE -worker:w1"))).toBe(
+			"worker:none -worker:w1",
+		);
+	});
+
 	it("created / updated relative and absolute", () => {
 		expect(filter("created:<7d,>12h,>=2026-01-31,<=2026-02-28").values).toEqual(
 			[

@@ -52,6 +52,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | `is` | `blocked`, `ready`, `top` |
 | `claimed` | `yes`, `no`: held by an agent session (stale claims count) |
 | `holder` | the holding session's harness, host or name: `holder:agy`, `holder:desk-wsl`, `holder:claude@laptop#3` (host = the short host name, before the first `.`); `holder:none` = unheld |
+| `worker` | the claim's subagent worker: `worker:none` = claimed, no worker; `worker:quiet` = worker quiet (10 min without a beat) or the claim's session stale; `worker:<name>` = that worker (`worker:w3`) |
 | `created`, `updated` | `<14d`, `>2h`, `>=2026-01-01` |
 | `sort` | priority (default), rank, updated, created, title; `-` = desc |
 

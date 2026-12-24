@@ -14,7 +14,12 @@ import {
 	type TextTerm,
 	type TicketQuery,
 } from "@uruk/contract";
-import { sessionNameSql } from "../agents/presence.js";
+import {
+	before,
+	QUIET_AFTER_MS,
+	STALE_AFTER_MS,
+	sessionNameSql,
+} from "../agents/presence.js";
 import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import type { TicketStatus } from "../model.js";
@@ -72,6 +77,14 @@ const CLAIMED_SQL: Readonly<Record<ClaimedValue, Condition>> = {
 const HOLDER_SQL = `EXISTS (SELECT 1 FROM ticket_claim c JOIN agent_session s ON s.id = c.session_id
 	WHERE c.ticket_id = t.id AND (s.harness = ? COLLATE NOCASE OR s.host = ? COLLATE NOCASE
 	  OR ${sessionNameSql("s")} = ? COLLATE NOCASE))`;
+const WORKER_NONE_SQL = `EXISTS (SELECT 1 FROM ticket_claim c
+	WHERE c.ticket_id = t.id AND c.worker_id IS NULL)`;
+/** A claim whose worker is quiet or whose session is stale. */
+const WORKER_QUIET_SQL = `EXISTS (SELECT 1 FROM ticket_claim c JOIN agent_session s ON s.id = c.session_id
+	LEFT JOIN agent_worker w ON w.id = c.worker_id
+	WHERE c.ticket_id = t.id AND (s.last_seen_at < ? OR w.last_seen_at < ?))`;
+const WORKER_NAME_SQL = `EXISTS (SELECT 1 FROM ticket_claim c JOIN agent_worker w ON w.id = c.worker_id
+	WHERE c.ticket_id = t.id AND w.name = ? COLLATE NOCASE)`;
 const SCOPE_KEYS: ReadonlySet<QueryFilter["key"]> = new Set([
 	"project",
 	"parent",
@@ -289,12 +302,26 @@ function valueConditions(
 					? CLAIMED_SQL.no
 					: { sql: HOLDER_SQL, params: [holder, holder, holder] },
 			);
+		case "worker":
+			return filter.values.map((worker) => workerCondition(worker, at));
 		case "created":
 		case "updated": {
 			const column = DATE_COLUMN[filter.key];
 			return filter.values.map((d) => dateCondition(column, d, at));
 		}
 	}
+}
+
+function workerCondition(worker: string | null, at: number): Condition {
+	if (worker === null) return { sql: WORKER_NONE_SQL, params: [] };
+	if (worker.toLowerCase() === "quiet") {
+		const now = new Date(at);
+		return {
+			sql: WORKER_QUIET_SQL,
+			params: [before(now, STALE_AFTER_MS), before(now, QUIET_AFTER_MS)],
+		};
+	}
+	return { sql: WORKER_NAME_SQL, params: [worker] };
 }
 
 function eq(column: string, value: unknown): Condition {

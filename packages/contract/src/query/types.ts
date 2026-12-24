@@ -17,6 +17,7 @@ export const QUERY_KEYS = [
 	"is",
 	"claimed",
 	"holder",
+	"worker",
 	"created",
 	"updated",
 	"sort",
@@ -106,6 +107,11 @@ export type QueryFilter = { negated: boolean } & (
 	| { key: "claimed"; values: ClaimedValue[] }
 	/** The holding session's harness, host or full name (`claude@laptop#3`); `none` = unheld. */
 	| { key: "holder"; values: (string | null)[] }
+	/**
+	 * The claim's worker: `none` (null) = claimed with no worker, `quiet` = a quiet worker or a
+	 * stale session, else a worker name.
+	 */
+	| { key: "worker"; values: (string | null)[] }
 	| { key: "created" | "updated"; values: DateValue[] }
 );
 export type FilterKey = QueryFilter["key"];

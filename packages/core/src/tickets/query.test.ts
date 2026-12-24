@@ -11,7 +11,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { openDatabase } from "../db.js";
 import { createManagers } from "../managers.js";
 import { MIGRATIONS_DIR, migrate } from "../migrate.js";
-import { errorCode, testManagers } from "../testing.js";
+import { errorCode, testClock, testManagers, testSession } from "../testing.js";
 import { ftsMatch, InvalidQueryError, parseTicketQuery } from "./query.js";
 
 /**
@@ -157,6 +157,39 @@ describe("TicketManager.query", () => {
 		expect(q("-is:blocked -is:top")).toEqual(["gs-2", "gs-3"]);
 		tickets.update("gs-1", { status: "closed", force: true });
 		expect(q("is:blocked")).toEqual([]);
+	});
+
+	test("worker: none, quiet and by name, with negation", () => {
+		const clock = testClock();
+		const m = testManagers(clock);
+		m.projects.add({ key: "gs" });
+		for (const title of ["a", "b", "c", "d"]) {
+			m.tickets.create({ project: "gs", title });
+		}
+		const q = (text: string) =>
+			m.tickets
+				.query(parseTicketQuery(text))
+				.tickets.map((t) => t.id)
+				.sort();
+		const s1 = testSession(m, "s1").id;
+		const s2 = testSession(m, "s2").id;
+		m.tickets.claim("gs-1", s1, { worker: "w1" });
+		m.tickets.claim("gs-2", s1, { worker: "helper" });
+		m.tickets.claim("gs-3", s1);
+		m.tickets.claim("gs-4", s2);
+		expect(q("worker:none")).toEqual(["gs-3", "gs-4"]);
+		expect(q("worker:w1")).toEqual(["gs-1"]);
+		expect(q("worker:W1,helper")).toEqual(["gs-1", "gs-2"]);
+		expect(q("-worker:w1 claimed:yes")).toEqual(["gs-2", "gs-3", "gs-4"]);
+		expect(q("-worker:none")).toEqual(["gs-1", "gs-2"]);
+		expect(q("worker:quiet")).toEqual([]);
+		clock.advance(11);
+		m.workers.beat(s1, "helper");
+		expect(q("worker:quiet")).toEqual(["gs-1"]);
+		expect(q("-worker:quiet worker:none")).toEqual(["gs-3", "gs-4"]);
+		clock.advance(32);
+		m.sessions.heartbeat(s2);
+		expect(q("worker:quiet")).toEqual(["gs-1", "gs-2", "gs-3"]);
 	});
 
 	test("claimed: and holder: match the claim's session; stale claims count", () => {
