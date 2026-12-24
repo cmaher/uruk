@@ -65,7 +65,7 @@ function formatStream(stream: Stream): string {
 			const d = node.parent === null ? 0 : (depth.get(node.parent) ?? -1) + 1;
 			depth.set(node.id, d);
 			const holder = node.claim
-				? ` · ${node.claim.name}${node.claim.stale ? " (stale)" : ""}`
+				? ` · ${node.claim.name}${node.claim.worker ? `/${node.claim.worker.name}` : ""}${node.claim.stale ? " (stale)" : ""}`
 				: "";
 			return `${"  ".repeat(d)}${GLYPHS[node.state]} ${node.id} ${node.title} [${node.state}]${holder}`;
 		})

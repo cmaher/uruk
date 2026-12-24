@@ -2,6 +2,7 @@ import { routes, type Ticket, type UpdateTicketRequest } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../../context.js";
 import { closeNudge } from "../../dream-nudge.js";
+import { UsageError } from "../../errors.js";
 import {
 	clearable,
 	exclusive,
@@ -61,7 +62,15 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 			const reply = await ctx.client.call(routes.getTicket, {
 				params: { ref: id },
 			});
-			emit(ctx.format(), reply, formatTicketDetail);
+			// "no worker" shows only when the holding session has live workers.
+			const claim = reply.data.claim;
+			const sessionWorkers =
+				ctx.format() === "text" && claim !== null && claim.worker === null
+					? await hasWorkers(ctx, claim.session)
+					: false;
+			emit(ctx.format(), reply, (t) =>
+				formatTicketDetail(t, new Date(), sessionWorkers),
+			);
 		});
 
 	ticket
@@ -139,7 +148,17 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		.option(
 			"--force",
 			"allow closing a ticket with open children; with --status in_progress inside an agent session, take the claim from a live holder",
+		)
+		.option(
+			WORKER_FLAG,
+			`${WORKER_HELP} (needs --status in_progress)`,
+			nonEmpty,
+		)
+		.option(
+			"--no-worker",
+			"clear the ticket's worker (needs --status in_progress)",
 		);
+	exclusive(updateCmd, "worker", "no-worker");
 	exclusive(updateCmd, "parent", "unparent");
 	for (const field of ["repo", "feature", "branch"]) {
 		exclusive(updateCmd, field, `no-${field}`);
@@ -160,8 +179,9 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 					feature: clearable(opts.feature),
 					branch: clearable(opts.branch),
 					force: opts.force,
+					...workerBody(opts.worker),
 				},
-				["force"],
+				["force", "worker", "no_worker"],
 			),
 		);
 	});
@@ -215,20 +235,29 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 			},
 		);
 
-	ticket
+	const claimCmd = ticket
 		.command("claim")
 		.description(
 			"Claim a ticket for the calling agent session without changing its status",
 		)
 		.argument("<id>", "ticket ID")
 		.option("--force", "take the ticket from a live holder")
-		.action(async (id: string, opts: { force?: boolean }) => {
+		.option(WORKER_FLAG, WORKER_HELP, nonEmpty)
+		.option("--no-worker", "clear the ticket's worker");
+	exclusive(claimCmd, "worker", "no-worker");
+	claimCmd.action(
+		async (id: string, opts: { force?: boolean; worker?: string | false }) => {
 			const reply = await ctx.client.call(routes.claimTicket, {
 				params: { ref: id },
-				body: { session_id: await requireSession(ctx), force: opts.force },
+				body: {
+					session_id: await requireSession(ctx),
+					force: opts.force,
+					...workerBody(opts.worker),
+				},
 			});
 			emit(ctx.format(), reply, (t) => `Claimed ${t.id}`);
-		});
+		},
+	);
 
 	ticket
 		.command("release")
@@ -281,6 +310,28 @@ interface UpdateOpts {
 	feature?: string | false;
 	branch?: string | false;
 	force?: boolean;
+	worker?: string | false;
+}
+
+const WORKER_FLAG = "--worker <name|agent-id>";
+const WORKER_HELP =
+	"assign the ticket to this worker of the calling session (made if unknown)";
+
+/** The request fields for `--worker <w>` / `--no-worker`. */
+function workerBody(worker: string | false | undefined): {
+	worker?: string;
+	no_worker?: true;
+} {
+	if (worker === undefined) return {};
+	return worker === false ? { no_worker: true } : { worker };
+}
+
+/** Whether the session has live workers (for the "no worker" note of `show`). */
+async function hasWorkers(ctx: Ctx, sessionId: number): Promise<boolean> {
+	const { data } = await ctx.client.call(routes.listSessions, {
+		query: { all: "true" },
+	});
+	return data.some((s) => s.id === sessionId && s.workers.length > 0);
 }
 
 /** `-p` (no repo default), else the cwd's project and repo, else the parent's project. */
@@ -334,7 +385,15 @@ async function update(
 	id: string,
 	body: UpdateTicketRequest,
 ): Promise<Ticket> {
-	const session = body.status === undefined ? null : await optionalSession(ctx);
+	const wantsWorker = body.worker !== undefined || body.no_worker === true;
+	if (wantsWorker && body.status !== "in_progress") {
+		throw new UsageError("--worker and --no-worker need --status in_progress");
+	}
+	const session = wantsWorker
+		? { id: await requireSession(ctx) }
+		: body.status === undefined
+			? null
+			: await optionalSession(ctx);
 	const reply = await ctx.client.call(routes.updateTicket, {
 		params: { ref: id },
 		body: session ? { ...body, session_id: session.id } : body,

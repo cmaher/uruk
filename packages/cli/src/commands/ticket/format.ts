@@ -11,6 +11,7 @@ import { fields, table } from "../../output.js";
 export function formatTicketDetail(
 	t: TicketDetail,
 	now: Date = new Date(),
+	sessionWorkers = false,
 ): string {
 	const sections = [
 		fields([
@@ -31,7 +32,7 @@ export function formatTicketDetail(
 					: null,
 			],
 			["Blocked", t.blocked ? "yes" : null],
-			["Held by", t.claim ? heldBy(t.claim, now) : null],
+			["Held by", t.claim ? heldBy(t.claim, now, sessionWorkers) : null],
 			["Created", t.created_at],
 			["Updated", t.updated_at],
 		]),
@@ -57,9 +58,23 @@ export function formatTicketDetail(
 	return sections.join("\n\n");
 }
 
-/** `<name> (last seen Nm ago[, stale])` */
-export function heldBy(claim: TicketClaim, now: Date): string {
-	return `${claim.name} (last seen ${minutesAgo(claim.last_seen_at, now)}${claim.stale ? ", stale" : ""})`;
+/**
+ * `<name> (last seen Nm ago[, stale])`, then `· worker w3 (Explore, active 2m
+ * ago[, quiet])` when the claim has a worker, `· no worker` when it has none
+ * but the session has live workers (`sessionWorkers`).
+ */
+export function heldBy(
+	claim: TicketClaim,
+	now: Date,
+	sessionWorkers = false,
+): string {
+	const held = `${claim.name} (last seen ${minutesAgo(claim.last_seen_at, now)}${claim.stale ? ", stale" : ""})`;
+	const w = claim.worker;
+	if (w) {
+		const active = minutesAgo(w.last_seen_at, now).replace(/^/, "active ");
+		return `${held} · worker ${w.name} (${w.agent_type ? `${w.agent_type}, ` : ""}${active}${w.quiet ? ", quiet" : ""})`;
+	}
+	return sessionWorkers ? `${held} · no worker` : held;
 }
 
 /** `Nm ago`, never negative (clocks may disagree with a remote server). */

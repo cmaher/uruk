@@ -1,9 +1,14 @@
-import { type AgentSession, routes } from "@uruk/contract";
+import { type AgentSession, routes, type Ticket } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
 import { emit, table } from "../output.js";
 import { registerMail } from "./agent-mail.js";
 import { registerStreams } from "./agent-streams.js";
+import {
+	claimedTickets,
+	registerWorkers,
+	workerHolds,
+} from "./agent-workers.js";
 import { minutesAgo } from "./ticket/format.js";
 
 export function registerAgent(program: Command, ctx: Ctx): void {
@@ -14,6 +19,7 @@ export function registerAgent(program: Command, ctx: Ctx): void {
 		);
 	registerStreams(agent, ctx);
 	registerMail(agent, ctx);
+	registerWorkers(agent, ctx);
 
 	agent
 		.command("ls")
@@ -24,8 +30,13 @@ export function registerAgent(program: Command, ctx: Ctx): void {
 			const reply = await ctx.client.call(routes.listSessions, {
 				query: { all: opts.all ? "true" : undefined },
 			});
+			// The worker of each held ticket is on the ticket, not the session listing.
+			const held =
+				ctx.format() === "text" && reply.data.some((s) => s.workers.length > 0)
+					? (await claimedTickets(ctx)).tickets
+					: [];
 			emit(ctx.format(), reply, (sessions) =>
-				formatSessions(sessions, new Date()),
+				formatSessions(sessions, new Date(), held),
 			);
 		});
 
@@ -39,6 +50,7 @@ export function registerAgent(program: Command, ctx: Ctx): void {
 export function formatSessions(
 	sessions: readonly AgentSession[],
 	now: Date,
+	held: readonly Pick<Ticket, "id" | "claim">[] = [],
 ): string {
 	if (sessions.length === 0) return "No agent sessions.";
 	const rows = sessions.map((s) => [
@@ -48,5 +60,19 @@ export function formatSessions(
 		s.queue ?? "-",
 		s.claims.map((c) => c.id).join(", ") || "-",
 	]);
-	return `${table(["SESSION", "LAST SEEN", "WHERE", "QUEUE", "HOLDS"], rows)}\n\n${sessions.length} session(s)`;
+	const lines = sessions.flatMap((s) => workerLines(s, now, held));
+	const workers = lines.length ? `\n\nWorkers:\n${lines.join("\n")}` : "";
+	return `${table(["SESSION", "LAST SEEN", "WHERE", "QUEUE", "HOLDS"], rows)}${workers}\n\n${sessions.length} session(s)`;
+}
+
+/** `  <session>/w3 Explore 2m ago: uruk-12, uruk-14` per live worker (`(quiet)` marked). */
+function workerLines(
+	s: AgentSession,
+	now: Date,
+	held: readonly Pick<Ticket, "id" | "claim">[],
+): string[] {
+	return s.workers.map((w) => {
+		const holds = workerHolds({ session: s.id, name: w.name }, held);
+		return `  ${s.name}/${w.name} ${w.agent_type ?? "-"} ${minutesAgo(w.last_seen_at, now)}${w.quiet ? " (quiet)" : ""}: ${holds.join(", ") || "-"}`;
+	});
 }

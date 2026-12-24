@@ -73,7 +73,7 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 | Command | Purpose |
 |---|---|
 | `uruk ticket update <id> --status in_progress` | Start work; inside an agent session (Claude Code, Codex, agy with uruk hooks) it also claims the ticket for that session (a ticket a live session holds is a `conflict` naming the holder; `--force` takes it). `to_verify`, `closed` and moving back to `open` release the claim, `in_review` keeps it |
-| `uruk ticket claim <id> [--force]` / `release <id>` | Claim or release without a status change (only inside an agent session; exit 2 otherwise; releasing an unheld ticket prints `<id> was not held`). `ticket show` prints `Held by: <name> (last seen Nm ago[, stale])` |
+| `uruk ticket claim <id> [--force]` / `release <id>` | Claim or release without a status change (only inside an agent session; exit 2 otherwise; releasing an unheld ticket prints `<id> was not held`). `ticket show` prints `Held by: <name> (last seen Nm ago[, stale])`, plus `· worker w3 (Explore, active 2m ago)` or `· no worker` (see [Workers](#workers-subagents)) |
 | `uruk agent ls [--all]` | Live agent sessions (`--all`: stale too) with what each holds |
 | `uruk agent streams [-p key] [--mermaid]` | Work streams in flight: epics with claimed or in_progress/in_review/to_verify work, plus idle sessions; `--mermaid` prints each as a flowchart |
 | `uruk agent send <to> "<text>"` | Mail a session (`claude@laptop#3`, see `agent ls`) or a ticket (`gs-12`: delivered to whoever holds it, or its next claimer; mail to a ticket you hold yourself comes back to you on your next beat). Sent from the calling session, else as a human. Ended sessions and closed tickets get no mail. Text starting with `-`: `uruk agent send <to> -- "<text>"` |
@@ -89,6 +89,21 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 | `uruk ticket rank <id> --before <id>` / `--after <id>` | Order among siblings |
 | `uruk ticket add-activity <id> "text" [--author <name>]` | Timestamped note |
 | `uruk ticket list-activities <id> [--author <name>]` | Notes, oldest first |
+
+### Workers (subagents)
+
+A claim belongs to the session; a **worker** says which of the session's helpers (subagents) is on a ticket, so an orchestrator sees what each is doing, what nobody is on, and what went quiet. Claude Code's hooks start and end workers (`w1`, `w2`, … ) automatically and beat for them; for other harnesses or by hand use the CLI. All need a calling session (exit 2 outside one).
+
+| Command | Effect |
+|---|---|
+| `uruk ticket claim <id> --worker <name\|agent-id>` | Claim (or re-claim) for that worker of your session; an unknown name or agent id is created on the spot. Re-claiming with another worker is a hand-off (noted on the ticket) |
+| `uruk ticket claim <id> --no-worker` | Clear the ticket's worker |
+| `uruk ticket update <id> --status in_progress --worker <w>` / `--no-worker` | Same, with the status change; `--worker` without `--status in_progress` is exit 2 |
+| `uruk agent worker start <name> [--type <agent type>]` | Start (or revive) a hand-made worker; names are `[a-z0-9][a-z0-9-]{0,31}`, not `none` or `quiet` |
+| `uruk agent worker beat <name>` / `end <name>` | Mark it active (also marks your session alive, takes no mail) / end it (its claims stay yours, with no worker) |
+| `uruk agent worker ls [--quiet] [--all]` | Live workers of every session and what they hold (`--quiet`: unseen for 10 minutes; `--all`: ended too) |
+
+When you hand a ticket to a subagent, claim it for the subagent: `uruk ticket claim <id> --worker <agentId>` (the Agent tool returns the id). A subagent told its worker name (the start hook injects it) claims with `--worker <name>`. Find unattended work with `uruk ticket list -q 'status:in_progress worker:none'` or `worker:quiet`. `uruk agent ls` lists each session's live workers; `agent streams` shows `<session>/<worker>` on claimed nodes.
 
 Agent sessions are registered by harness hooks, not by hand: Claude Code, Codex and agy run `uruk agent hook <harness> <start|beat|end>` (wired up in dotfiles), which registers the session on start, heartbeats it on each prompt or tool round and ends it on exit. A session with no beat for 30 minutes goes stale (agy has no end hook, so its sessions go stale instead of ending); a stale holder's claim can be taken without `--force`. Outside a hooked session there is no session: claims and `agent inbox` exit 2.
 
