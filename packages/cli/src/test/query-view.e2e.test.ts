@@ -225,6 +225,7 @@ test("view list, show, create, update, delete, rank", async () => {
 		"Open",
 		"Ready",
 		"Recently closed",
+		"To verify",
 	]);
 
 	const created = await run([
@@ -287,6 +288,7 @@ test("view list, show, create, update, delete, rank", async () => {
 		"Open",
 		"Ready",
 		"Recently closed",
+		"To verify",
 	]);
 
 	expect((await run(["view", "delete", "ours"])).stdout).toBe(

@@ -66,19 +66,23 @@ interface ViewRow {
 	updated_at: string;
 }
 
+/** The seeded queries for work not yet closed; migration 012 widens old DBs to this. */
+const ACTIVE = "status:open,in_progress,in_review,to_verify";
+
 /**
  * Created once by `seedDefaults`, on the first start with no views. The first
  * is what clients open on: top-level tickets only, so work filed under an epic
  * does not crowd the list.
  */
 export const DEFAULT_VIEWS: readonly CreateView[] = [
-	{ name: "Epics", query: "status:open,in_progress,in_review is:top" },
-	{ name: "Open", query: "status:open,in_progress,in_review" },
+	{ name: "Epics", query: `${ACTIVE} is:top` },
+	{ name: "Open", query: ACTIVE },
 	{ name: "Ready", query: "is:ready" },
 	{
 		name: "Recently closed",
 		query: "status:closed sort:-updated updated:<14d",
 	},
+	{ name: "To verify", query: "status:to_verify" },
 ];
 
 const RANK_SCOPE: RankScope = { table: "view", parentColumn: null };

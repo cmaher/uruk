@@ -163,6 +163,8 @@ describe("010 project planning", () => {
 		const tables = ["feature", "roadmap", "ticket", "view", "project"];
 		const before = tables.map((t) => dump(db, t));
 		migrate(db);
+		// 012 seeds the To verify view; everything else is untouched.
+		db.prepare("DELETE FROM view WHERE name = 'To verify'").run();
 		expect(tables.map((t) => dump(db, t))).toEqual(before);
 		const m = createManagers(db);
 		for (const seq of [1, 5, 7]) {

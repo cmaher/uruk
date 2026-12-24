@@ -169,6 +169,7 @@ test("first start seeds the default views, a restart keeps edits", async () => {
 		"Open",
 		"Ready",
 		"Recently closed",
+		"To verify",
 	]);
 	await first.close();
 	started.splice(started.indexOf(first), 1);
@@ -176,7 +177,12 @@ test("first start seeds the default views, a restart keeps edits", async () => {
 	db.prepare("DELETE FROM view WHERE name = 'Ready'").run();
 	db.close();
 	const second = await start();
-	expect(await names(second)).toEqual(["Epics", "Open", "Recently closed"]);
+	expect(await names(second)).toEqual([
+		"Epics",
+		"Open",
+		"Recently closed",
+		"To verify",
+	]);
 	// Deleting every view sticks across restarts, and the internal seed flag
 	// never shows up in the settings API.
 	await second.close();

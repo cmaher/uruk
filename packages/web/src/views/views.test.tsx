@@ -282,7 +282,7 @@ describe("view tabs", () => {
 		await waitFor(() => expect(router.state.location.pathname).toBe("/v/V-3"));
 		expect(mutations().at(-1)?.body).toEqual({
 			name: "Bugs",
-			query: "status:open,in_progress,in_review",
+			query: "status:open,in_progress,in_review,to_verify",
 		});
 
 		// The menu acts on the active tab: wait until the new view is it.

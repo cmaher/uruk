@@ -1,4 +1,10 @@
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -64,7 +70,7 @@ describe("openDatabase", () => {
 describe("migrate", () => {
 	test("fresh DB gets the latest user_version and every table and index", () => {
 		const db = testDb();
-		expect(db.pragma("user_version", { simple: true })).toBe(11);
+		expect(db.pragma("user_version", { simple: true })).toBe(12);
 		expect(names(db, "table")).toEqual([
 			"activity",
 			"agent_message",
@@ -120,7 +126,7 @@ describe("migrate", () => {
 	test("re-running is a no-op", () => {
 		const db = testDb();
 		expect(migrate(db)).toBe(0);
-		expect(db.pragma("user_version", { simple: true })).toBe(11);
+		expect(db.pragma("user_version", { simple: true })).toBe(12);
 	});
 
 	test("a failing migration rolls back its changes and version bump", () => {
@@ -287,8 +293,8 @@ describe("schema constraints", () => {
 		migrate(db, dir);
 		expect(db.pragma("user_version", { simple: true })).toBe(5);
 		insertProject(db);
-		expect(migrate(db)).toBe(6);
-		expect(db.pragma("user_version", { simple: true })).toBe(11);
+		expect(migrate(db)).toBe(7);
+		expect(db.pragma("user_version", { simple: true })).toBe(12);
 		expect(names(db, "table")).toContain("ui_setting");
 		expect(db.prepare("SELECT key FROM project").all()).toEqual([
 			{ key: "gs" },
@@ -313,8 +319,8 @@ describe("schema constraints", () => {
 		expect(db.pragma("user_version", { simple: true })).toBe(6);
 		const projectId = insertProject(db);
 		insertTicket(db, projectId, 1);
-		expect(migrate(db)).toBe(5);
-		expect(db.pragma("user_version", { simple: true })).toBe(11);
+		expect(migrate(db)).toBe(6);
+		expect(db.pragma("user_version", { simple: true })).toBe(12);
 		expect(db.prepare("SELECT key, archived_at FROM project").all()).toEqual([
 			{ key: "gs", archived_at: null },
 		]);
@@ -369,5 +375,67 @@ describe("schema constraints", () => {
 		expect(at007([["Open", "status:open,in_progress prio:1"]])).toEqual([
 			{ name: "Open", query: "status:open,in_progress prio:1" },
 		]);
+	});
+	test("012 widens unedited Open/Epics views and seeds To verify after the rest", () => {
+		const at011 = (views: [string, string][]) => {
+			const dir = tempDir();
+			for (const file of readdirSync(MIGRATIONS_DIR)) {
+				if (!file.startsWith("012")) {
+					copyFileSync(join(MIGRATIONS_DIR, file), join(dir, file));
+				}
+			}
+			const db = openDatabase(join(dir, "uruk.db"));
+			migrate(db, dir);
+			const insert = db.prepare(
+				"INSERT INTO view (seq, name, query, rank, created_at, updated_at) VALUES (?, ?, ?, ?, 'x', 'x')",
+			);
+			views.forEach(([name, query], i) => {
+				insert.run(i + 1, name, query, `a${i}`);
+			});
+			db.prepare("UPDATE view_seq SET next = ?").run(views.length + 1);
+			copyFileSync(
+				join(MIGRATIONS_DIR, "012_to_verify.sql"),
+				join(dir, "012_to_verify.sql"),
+			);
+			expect(migrate(db, dir)).toBe(1);
+			const rows = db
+				.prepare("SELECT seq, name, query FROM view ORDER BY rank")
+				.all();
+			const next = db.prepare("SELECT next FROM view_seq").get();
+			db.close();
+			return { rows, next };
+		};
+		const seeded = at011([
+			["Epics", "status:open,in_progress,in_review is:top"],
+			["Open", "status:open,in_progress,in_review"],
+		]);
+		expect(seeded.rows).toEqual([
+			{
+				seq: 1,
+				name: "Epics",
+				query: "status:open,in_progress,in_review,to_verify is:top",
+			},
+			{
+				seq: 2,
+				name: "Open",
+				query: "status:open,in_progress,in_review,to_verify",
+			},
+			{ seq: 3, name: "To verify", query: "status:to_verify" },
+		]);
+		expect(seeded.next).toEqual({ next: 4 });
+		const edited = at011([
+			["Epics", "status:open is:top"],
+			["Open", "status:open,in_progress,in_review prio:1"],
+		]);
+		expect(edited.rows.slice(0, 2)).toEqual([
+			{ seq: 1, name: "Epics", query: "status:open is:top" },
+			{
+				seq: 2,
+				name: "Open",
+				query: "status:open,in_progress,in_review prio:1",
+			},
+		]);
+		// No views (defaults not seeded yet): nothing to add to.
+		expect(at011([]).rows).toEqual([]);
 	});
 });
