@@ -155,6 +155,23 @@ describe("TicketPage", () => {
 		).toBe("my long draft");
 	});
 
+	it("shows an amber chip for to_verify and offers it in the picker", async () => {
+		const fake = api(ticket("ur-1", { status: "to_verify" }), {
+			"PATCH /api/tickets/ur-1": () => ticket("ur-1", { status: "to_verify" }),
+		});
+		renderAt(ROUTES, "/t/ur-1", fake.fetchImpl);
+		const picker = (await screen.findByRole("combobox", {
+			name: "status",
+		})) as HTMLSelectElement;
+		expect(picker.value).toBe("to_verify");
+		expect(document.querySelector(".status-to-verify")).not.toBeNull();
+		fireEvent.change(picker, { target: { value: "open" } });
+		fireEvent.change(picker, { target: { value: "to_verify" } });
+		await waitFor(() =>
+			expect(fake.mutations().at(-1)?.body).toEqual({ status: "to_verify" }),
+		);
+	});
+
 	it("asks before closing a ticket with open children, then sends force", async () => {
 		const fake = api(
 			ticket("ur-1", { children_total: 3, children_closed: 1 }),

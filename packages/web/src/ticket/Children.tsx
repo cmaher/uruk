@@ -13,6 +13,7 @@ import {
 import { AddForm } from "../components/AddForm.js";
 import { RankList } from "../components/RankList.js";
 import { byRank, useOptimisticRank } from "../components/rank.js";
+import { StatusChip } from "../components/StatusChip.js";
 
 const ALL_STATUSES = TICKET_STATUSES.join(",");
 
@@ -44,7 +45,7 @@ export function Children({ ticket }: { ticket: TicketDetail }) {
 						<span className="list-col-grow truncate" title={c.title}>
 							{c.title}
 						</span>
-						<span className="badge badge-xs">{c.status}</span>
+						<StatusChip status={c.status} />
 					</>
 				)}
 			/>
