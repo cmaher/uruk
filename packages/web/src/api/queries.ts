@@ -108,6 +108,9 @@ const AFFECTS: Readonly<
 			"listRoadmaps",
 			"getRoadmap",
 			"listStreams",
+			"listQueues",
+			"listQueueItems",
+			"queueNext",
 		],
 	},
 	feature: {
@@ -166,6 +169,9 @@ const MUTATION_KIND: Readonly<Partial<Record<RouteName, TargetedKind>>> = {
 	updateView: "view",
 	deleteView: "view",
 	rankView: "view",
+	addQueueItems: "queue",
+	removeQueueItem: "queue",
+	rankQueueItem: "queue",
 	updateSettings: "settings",
 };
 

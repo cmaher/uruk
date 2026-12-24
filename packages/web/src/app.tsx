@@ -12,6 +12,7 @@ import { IdeasPage } from "./ideas/IdeasPage.js";
 import { FeaturePage } from "./planning/FeaturePage.js";
 import { RoadmapsPage } from "./planning/RoadmapsPage.js";
 import { ProjectsPage } from "./projects/ProjectsPage.js";
+import { QueuePage } from "./queue/QueuePage.js";
 import { Layout } from "./shell/Layout.js";
 import { StreamsPage } from "./streams/StreamsPage.js";
 import { TicketPage } from "./ticket/TicketPage.js";
@@ -29,6 +30,8 @@ export const routeTree = [
 			{ path: "features/:id", element: <FeaturePage /> },
 			{ path: "ideas", element: <IdeasPage /> },
 			{ path: "ideas/:id", element: <IdeaPage /> },
+			{ path: "queue", element: <QueuePage /> },
+			{ path: "queue/:name", element: <QueuePage /> },
 			{ path: "projects", element: <ProjectsPage /> },
 			{ path: "streams", element: <StreamsPage /> },
 			{ path: "*", element: <Navigate to="/" replace /> },
