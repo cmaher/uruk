@@ -18,10 +18,13 @@ export {
 } from "./model.js";
 export {
 	DEFAULT_QUEUE,
+	type LeafCounts,
 	type QueueEntryRef,
 	type QueueItem,
 	type QueueName,
+	type QueueNext,
 	type QueuePlace,
+	type SkippedItem,
 } from "./queues.js";
 export { UI_SETTING_KEYS } from "./settings.js";
 export { testClock, testManagers } from "./testing.js";

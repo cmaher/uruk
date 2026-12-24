@@ -161,7 +161,8 @@ function toNode(ticket: Ticket): StreamNode {
 	};
 }
 
-function stateOf(ticket: Ticket): StreamState {
+/** The derived state of one ticket (see `StreamState`). */
+export function stateOf(ticket: Ticket): StreamState {
 	switch (ticket.status) {
 		case CLOSED:
 			return "done";

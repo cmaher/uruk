@@ -4,12 +4,15 @@
  * hidden, and return in place when reopened.
  */
 import type { Clock } from "./agents/presence.js";
+import { type StreamState, stateOf } from "./agents/streams.js";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
 import type { TicketStatus } from "./model.js";
 import { appendRank, type RankScope, rankNextTo } from "./rank.js";
 import type { TicketManager } from "./tickets/manager.js";
+import { selectTree } from "./tickets/queries.js";
 import { CLOSED, externalIdSql } from "./tickets/rollups.js";
+import type { Ticket } from "./tickets/types.js";
 
 export const DEFAULT_QUEUE = "main";
 
@@ -29,10 +32,31 @@ export interface QueueEntryRef {
 	status: TicketStatus;
 }
 
+/** How many of an item's leaves are in each state (a held open leaf counts as in_progress). */
+export interface LeafCounts {
+	ready: number;
+	blocked: number;
+	in_progress: number;
+	in_review: number;
+	stale: number;
+	to_verify: number;
+}
+
 export interface QueueItem extends QueueEntryRef {
 	/** 1-based among the returned items. */
 	position: number;
 	project: string;
+	counts: LeafCounts;
+}
+
+export type SkippedItem = QueueEntryRef & { counts: LeafCounts };
+
+/** What to work on now: the first item with ready work and its ready leaves. */
+export interface QueueNext {
+	queue: string;
+	item: QueueEntryRef | null;
+	ready: Ticket[];
+	skipped: SkippedItem[];
 }
 
 export interface QueueName {
@@ -129,7 +153,41 @@ export class QueueManager {
 			title: row.title,
 			status: row.status,
 			project: row.project,
+			counts: countLeaves(this.leaves(row)),
 		}));
+	}
+
+	/**
+	 * The first visible item with an unclaimed ready leaf, with all its ready
+	 * leaves in `ReadyManager` order; earlier items are skipped with leaf
+	 * counts. Read-only: nothing is claimed.
+	 */
+	next(queue: string): QueueNext {
+		requireQueueName(queue);
+		const skipped: SkippedItem[] = [];
+		for (const row of this.rows(queue, false)) {
+			const leaves = this.leaves(row);
+			const ready = leaves.filter((t) => leafState(t) === "ready");
+			const entry = { id: row.ref, title: row.title, status: row.status };
+			if (ready.length > 0) {
+				// Stable sort: tree order survives within a priority.
+				ready.sort((a, b) => a.priority - b.priority);
+				return { queue, item: entry, ready, skipped };
+			}
+			skipped.push({ ...entry, counts: countLeaves(leaves) });
+		}
+		return { queue, item: null, ready: [], skipped };
+	}
+
+	/**
+	 * Non-closed tickets in the item's subtree with no children at all,
+	 * depth-first (a childless item is its own leaf; one whose children are all
+	 * closed has none).
+	 */
+	private leaves(row: ItemRow): Ticket[] {
+		return selectTree(this.db, row.ticket_id, [], this.clock())
+			.filter((t) => t.status !== CLOSED && t.children_total === 0)
+			.map(({ depth: _, ...ticket }) => ticket);
 	}
 
 	/** Queues with at least one item, by name. */
@@ -219,4 +277,26 @@ export class QueueManager {
 				.lastInsertRowid,
 		);
 	}
+}
+
+/** `stateOf`, except that an open leaf some session holds is in_progress. */
+function leafState(ticket: Ticket): StreamState {
+	const state = stateOf(ticket);
+	return state === "ready" && ticket.claim ? "in_progress" : state;
+}
+
+function countLeaves(leaves: Ticket[]): LeafCounts {
+	const counts: LeafCounts = {
+		ready: 0,
+		blocked: 0,
+		in_progress: 0,
+		in_review: 0,
+		stale: 0,
+		to_verify: 0,
+	};
+	for (const leaf of leaves) {
+		const state = leafState(leaf);
+		if (state !== "done") counts[state] += 1;
+	}
+	return counts;
 }
