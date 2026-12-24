@@ -117,7 +117,7 @@ describe("review fixes", () => {
 		}
 		expect(() =>
 			queues.move("main", a as string, { after: a as string }),
-		).toThrow("cannot move an item next to itself");
+		).toThrow("cannot rank an item next to itself");
 		queues.move("main", a as string, { first: true });
 		expect(ids(queues.list("main"))).toEqual([a, b]);
 	});

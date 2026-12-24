@@ -2,8 +2,8 @@ import { z } from "zod";
 import { wakeRequestSchema, wakeTargetSchema } from "./agents.js";
 import { ticketListItemSchema, ticketStatusSchema } from "./tickets.js";
 
-/** Matches core's queue name rule; a route's `:name` may also be a session name. */
-export const queueRefSchema = z.string().min(1);
+/** The queue used when none is named. */
+export const DEFAULT_QUEUE = "main";
 
 /** How many of an item's leaves are in each state (core's `LeafCounts`). */
 export const leafCountsSchema = z.object({
@@ -14,7 +14,6 @@ export const leafCountsSchema = z.object({
 	stale: z.number().int(),
 	to_verify: z.number().int(),
 });
-export type LeafCounts = z.infer<typeof leafCountsSchema>;
 
 export const queueEntryRefSchema = z.object({
 	id: z.string(),
@@ -22,7 +21,7 @@ export const queueEntryRefSchema = z.object({
 	status: ticketStatusSchema,
 });
 
-/** A queue with at least one visible (not closed) item. */
+/** A queue and its visible (not closed) item count; a queue whose items are all closed is listed with 0. */
 export const queueNameSchema = z.object({
 	name: z.string(),
 	items: z.number().int(),
@@ -65,7 +64,15 @@ export const queueNextResponse = z.object({
 });
 export type QueueNext = z.infer<typeof queueNextResponse>;
 
-const PLACE_ERROR = "at most one of first/before/after is allowed";
+/** At most one of these placements. */
+const placeFields = {
+	first: z.literal(true).optional(),
+	before: z.string().min(1).optional(),
+	after: z.string().min(1).optional(),
+};
+
+const placements = (b: { first?: true; before?: string; after?: string }) =>
+	[b.first, b.before, b.after].filter((v) => v !== undefined).length;
 
 /** Tickets added in order, at the end or at one placement. */
 export const addQueueItemsRequest = z
@@ -75,28 +82,18 @@ export const addQueueItemsRequest = z
 		session: z.number().int().positive().optional(),
 		/** Return (and mark woken) the bound sessions to wake on this host. */
 		wake: wakeRequestSchema.optional(),
-		first: z.literal(true).optional(),
-		before: z.string().min(1).optional(),
-		after: z.string().min(1).optional(),
+		...placeFields,
 	})
-	.refine(
-		(b) =>
-			[b.first, b.before, b.after].filter((v) => v !== undefined).length <= 1,
-		{ error: PLACE_ERROR },
-	);
+	.refine((b) => placements(b) <= 1, {
+		error: "at most one of first/before/after is allowed",
+	});
 
 /** Exactly one placement. */
 export const rankQueueItemRequest = z
-	.strictObject({
-		first: z.literal(true).optional(),
-		before: z.string().min(1).optional(),
-		after: z.string().min(1).optional(),
-	})
-	.refine(
-		(b) =>
-			[b.first, b.before, b.after].filter((v) => v !== undefined).length === 1,
-		{ error: "exactly one of first/before/after is required" },
-	);
+	.strictObject(placeFields)
+	.refine((b) => placements(b) === 1, {
+		error: "exactly one of first/before/after is required",
+	});
 
 /** Binds the session to a queue (a name), or unbinds it with null. */
 export const bindSessionQueueRequest = z.strictObject({

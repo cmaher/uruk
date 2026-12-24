@@ -1,8 +1,10 @@
 import {
 	type AgentSession,
+	DEFAULT_QUEUE,
 	type QueueItem,
 	type QueueNext,
 	routes,
+	SESSION_NAME,
 } from "@uruk/contract";
 import type { Command } from "commander";
 import type { Ctx } from "../context.js";
@@ -12,10 +14,6 @@ import { emit, oneLine, table } from "../output.js";
 import { optionalSession, requireSession } from "../session.js";
 import { wakeRequest, wakeTargets } from "../wake.js";
 import { formatTicketList } from "./ticket/format.js";
-
-const DEFAULT_QUEUE = "main";
-/** `<harness>@<host>#<id>`: a session name as a queue target. */
-const SESSION_REF = /^[^@#]+@.+#\d+$/;
 
 interface PlaceOpts {
 	first?: boolean;
@@ -62,7 +60,7 @@ async function describe(ctx: Ctx, target: Target): Promise<string> {
 	if (target.via) {
 		return `${target.via.queue} (${target.via.session}'s queue)`;
 	}
-	if (!SESSION_REF.test(target.name)) return target.name;
+	if (!SESSION_NAME.test(target.name)) return target.name;
 	const { data } = await ctx.client.call(routes.listSessions, {
 		query: { all: "true" },
 	});

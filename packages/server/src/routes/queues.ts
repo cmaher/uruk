@@ -17,16 +17,10 @@ function placeOf(body: {
 
 /** Work queues; `:name` is a queue name or a session name. Mutations publish `queue` with the resolved name. */
 export function queueRoutes(mount: Mount, m: Managers): void {
-	const changed =
-		(): (({
-			params,
-		}: {
-			params: { name: string };
-		}) => () => ReturnType<typeof event>) =>
-		({ params }) => {
-			const name = m.queues.resolveQueue(params.name);
-			return () => event("queue", [name]);
-		};
+	const changed = ({ params }: { params: { name: string } }) => {
+		const name = m.queues.resolveQueue(params.name);
+		return () => event("queue", [name]);
+	};
 
 	mount(routes.listQueues, () => m.queues.names());
 	mount(routes.listQueueItems, ({ params, query }) =>
@@ -40,7 +34,7 @@ export function queueRoutes(mount: Mount, m: Managers): void {
 				by: body.session,
 				wakeHost: body.wake?.host,
 			}),
-		changed(),
+		changed,
 	);
 	mount(
 		routes.removeQueueItem,
@@ -48,12 +42,12 @@ export function queueRoutes(mount: Mount, m: Managers): void {
 			m.queues.remove(params.name, [params.ref]);
 			return m.queues.list(params.name);
 		},
-		changed(),
+		changed,
 	);
 	mount(
 		routes.rankQueueItem,
 		({ params, body }) =>
 			m.queues.move(params.name, params.ref, placeOf(body) as QueuePlace),
-		changed(),
+		changed,
 	);
 }

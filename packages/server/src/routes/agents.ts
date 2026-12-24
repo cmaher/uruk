@@ -1,5 +1,6 @@
 import {
 	routes,
+	SESSION_NAME,
 	type AgentSession as WireSession,
 	type AgentWorker as WireWorker,
 } from "@uruk/contract";
@@ -193,9 +194,6 @@ function sessionId(param: string): number {
 	}
 	return Number(param);
 }
-
-/** `<harness>@<host>#<id>`; anything else is a ticket ref. */
-const SESSION_NAME = /^[^@#\s]+@[^@#\s]+#(\d+)$/;
 
 /** The id of the session named `name`; not_found when the id is another session's. */
 function namedSession(m: Managers, name: string, id: number): number {

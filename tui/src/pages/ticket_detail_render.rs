@@ -81,7 +81,7 @@ fn render_loaded_detail(
     measure(table, chunks[3], target)
 }
 
-fn status_label(status: TicketStatus) -> &'static str {
+pub(super) fn status_label(status: TicketStatus) -> &'static str {
     match status {
         TicketStatus::Open => "○ Open",
         TicketStatus::InProgress => "◐ In progress",

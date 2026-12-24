@@ -1,5 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
-import type { QueueItem } from "@uruk/contract";
+import { DEFAULT_QUEUE, type QueueItem } from "@uruk/contract";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
@@ -11,10 +10,8 @@ import {
 import { AddForm } from "../components/AddForm.js";
 import { Loaded } from "../components/Loaded.js";
 import { RankList } from "../components/RankList.js";
-import type { Placement } from "../components/rank.js";
+import { type Placement, useOptimisticMove } from "../components/rank.js";
 import { StatusChip } from "../components/StatusChip.js";
-
-const DEFAULT_QUEUE = "main";
 
 /** The item with `id` moved before/after `target` in a plain ordered list. */
 export function moveItem<T extends { id: string }>(
@@ -65,7 +62,6 @@ function Counts({ item }: { item: QueueItem }) {
 export function QueuePage() {
 	const name = useParams().name ?? DEFAULT_QUEUE;
 	const navigate = useNavigate();
-	const queryClient = useQueryClient();
 	const [showClosed, setShowClosed] = useState(false);
 	const queues = useApiQuery("listQueues");
 	const input = {
@@ -77,34 +73,12 @@ export function QueuePage() {
 	const remove = useApiMutation("removeQueueItem");
 	const listKey = apiKey("listQueueItems", input);
 	// Optimistic: reorder the cached list at once, roll back if the server refuses.
-	const rank = useApiMutation("rankQueueItem", {
-		onMutate: async (req) => {
-			await queryClient.cancelQueries({ queryKey: listKey });
-			const previous = queryClient.getQueryData<QueueItem[]>(listKey);
-			const body = req.body;
-			const id = req.params?.ref;
-			if (previous && id && body) {
-				const [placement, target] =
-					"before" in body && body.before !== undefined
-						? (["before", body.before] as const)
-						: (["after", body.after ?? ""] as const);
-				queryClient.setQueryData(
-					listKey,
-					moveItem(previous, id, target, placement),
-				);
-			}
-			return { previous };
-		},
-		onError: (_e, _req, context) => {
-			if (context?.previous)
-				queryClient.setQueryData(listKey, context.previous);
-		},
-	});
-	const move = (id: string, target: string, placement: Placement) =>
-		rank.mutate({
-			params: { name, ref: id },
-			body: placement === "before" ? { before: target } : { after: target },
-		});
+	const move = useOptimisticMove<QueueItem>(
+		"rankQueueItem",
+		listKey,
+		moveItem,
+		{ name },
+	);
 	const names = (queues.data ?? []).map((q) => q.name);
 	if (!names.includes(name)) names.push(name);
 	return (

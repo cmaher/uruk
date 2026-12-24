@@ -29,6 +29,9 @@ export const agentWorkerSchema = z.object({
 });
 export type AgentWorker = z.infer<typeof agentWorkerSchema>;
 
+/** `<harness>@<host>#<id>`: a session name (anything else is a ticket ref or queue name). */
+export const SESSION_NAME = /^[^@#\s]+@[^@#\s]+#(\d+)$/;
+
 /** A registered harness session (Claude Code, Codex, agy) and what it holds. */
 export const agentSessionSchema = z.object({
 	/** The `#<n>` in its name; path parameter of the session routes. */

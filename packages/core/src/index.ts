@@ -1,5 +1,4 @@
 export type { Clock } from "./agents/presence.js";
-export { QUIET_AFTER_MS } from "./agents/presence.js";
 export { STREAM_STATES } from "./agents/streams.js";
 export type {
 	AgentWorker,
@@ -23,15 +22,14 @@ export {
 	TICKET_STATUSES,
 	TICKET_TYPES,
 } from "./model.js";
-export {
-	DEFAULT_QUEUE,
-	type LeafCounts,
-	type QueueEntryRef,
-	type QueueItem,
-	type QueueName,
-	type QueueNext,
-	type QueuePlace,
-	type SkippedItem,
+export type {
+	LeafCounts,
+	QueueEntryRef,
+	QueueItem,
+	QueueName,
+	QueueNext,
+	QueuePlace,
+	SkippedItem,
 } from "./queues.js";
 export { UI_SETTING_KEYS } from "./settings.js";
 export { testClock, testManagers } from "./testing.js";

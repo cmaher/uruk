@@ -3,6 +3,7 @@
  * A queue exists while it has items; closed tickets keep their item but are
  * hidden, and return in place when reopened.
  */
+import { SESSION_NAME } from "@uruk/contract";
 import type { MessageManager } from "./agents/messages.js";
 import type { Clock } from "./agents/presence.js";
 import type {
@@ -20,11 +21,7 @@ import { selectTree } from "./tickets/queries.js";
 import { CLOSED, externalIdSql } from "./tickets/rollups.js";
 import type { Ticket } from "./tickets/types.js";
 
-export const DEFAULT_QUEUE = "main";
-
 const RANK_SCOPE: RankScope = { table: "queue_item", parentColumn: "queue" };
-/** `<harness>@<host>#<id>`: a session name used as a queue ref. */
-const SESSION_REF = /^[^@#]+@.+#(\d+)$/;
 const QUEUE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /** Where an added or moved ticket goes; `first` is before the first visible item. */
@@ -108,13 +105,12 @@ export class QueueManager {
 	 * session is unknown or ended).
 	 */
 	resolveQueue(ref: string): string {
-		const match = SESSION_REF.exec(ref);
+		const match = SESSION_NAME.exec(ref);
 		if (!match) return requireQueueName(ref);
-		const id = Number(match[1]);
-		const session = this.sessions
-			.list({ includeStale: true })
-			.find((s) => s.id === id && s.name === ref);
-		if (!session) throw new UrukError("not_found", `session ${ref} not found`);
+		const session = this.sessions.get(Number(match[1]));
+		if (session.name !== ref || session.ended_at !== null) {
+			throw new UrukError("not_found", `session ${ref} not found`);
+		}
 		if (session.queue === null) {
 			throw new UrukError("invalid_argument", `session ${ref} has no queue`);
 		}
@@ -189,15 +185,10 @@ export class QueueManager {
 			const id = this.item(queue, ref);
 			const anchor = this.anchor(queue, place);
 			if (anchor === null) return;
+			// `first` on the first visible item is a no-op; naming an item as its own anchor
+			// is rank.ts's error.
 			const target = "before" in anchor ? anchor.before : anchor.after;
-			if (target === id) {
-				// `first` on the first visible item is a no-op; naming it as its own anchor is an error.
-				if ("first" in place) return;
-				throw new UrukError(
-					"invalid_argument",
-					"cannot move an item next to itself",
-				);
-			}
+			if ("first" in place && target === id) return;
 			this.placeNextTo(id, anchor);
 		})();
 		return this.list(queue);

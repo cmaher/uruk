@@ -5,9 +5,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Rect};
-use urukui::api::{LeafCounts, QueueItem, QueueName, Rank, TicketStatus};
+use urukui::api::{LeafCounts, QueueItem, QueueName, Rank};
 
 use super::plan_list::{id_width, message, push, show_error, table};
+use super::ticket_detail_render::status_label;
 use crate::cmd::{Cmd, FetchCmd};
 use crate::context::TuiContext;
 use crate::input::{FooterCommand, InputHandler, InputResult};
@@ -297,17 +298,6 @@ pub fn add_submitted(model: Model, queue: String, text: &str) -> (Model, Vec<Cmd
     (model, vec![Cmd::QueueOp(QueueOp::Add { queue, ticket })])
 }
 
-fn status_name(status: TicketStatus) -> &'static str {
-    match status {
-        TicketStatus::Open => "open",
-        TicketStatus::InProgress => "in progress",
-        TicketStatus::InReview => "in review",
-        TicketStatus::ToVerify => "to verify",
-        TicketStatus::Closed => "closed",
-        TicketStatus::Unknown => "unknown",
-    }
-}
-
 /// `ready/blocked/in progress/in review/stale/to verify` leaf counts.
 fn counts_cell(c: &LeafCounts) -> String {
     format!(
@@ -329,7 +319,7 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
             let columns = [
                 ("#", Constraint::Length(4)),
                 ("ID", id_width(items.iter().map(|i| i.id.as_str()), 8)),
-                ("Status", Constraint::Length(12)),
+                ("Status", Constraint::Length(13)),
                 ("Ready/blk/wip/rev/stale/ver", Constraint::Length(28)),
                 ("Title", Constraint::Fill(1)),
             ];
@@ -337,7 +327,7 @@ pub fn render(area: Rect, buf: &mut Buffer, ctx: &TuiContext, model: &Model) {
                 vec![
                     i.position.to_string(),
                     i.id.clone(),
-                    status_name(i.status).to_string(),
+                    status_label(i.status).to_string(),
                     counts_cell(&i.counts),
                     i.title.clone(),
                 ]
@@ -376,6 +366,7 @@ mod tests {
     use crate::pages::plan_list::buffer_text;
     use crate::update::update;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use urukui::api::TicketStatus;
 
     fn item(id: &str, position: u32) -> QueueItem {
         QueueItem {
@@ -447,7 +438,7 @@ mod tests {
         let text = buffer_text(&buf);
         for needle in [
             "u-2",
-            "in progress",
+            "In progress",
             "3/1/0/0/0/0",
             "Title u-3",
             "main (1/2)",

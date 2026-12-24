@@ -51,11 +51,15 @@ export function field(stdin: unknown, key: string): string {
 	return value;
 }
 
-/** A string field of a hook payload, or undefined when missing or empty. */
+/** A string field of a hook payload, or undefined when absent, null or empty; another type throws. */
 export function optionalField(stdin: unknown, key: string): string | undefined {
-	try {
-		return field(stdin, key);
-	} catch {
-		return undefined;
+	const value =
+		typeof stdin === "object" && stdin !== null
+			? (stdin as Record<string, unknown>)[key]
+			: undefined;
+	if (value === undefined || value === null || value === "") return undefined;
+	if (typeof value !== "string") {
+		throw new Error(`hook input \`${key}\` is not a string`);
 	}
+	return value;
 }

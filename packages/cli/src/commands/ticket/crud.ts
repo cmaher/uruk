@@ -164,7 +164,7 @@ export function registerTicketCrud(ticket: Command, ctx: Ctx): void {
 		exclusive(updateCmd, field, `no-${field}`);
 	}
 	updateCmd.action(async (id: string, opts: UpdateOpts) => {
-		if (opts.worker !== undefined && opts.status === undefined) {
+		if (opts.worker !== undefined && opts.status !== "in_progress") {
 			throw new UsageError(WORKER_STATUS_MSG);
 		}
 		await update(
@@ -390,9 +390,6 @@ async function update(
 	body: UpdateTicketRequest,
 ): Promise<Ticket> {
 	const wantsWorker = body.worker !== undefined || body.no_worker === true;
-	if (wantsWorker && body.status !== "in_progress") {
-		throw new UsageError(WORKER_STATUS_MSG);
-	}
 	const session = wantsWorker
 		? { id: await requireSession(ctx) }
 		: body.status === undefined

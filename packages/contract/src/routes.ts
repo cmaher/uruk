@@ -1,6 +1,5 @@
 import type { z } from "zod";
 import {
-	agentMessageSchema,
 	agentSessionListResponse,
 	agentSessionSchema,
 	agentWorkerSchema,
@@ -194,7 +193,7 @@ export const routes = {
 		response: viewSchema,
 	},
 
-	/** Queues with at least one visible item. */
+	/** Queues with items, with their visible counts (all closed: 0). */
 	listQueues: {
 		method: "GET",
 		path: "/api/queues",

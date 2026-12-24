@@ -42,23 +42,30 @@ export function reorder<T extends Ranked>(
 	});
 }
 
-type RankRoute = "rankTicket" | "rankFeature" | "rankRoadmap" | "rankView";
+type RankRoute =
+	| "rankTicket"
+	| "rankFeature"
+	| "rankRoadmap"
+	| "rankView"
+	| "rankQueueItem";
 
 /**
- * Optimistic rank: reorders the cached list under `listKey` at once, rolls it
- * back if the server refuses (the MutationCache toasts the error), and
- * refetches on success.
+ * Optimistic move: `apply`s the move to the cached list under `listKey` at
+ * once, rolls it back if the server refuses (the MutationCache toasts the
+ * error), and refetches on success. `params` are the route's path parameters
+ * besides the item's `ref`.
  */
-export function useOptimisticRank<T extends Ranked>(
+export function useOptimisticMove<T>(
 	route: RankRoute,
 	listKey: QueryKey,
-	sameGroup: (a: T, b: T) => boolean,
+	apply: (items: T[], id: string, target: string, placement: Placement) => T[],
+	params: Record<string, string> = {},
 ) {
 	const queryClient = useQueryClient();
 	const mutation = useApiMutation(route, {
 		onMutate: async (input: {
 			params?: Record<string, string>;
-			body?: { before: string } | { after: string };
+			body?: { before?: string; after?: string };
 		}) => {
 			await queryClient.cancelQueries({ queryKey: listKey });
 			const previous = queryClient.getQueryData<T[]>(listKey);
@@ -66,12 +73,12 @@ export function useOptimisticRank<T extends Ranked>(
 			const body = input.body;
 			if (previous && id && body) {
 				const [placement, target] =
-					"before" in body
+					body.before !== undefined
 						? (["before", body.before] as const)
-						: (["after", body.after] as const);
+						: (["after", body.after ?? ""] as const);
 				queryClient.setQueryData(
 					listKey,
-					reorder(previous, sameGroup, id, target, placement),
+					apply(previous, id, target, placement),
 				);
 			}
 			return { previous };
@@ -83,7 +90,18 @@ export function useOptimisticRank<T extends Ranked>(
 	});
 	return (id: string, target: string, placement: Placement) =>
 		mutation.mutate({
-			params: { ref: id },
+			params: { ...params, ref: id },
 			body: placement === "before" ? { before: target } : { after: target },
 		});
+}
+
+/** `useOptimisticMove` for a ranked list: reorders `id` among its `sameGroup` siblings. */
+export function useOptimisticRank<T extends Ranked>(
+	route: Exclude<RankRoute, "rankQueueItem">,
+	listKey: QueryKey,
+	sameGroup: (a: T, b: T) => boolean,
+) {
+	return useOptimisticMove<T>(route, listKey, (items, id, target, placement) =>
+		reorder(items, sameGroup, id, target, placement),
+	);
 }

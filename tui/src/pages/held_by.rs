@@ -1,4 +1,4 @@
-//! The "Held by" line of the ticket detail page, worded like the CLI's:
+//! The "Held by" line of the ticket detail page, worded like the CLI's, except that it never shows `· no worker` (see `build`):
 //! `claude@mini#350 (last seen 1m ago) · worker w3 (Explore, active 2m ago)`.
 
 use crate::context::TuiContext;
