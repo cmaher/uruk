@@ -26,7 +26,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | Command | Purpose |
 |---|---|
 | `uruk ticket list` | Open top-level tickets in the cwd's project |
-| `uruk ticket list --status open,in_progress` | Status filter (comma list): open, in_progress, in_review, closed |
+| `uruk ticket list --status open,in_progress` | Status filter (comma list): open, in_progress, in_review, to_verify, closed |
 | `uruk ticket list --type design` | Type filter |
 | `uruk ticket list -p <key>[,<key>]` | Specific project(s) |
 | `uruk ticket list --all` | Every project |
@@ -44,7 +44,7 @@ Tickets live in **uruk**: `uruk ticket …` talks to the per-user `uruk-server` 
 | Key | Values |
 |---|---|
 | `project` | keys (no implicit cwd project in query mode) |
-| `status` | open, in_progress, in_review, closed, `all` (default open,in_progress,in_review) |
+| `status` | open, in_progress, in_review, to_verify, closed, `all` (default open,in_progress,in_review) |
 | `type`, `prio`/`priority` | `prio:<=1`, `prio:0,1`, `>N`, `<N`, `>=N` |
 | `feature`, `parent`, `repo` | refs or `none` (`parent:none` = top-level) |
 | `under` | all descendants of a ticket |
@@ -71,13 +71,14 @@ A bad query is exit 1 `invalid_argument` with `(at S-E)` spans and `^` markers u
 
 | Command | Purpose |
 |---|---|
-| `uruk ticket update <id> --status in_progress` | Start work; inside an agent session (Claude Code, Codex, agy with uruk hooks) it also claims the ticket for that session (a ticket a live session holds is a `conflict` naming the holder; `--force` takes it). `closed` and moving back to `open` release the claim, `in_review` keeps it |
+| `uruk ticket update <id> --status in_progress` | Start work; inside an agent session (Claude Code, Codex, agy with uruk hooks) it also claims the ticket for that session (a ticket a live session holds is a `conflict` naming the holder; `--force` takes it). `to_verify`, `closed` and moving back to `open` release the claim, `in_review` keeps it |
 | `uruk ticket claim <id> [--force]` / `release <id>` | Claim or release without a status change (only inside an agent session; exit 2 otherwise; releasing an unheld ticket prints `<id> was not held`). `ticket show` prints `Held by: <name> (last seen Nm ago[, stale])` |
 | `uruk agent ls [--all]` | Live agent sessions (`--all`: stale too) with what each holds |
-| `uruk agent streams [-p key] [--mermaid]` | Work streams in flight: epics with claimed or in_progress/in_review work, plus idle sessions; `--mermaid` prints each as a flowchart |
+| `uruk agent streams [-p key] [--mermaid]` | Work streams in flight: epics with claimed or in_progress/in_review/to_verify work, plus idle sessions; `--mermaid` prints each as a flowchart |
 | `uruk agent send <to> "<text>"` | Mail a session (`claude@laptop#3`, see `agent ls`) or a ticket (`gs-12`: delivered to whoever holds it, or its next claimer; mail to a ticket you hold yourself comes back to you on your next beat). Sent from the calling session, else as a human. Ended sessions and closed tickets get no mail. Text starting with `-`: `uruk agent send <to> -- "<text>"` |
 | `uruk agent inbox [--all]` | The calling session's unread mail (`--all`: read too); inside an agent session only. Hooks also inject up to 3 pending messages as `[uruk mail] from <name\|human> re <ticket>: …` on start and each beat, marking them read |
-| `uruk ticket update <id> --status in_review` | PR up, waiting on CI or merge |
+| `uruk ticket update <id> --status in_review` | PR up, waiting on CI or merge (you still own it; the claim stays) |
+| `uruk ticket update <id> --status to_verify` | Work done, a human must check it (tests pass, PR merged or branch pushed, nothing left for the agent); releases your claim. Never close a to_verify ticket yourself: the human closes it or sends it back to `open` |
 | `uruk ticket close <id>` / `open <id>` | Close / reopen (`close --force` with open children) |
 | `uruk ticket update <id> --title … --body … --priority … --type …` | Edit fields |
 | `uruk ticket update <id> --parent <id>` / `--unparent` | Re-parent / detach |

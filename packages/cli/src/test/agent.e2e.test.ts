@@ -26,6 +26,34 @@ async function register(client: Client, id: string, pid = process.pid) {
 	return data;
 }
 
+test("to_verify inside a session releases the claim and shows in ticket show", async () => {
+	const { json } = e2e();
+	const client = new Client(new SocketTransport(e2e().socketPath));
+	await json(["project", "add", "gs"]);
+	const id = (await json<TicketDetail>(["ticket", "create", "A", "-p", "gs"]))
+		.id;
+	await register(client, "tv");
+	const held = await json<TicketDetail>([
+		"ticket",
+		"update",
+		id,
+		"--status",
+		"in_progress",
+	]);
+	expect(held.claim).not.toBeNull();
+	const done = await json<TicketDetail>([
+		"ticket",
+		"update",
+		id,
+		"--status",
+		"to_verify",
+	]);
+	expect(done.status).toBe("to_verify");
+	expect(done.claim).toBeNull();
+	const shown = await json<TicketDetail>(["ticket", "show", id]);
+	expect([shown.status, shown.claim]).toEqual(["to_verify", null]);
+});
+
 test("status changes claim only inside a session; claim, release, show and agent ls", async () => {
 	const { json, run, socketPath } = e2e();
 	const client = new Client(new SocketTransport(socketPath));
