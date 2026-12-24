@@ -72,6 +72,20 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 					)
 				: [],
 	);
+	// Binding changes what the queue's clients show for the session's queue.
+	mount(
+		routes.bindSessionQueue,
+		({ params, body }) =>
+			withClaims(m.queues.bind(sessionId(params.id), body.queue)),
+		({ params }) => {
+			const before = m.sessions.get(sessionId(params.id)).queue;
+			return (data) =>
+				event(
+					"queue",
+					[data.queue ?? before].filter((q) => q !== null),
+				);
+		},
+	);
 	mount(
 		routes.endSession,
 		({ params }) => withClaims(m.sessions.end(sessionId(params.id))),

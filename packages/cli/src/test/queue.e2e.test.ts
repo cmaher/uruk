@@ -1,5 +1,14 @@
-import type { QueueItem, QueueNext, TicketDetail } from "@uruk/contract";
+import {
+	type AgentSession,
+	type QueueItem,
+	type QueueNext,
+	routes,
+	type TicketDetail,
+} from "@uruk/contract";
 import { expect, test } from "vitest";
+import { Client } from "../client.js";
+import { localHost } from "../session.js";
+import { SocketTransport } from "../transport.js";
 import { useE2e } from "./harness.js";
 
 const e2e = useE2e();
@@ -162,4 +171,71 @@ test("usage errors exit 2; server errors exit 1", async () => {
 	expect((await run(["queue", "add", b])).stderr).toContain(
 		"error[invalid_argument]",
 	);
+});
+
+async function register(client: Client, id: string, pid: number) {
+	const { data } = await client.call(routes.registerSession, {
+		body: {
+			harness: "claude",
+			harness_session_id: id,
+			host: localHost(),
+			pid,
+			cwd: "/w",
+		},
+	});
+	return data;
+}
+
+test("use binds the calling session; its queue is the default; session names address another agent's queue and mail it", async () => {
+	const { make, json, run } = await setup();
+	const client = new Client(new SocketTransport(e2e().socketPath));
+	const a = await make("A");
+	const b = await make("B");
+
+	// A plain shell is not a session.
+	expect((await run(["queue", "use", "mine"])).code).toBe(2);
+
+	const me = await register(client, "me", process.pid);
+	const other = await register(client, "other", 999_999);
+	await client.call(routes.bindSessionQueue, {
+		params: { id: String(other.id) },
+		body: { queue: "theirs" },
+	});
+
+	expect((await run(["queue", "use"])).code).toBe(2);
+	expect((await run(["queue", "use", "x", "--none"])).code).toBe(2);
+	expect((await run(["queue", "use", "mine"])).stdout).toBe(
+		`Session ${me.name} now uses queue mine.\n`,
+	);
+	const agents = await json<AgentSession[]>(["agent", "ls"]);
+	expect(agents.map((s) => s.queue)).toEqual(["mine", "theirs"]);
+	expect((await run(["agent", "ls"])).stdout).toMatch(
+		/SESSION +LAST SEEN +WHERE +QUEUE +HOLDS/,
+	);
+
+	// Default queue is the bound one.
+	await json(["queue", "add", a]);
+	expect(
+		ids(await json<QueueItem[]>(["queue", "list", "--queue", "mine"])),
+	).toEqual([a]);
+	expect(await json(["queue", "queues"])).toEqual([{ name: "mine", items: 1 }]);
+	expect(ids((await json<QueueNext>(["queue", "next"])).ready)).toEqual([a]);
+
+	// Another agent's queue by session name: mails it, naming the sender.
+	await json(["queue", "add", b, "--queue", other.name]);
+	expect(
+		ids(await json<QueueItem[]>(["queue", "list", "--queue", other.name])),
+	).toEqual([b]);
+	const inbox = await client.call(routes.sessionInbox, {
+		params: { id: String(other.id) },
+	});
+	expect(inbox.data.map((m) => m.body)).toEqual([
+		`${b} added to your queue theirs by ${me.name}`,
+	]);
+
+	// Unbinding falls back to main.
+	expect((await run(["queue", "use", "--none"])).stdout).toBe(
+		`Session ${me.name} is no longer bound to a queue.\n`,
+	);
+	expect(await json<QueueItem[]>(["queue", "list"])).toEqual([]);
 });

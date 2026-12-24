@@ -4,6 +4,7 @@ import type { Ctx } from "../context.js";
 import { UsageError } from "../errors.js";
 import { nonEmpty } from "../options.js";
 import { emit, oneLine, table } from "../output.js";
+import { optionalSession, requireSession } from "../session.js";
 import { formatTicketList } from "./ticket/format.js";
 
 const DEFAULT_QUEUE = "main";
@@ -15,9 +16,13 @@ interface PlaceOpts {
 	queue?: string;
 }
 
-/** The queue to use: `--queue` (a queue name or a session name), else `main`. */
-async function queueOf(_ctx: Ctx, opts: PlaceOpts): Promise<string> {
-	return opts.queue ?? DEFAULT_QUEUE;
+/**
+ * The queue to use: `--queue` (a queue name or a session name), else the
+ * calling session's bound queue, else `main`.
+ */
+async function queueOf(ctx: Ctx, opts: PlaceOpts): Promise<string> {
+	if (opts.queue !== undefined) return opts.queue;
+	return (await optionalSession(ctx))?.queue ?? DEFAULT_QUEUE;
 }
 
 /** The placement flags as a body fragment; `required` makes none a usage error. More than one always is. */
@@ -76,8 +81,10 @@ export function registerQueue(program: Command, ctx: Ctx): void {
 	)
 		.argument("<ids...>", "ticket IDs")
 		.action(async (ids: string[], opts: PlaceOpts) => {
-			const body = { tickets: ids, ...placement(opts, false) };
-			const name = await queueOf(ctx, opts);
+			const place = placement(opts, false);
+			const session = await optionalSession(ctx);
+			const name = opts.queue ?? session?.queue ?? DEFAULT_QUEUE;
+			const body = { tickets: ids, ...place, session: session?.id };
 			const reply = await ctx.client.call(routes.addQueueItems, {
 				params: { name },
 				body,
@@ -152,6 +159,29 @@ export function registerQueue(program: Command, ctx: Ctx): void {
 				params: { name: await queueOf(ctx, opts) },
 			});
 			emit(ctx.format(), reply, formatNext);
+		});
+
+	queue
+		.command("use")
+		.description(
+			"Bind the calling agent session to a queue (--none unbinds); its queue commands and start hook then use it",
+		)
+		.argument("[name]", "queue name")
+		.option("--none", "unbind the session")
+		.action(async (name: string | undefined, opts: { none?: boolean }) => {
+			if ((name === undefined) === (opts.none !== true)) {
+				throw new UsageError("pass a queue name or --none");
+			}
+			const id = await requireSession(ctx);
+			const reply = await ctx.client.call(routes.bindSessionQueue, {
+				params: { id: String(id) },
+				body: { queue: name ?? null },
+			});
+			emit(ctx.format(), reply, (s) =>
+				s.queue === null
+					? `Session ${s.name} is no longer bound to a queue.`
+					: `Session ${s.name} now uses queue ${s.queue}.`,
+			);
 		});
 
 	queue

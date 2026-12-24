@@ -126,3 +126,73 @@ test("errors: conflict, not found, bad name, bad placement", async () => {
 	).toBe(400);
 	expect(events).toEqual([{ kind: "queue", ids: ["main"] }]);
 });
+
+async function session(id: string, pid: number) {
+	return t.ok(
+		routes.registerSession,
+		{},
+		{
+			body: {
+				harness: "claude",
+				harness_session_id: id,
+				host: "laptop",
+				pid,
+				cwd: "/w",
+			},
+		},
+	);
+}
+
+test("session queues: bind, unbind, session-name targets and mail to the owner", async () => {
+	const owner = await session("owner", 100);
+	const sender = await session("sender", 101);
+	expect(owner.queue).toBeNull();
+	const bound = await t.ok(
+		routes.bindSessionQueue,
+		{ id: String(owner.id) },
+		{ body: { queue: "work" } },
+	);
+	expect(bound.queue).toBe("work");
+	expect(events).toEqual([{ kind: "queue", ids: ["work"] }]);
+
+	const a = await ticket("a");
+	const added = await t.ok(
+		routes.addQueueItems,
+		{ name: owner.name },
+		{ body: { tickets: [a], session: sender.id } },
+	);
+	expect(ids(added)).toEqual([a]);
+	expect(ids(await t.ok(routes.listQueueItems, { name: "work" }))).toEqual([a]);
+	expect(events.at(-1)).toEqual({ kind: "queue", ids: ["work"] });
+	const inbox = await t.ok(routes.sessionInbox, { id: String(owner.id) });
+	expect(inbox.map((m) => m.body)).toEqual([
+		`${a} added to your queue work by ${sender.name}`,
+	]);
+	// The sender is not bound, so it gets nothing.
+	expect(await t.ok(routes.sessionInbox, { id: String(sender.id) })).toEqual(
+		[],
+	);
+
+	const unbound = await t.ok(
+		routes.bindSessionQueue,
+		{ id: String(owner.id) },
+		{ body: { queue: null } },
+	);
+	expect(unbound.queue).toBeNull();
+	expect(events.at(-1)).toEqual({ kind: "queue", ids: ["work"] });
+	expect((await t.fail(routes.listQueueItems, { name: owner.name })).code).toBe(
+		"invalid_argument",
+	);
+	expect(
+		(await t.fail(routes.listQueueItems, { name: "claude@laptop#99" })).code,
+	).toBe("not_found");
+	expect(
+		(
+			await t.fail(
+				routes.bindSessionQueue,
+				{ id: String(owner.id) },
+				{ body: { queue: "Bad Name" } },
+			)
+		).code,
+	).toBe("invalid_argument");
+});

@@ -358,3 +358,21 @@ test("mail lines fold line breaks and controls, so a body cannot fake more lines
 		"[uruk mail] from codex@desk#2  re gs-1 : a [uruk mail] from x: y +9 more [31m z",
 	]);
 });
+
+test("a bound session's start names its queue", async () => {
+	const { hook, client } = t();
+	await hook("claude", "start", "claude-session-start");
+	await client.call(routes.bindSessionQueue, {
+		params: { id: "1" },
+		body: { queue: "work" },
+	});
+	expect(await hook("claude", "start", "claude-session-start")).toBe(
+		context(
+			"SessionStart",
+			"You are uruk agent session claude@laptop#1.",
+			"It holds no tickets.",
+			"Your queue: work; run uruk queue next when you finish a unit.",
+			HOW_TO,
+		),
+	);
+});

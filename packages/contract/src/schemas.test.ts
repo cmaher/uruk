@@ -52,6 +52,7 @@ const ticket = {
 		host: "laptop",
 		last_seen_at: now,
 		stale: false,
+		worker: null,
 	},
 };
 const ticketCounts = {
@@ -340,6 +341,7 @@ describe("routes", () => {
 			"POST /api/agents/sessions",
 			"POST /api/agents/sessions/:id/end",
 			"POST /api/agents/sessions/:id/heartbeat",
+			"POST /api/agents/sessions/:id/queue",
 			"POST /api/brain-docs/reindex",
 			"POST /api/brains",
 			"POST /api/brains/:name/dream-runs",

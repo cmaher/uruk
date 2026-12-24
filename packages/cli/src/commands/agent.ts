@@ -45,7 +45,8 @@ export function formatSessions(
 		s.name,
 		minutesAgo(s.last_seen_at, now) + (s.stale ? " (stale)" : ""),
 		s.repo ? `${s.project}/${s.repo}${s.branch ? `@${s.branch}` : ""}` : s.cwd,
+		s.queue ?? "-",
 		s.claims.map((c) => c.id).join(", ") || "-",
 	]);
-	return `${table(["SESSION", "LAST SEEN", "WHERE", "HOLDS"], rows)}\n\n${sessions.length} session(s)`;
+	return `${table(["SESSION", "LAST SEEN", "WHERE", "QUEUE", "HOLDS"], rows)}\n\n${sessions.length} session(s)`;
 }

@@ -64,6 +64,8 @@ const PLACE_ERROR = "at most one of first/before/after is allowed";
 export const addQueueItemsRequest = z
 	.strictObject({
 		tickets: z.array(z.string().min(1)).min(1),
+		/** The calling session: named as the sender in the owner's mail, and not mailed itself. */
+		session: z.number().int().positive().optional(),
 		first: z.literal(true).optional(),
 		before: z.string().min(1).optional(),
 		after: z.string().min(1).optional(),
@@ -86,3 +88,8 @@ export const rankQueueItemRequest = z
 			[b.first, b.before, b.after].filter((v) => v !== undefined).length === 1,
 		{ error: "exactly one of first/before/after is required" },
 	);
+
+/** Binds the session to a queue (a name), or unbinds it with null. */
+export const bindSessionQueueRequest = z.strictObject({
+	queue: z.string().min(1).nullable(),
+});

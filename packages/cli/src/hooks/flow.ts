@@ -179,6 +179,11 @@ function startLines(session: AgentSession): string[] {
 	return [
 		`You are uruk agent session ${session.name}.`,
 		holding(session.claims),
+		...(session.queue === null
+			? []
+			: [
+					`Your queue: ${session.queue}; run uruk queue next when you finish a unit.`,
+				]),
 		'Setting a ticket in_progress (`uruk ticket update <id> --status in_progress`) claims it; `uruk ticket claim <id>` claims without a status change; `uruk agent ls` shows who holds what; `uruk agent send <ticket|session> "..."` mails a ticket\'s holder or a session.',
 	];
 }

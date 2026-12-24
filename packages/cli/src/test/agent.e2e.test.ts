@@ -115,7 +115,7 @@ test("status changes claim only inside a session; claim, release, show and agent
 		[other.name, []],
 	]);
 	const text = (await run(["agent", "ls"])).stdout;
-	expect(text).toMatch(/^SESSION +LAST SEEN +WHERE +HOLDS$/m);
+	expect(text).toMatch(/^SESSION +LAST SEEN +WHERE +QUEUE +HOLDS$/m);
 	expect(text).toContain(`${a}, ${b}`);
 	expect(text).toContain("2 session(s)");
 

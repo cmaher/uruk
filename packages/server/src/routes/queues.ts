@@ -36,7 +36,9 @@ export function queueRoutes(mount: Mount, m: Managers): void {
 	mount(
 		routes.addQueueItems,
 		({ params, body }) =>
-			m.queues.add(params.name, body.tickets, placeOf(body)),
+			m.queues.add(params.name, body.tickets, placeOf(body), {
+				by: body.session,
+			}),
 		changed(),
 	);
 	mount(

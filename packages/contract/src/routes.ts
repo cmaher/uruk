@@ -72,6 +72,7 @@ import {
 } from "./projects.js";
 import {
 	addQueueItemsRequest,
+	bindSessionQueueRequest,
 	listQueueItemsQuery,
 	queueItemListResponse,
 	queueNameListResponse,
@@ -588,6 +589,13 @@ export const routes = {
 		method: "POST",
 		path: "/api/agents/sessions/:id/heartbeat",
 		response: heartbeatResponse,
+	},
+	/** Binds the session to a queue, or unbinds it (`queue: null`). */
+	bindSessionQueue: {
+		method: "POST",
+		path: "/api/agents/sessions/:id/queue",
+		body: bindSessionQueueRequest,
+		response: agentSessionSchema,
 	},
 	/** Ends the session and releases its claims. */
 	endSession: {

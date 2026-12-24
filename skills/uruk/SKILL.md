@@ -112,9 +112,12 @@ uruk queue move <id> (--first | --before <id> | --after <id>)      # exactly one
 uruk queue list|ls [--all]                                          # POS ID STATUS READY BLOCKED WORKING VERIFY TITLE; --all adds closed
 uruk queue next                                                     # read-only: nothing is claimed
 uruk queue queues                                                   # names and item counts
+uruk queue use <name> | --none                                      # bind (unbind) the calling session to a queue
 ```
 
 Closed tickets are hidden from `list` and skipped by `next`, and return in place when reopened.
+
+**Session queues:** `uruk queue use <name>` binds the calling agent session to a queue; every `uruk queue` command without `--queue` then uses it (else `main`), and the session start hook names it ("Your queue: ..."). `uruk agent ls` shows each session's QUEUE. `--queue` also takes a session name: "add this to <agent>'s queue" is `uruk queue add <id> --queue <session name>` (e.g. `claude@mini#350`). The bound session gets mail ("<ids> added to your queue <q> by <sender>"), shown by its next heartbeat or `uruk agent inbox`; an add by that session itself sends none.
 
 **Orchestrator loop:** when the user says "add X to the queue", run `uruk queue add X`. After finishing a unit, run `uruk queue next`: it names the first item with ready work and lists all its ready tickets (work them, in parallel when independent), then "Skipped:" items with why (`to_verify`, blocked, in progress, or "all done, close it?"). Tell the user about skipped `to_verify` items, since a human has to check them. `next` never claims; claim tickets as usual.
 
