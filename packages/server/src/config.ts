@@ -16,6 +16,8 @@ export interface ServerConfig {
 	httpHost: string;
 	/** `[remote]`: the CLI talks to this server instead of the local one; uruk-server ignores it. */
 	remote?: { url: string };
+	/** `[agents] wake_idle` (default true): the CLI wakes idle Rex sessions on new mail or queue work. */
+	wakeIdle: boolean;
 }
 
 const configFile = z.strictObject({
@@ -24,6 +26,7 @@ const configFile = z.strictObject({
 	http_port: z.int().min(1).max(65535).optional(),
 	http_host: z.string().min(1).optional(),
 	remote: z.strictObject({ url: z.string().min(1) }).optional(),
+	agents: z.strictObject({ wake_idle: z.boolean().optional() }).optional(),
 });
 
 /**
@@ -43,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		dbPath: configPath(home, file.db_path ?? "uruk.db"),
 		...(file.http_port === undefined ? {} : { httpPort: file.http_port }),
 		httpHost,
+		wakeIdle: file.agents?.wake_idle ?? true,
 		...(file.remote === undefined ? {} : { remote: file.remote }),
 	};
 }

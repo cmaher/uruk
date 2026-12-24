@@ -24,6 +24,7 @@ test("defaults to ~/.uruk without URUK_HOME", () => {
 			socketPath: join(home, ".uruk", "server.sock"),
 			dbPath: join(home, ".uruk", "uruk.db"),
 			httpHost: "127.0.0.1",
+			wakeIdle: true,
 		});
 	} finally {
 		vi.unstubAllEnvs();
@@ -36,6 +37,7 @@ test("URUK_HOME relocates everything when config.toml is absent", () => {
 		socketPath: join(home, "server.sock"),
 		dbPath: join(home, "uruk.db"),
 		httpHost: "127.0.0.1",
+		wakeIdle: true,
 	});
 });
 
@@ -127,4 +129,13 @@ test.each([
 		message = (err as Error).message;
 	}
 	expect(message).toMatch(/^invalid config .*: .+ at line 2, column \d+$/);
+});
+
+test("[agents] wake_idle defaults to true and can be turned off", () => {
+	const path = join(home, "config.toml");
+	expect(loadConfig({ URUK_HOME: home }).wakeIdle).toBe(true);
+	writeFileSync(path, "[agents]\nwake_idle = false\n");
+	expect(loadConfig({ URUK_HOME: home }).wakeIdle).toBe(false);
+	writeFileSync(path, '[agents]\nwake_idle = "no"\n');
+	expect(() => loadConfig({ URUK_HOME: home })).toThrow("invalid config");
 });

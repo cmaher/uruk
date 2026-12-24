@@ -55,6 +55,7 @@ export async function runHook(
 				env.deps?.ancestry ??
 				(async () => psAncestry(ancestors(process.pid, await psTable()))),
 			branch: env.deps?.branch ?? gitBranch,
+			env: env.deps?.env ?? process.env,
 			warn: (err) => logFailure(env.home, `${harness} ${event}`, err),
 		});
 		return adapter.render(input, lines);

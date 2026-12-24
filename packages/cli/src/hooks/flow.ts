@@ -23,6 +23,8 @@ export interface FlowDeps {
 	ancestry(): Promise<Proc[]>;
 	/** The checked-out branch of a directory, or null. */
 	branch(cwd: string): Promise<string | null>;
+	/** The harness process's environment: `REX_BLOCK`/`REX_SERVER` locate its Rex pane. */
+	env: NodeJS.ProcessEnv;
 	/** Records a failure the event survives (hook.log). */
 	warn(err: unknown): void;
 }
@@ -213,9 +215,15 @@ async function register(
 			cwd: input.cwd,
 			repo,
 			branch: repo ? await deps.branch(input.cwd) : undefined,
+			rex_block: nonEmpty(deps.env.REX_BLOCK),
+			rex_server: nonEmpty(deps.env.REX_SERVER),
 		},
 	});
 	return data;
+}
+
+function nonEmpty(value: string | undefined): string | undefined {
+	return value === undefined || value === "" ? undefined : value;
 }
 
 /** The session (not ended) for this harness session id on this host, or null. */

@@ -75,6 +75,20 @@ test("re-running start for the same Claude session reuses it and lists what it h
 	expect((await sessions(client)).map((s) => s.id)).toEqual([1]);
 });
 
+test("start records REX_BLOCK and REX_SERVER; unset or empty values are omitted", async () => {
+	const { hook, client, env } = t();
+	env.REX_BLOCK = "block:9";
+	env.REX_SERVER = "mini";
+	await hook("claude", "start", "claude-session-start");
+	const [rex] = await sessions(client);
+	expect([rex?.rex_block, rex?.rex_server]).toEqual(["block:9", "mini"]);
+	env.REX_BLOCK = "";
+	delete env.REX_SERVER;
+	await hook("claude", "start", "claude-session-start");
+	const [plain] = await sessions(client);
+	expect([plain?.rex_block, plain?.rex_server]).toEqual([null, null]);
+});
+
 test("UserPromptSubmit and PostToolUse heartbeat silently", async () => {
 	const { hook, client } = t();
 	await hook("claude", "start", "claude-session-start");
@@ -177,6 +191,7 @@ test("a revived session is told it lapsed, what it still holds, then its mail", 
 			host: "laptop",
 			ancestry: async () => [],
 			branch: async () => null,
+			env: {},
 			warn: (err) => {
 				throw err;
 			},
@@ -319,6 +334,7 @@ async function beatWith(
 			host: "laptop",
 			ancestry,
 			branch: async () => null,
+			env: {},
 			warn: (err) => warnings.push(String(err)),
 		},
 	);

@@ -26,6 +26,8 @@ export interface HookTest {
 	/** Runs the hook with `fixture` as stdin (its `/work` paths become `work`). */
 	hook(harness: string, event: string, fixture: string): Promise<string>;
 	stop(): Promise<void>;
+	/** The harness process's environment the hooks see (empty: not in Rex). */
+	env: NodeJS.ProcessEnv;
 	/** Moves the fake harness process to `pid` (a resumed conversation). */
 	setHarnessPid(pid: number): void;
 }
@@ -52,6 +54,7 @@ export function useHookTest(processName: string): () => HookTest {
 			body: { name: "app", path: "." },
 		});
 		let harnessPid = HARNESS_PID;
+		const harnessEnv: NodeJS.ProcessEnv = {};
 		const env = (fixture: string): HookEnv => ({
 			client: () => client,
 			stdin: async () => fixtureText(fixture, work),
@@ -64,12 +67,14 @@ export function useHookTest(processName: string): () => HookTest {
 					{ pid: 1000, name: "login" },
 				],
 				branch: async () => "main",
+				env: harnessEnv,
 			},
 		});
 		current = {
 			home,
 			work,
 			client,
+			env: harnessEnv,
 			hook: (harness, event, fixture) => runHook(harness, event, env(fixture)),
 			setHarnessPid(pid) {
 				harnessPid = pid;

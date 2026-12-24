@@ -10,6 +10,7 @@ import { UsageError } from "../errors.js";
 import { nonEmpty } from "../options.js";
 import { emit, oneLine, table } from "../output.js";
 import { optionalSession, requireSession } from "../session.js";
+import { wakeTargets } from "../wake.js";
 import { formatTicketList } from "./ticket/format.js";
 
 const DEFAULT_QUEUE = "main";
@@ -139,6 +140,7 @@ export function registerQueue(program: Command, ctx: Ctx): void {
 				reply,
 				() => `Added ${ids.join(", ")} to queue ${label}.`,
 			);
+			await wakeTargets(reply.data.wake);
 		});
 
 	withQueue(queue.command("remove"))
