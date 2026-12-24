@@ -1,5 +1,12 @@
 export type { Clock } from "./agents/presence.js";
+export { QUIET_AFTER_MS } from "./agents/presence.js";
 export { STREAM_STATES } from "./agents/streams.js";
+export type {
+	AgentWorker,
+	ListedWorker,
+	ListWorkers,
+	StartWorker,
+} from "./agents/workers.js";
 export { type Db, openDatabase } from "./db.js";
 export { ERROR_CODES, UrukError } from "./errors.js";
 export { createManagers, type Managers } from "./managers.js";

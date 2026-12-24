@@ -89,6 +89,10 @@ export interface UpdateTicket {
 	 * it, closed releases the claim (closing releases it without one too).
 	 */
 	sessionId?: number | undefined;
+	/** With `sessionId` and in_progress: the session's worker on the ticket (name or agent id). */
+	worker?: string | undefined;
+	/** With `sessionId` and in_progress: clear the ticket's worker. */
+	noWorker?: boolean | undefined;
 }
 
 export interface ListTickets {

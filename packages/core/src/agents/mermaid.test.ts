@@ -11,6 +11,7 @@ function claim(session: number, stale = false): TicketClaim {
 		host: "laptop",
 		last_seen_at: "2026-01-01T00:00:00.000Z",
 		stale,
+		worker: null,
 	};
 }
 

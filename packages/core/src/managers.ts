@@ -4,6 +4,7 @@ import { MessageManager } from "./agents/messages.js";
 import { type Clock, systemClock } from "./agents/presence.js";
 import { AgentSessionManager } from "./agents/sessions.js";
 import { StreamManager } from "./agents/streams.js";
+import { WorkerManager } from "./agents/workers.js";
 import { BrainIndexManager } from "./brain-index.js";
 import { BrainLinkManager } from "./brain-links.js";
 import { BrainManager } from "./brains.js";
@@ -25,6 +26,7 @@ import { ViewManager } from "./views.js";
 
 export interface Managers {
 	sessions: AgentSessionManager;
+	workers: WorkerManager;
 	claims: ClaimManager;
 	messages: MessageManager;
 	streams: StreamManager;
@@ -55,7 +57,8 @@ export function createManagers(db: Db, clock: Clock = systemClock): Managers {
 	const repos = new RepoManager(db, projects);
 	const sessions = new AgentSessionManager(db, projects, repos, clock);
 	const messages = new MessageManager(db, sessions, clock);
-	const claims = new ClaimManager(db, sessions, messages, clock);
+	const workers = new WorkerManager(db, sessions, clock);
+	const claims = new ClaimManager(db, sessions, messages, workers, clock);
 	const tickets = new TicketManager(db, projects, repos, claims, clock);
 	const roadmaps = new RoadmapManager(db, projects);
 	const features = new FeatureManager(db, projects, roadmaps);
@@ -63,6 +66,7 @@ export function createManagers(db: Db, clock: Clock = systemClock): Managers {
 	const settings = new SettingsManager(db);
 	return {
 		sessions,
+		workers,
 		claims,
 		messages,
 		streams: new StreamManager(db, projects, sessions, clock),

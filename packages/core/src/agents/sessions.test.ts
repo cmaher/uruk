@@ -47,6 +47,7 @@ describe("AgentSessionManager", () => {
 			last_seen_at: "2026-01-01T00:00:00.000Z",
 			ended_at: null,
 			stale: false,
+			workers: [],
 		});
 	});
 
@@ -182,5 +183,29 @@ describe("AgentSessionManager", () => {
 		expect(errorCode(() => sessions.get(top.id))).toBe("not_found");
 		expect(next.id).toBeGreaterThan(top.id);
 		expect(next.name).not.toBe(top.name);
+	});
+
+	test("workers: live ones are listed on the session; end and prune delete them", () => {
+		const { sessions, workers, register, clock, db } = setup();
+		const a = register("a");
+		workers.start(a.id);
+		workers.start(a.id);
+		workers.end(a.id, "w1");
+		expect(sessions.get(a.id).workers.map((w) => w.name)).toEqual(["w2"]);
+		expect(sessions.list()[0]?.workers.map((w) => w.name)).toEqual(["w2"]);
+		const count = () =>
+			(
+				db.prepare("SELECT count(*) AS n FROM agent_worker").get() as {
+					n: number;
+				}
+			).n;
+		expect(count()).toBe(2);
+		sessions.end(a.id);
+		expect(count()).toBe(0);
+		const b = register("b");
+		workers.start(b.id);
+		clock.advance(25 * 60);
+		register("c");
+		expect(count()).toBe(0);
 	});
 });

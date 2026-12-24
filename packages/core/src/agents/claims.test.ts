@@ -24,6 +24,7 @@ describe("ClaimManager", () => {
 			host: "laptop",
 			last_seen_at: "2026-01-01T00:00:00.000Z",
 			stale: false,
+			worker: null,
 		});
 		expect(tickets.list({ all: true })[0]?.claim?.name).toBe("claude@laptop#1");
 		expect(tickets.query(parseTicketQuery("")).tickets[0]?.claim?.session).toBe(
@@ -275,5 +276,96 @@ describe("status-driven claiming", () => {
 		expect(messages().at(-1)).toBe(
 			"claim of claude@laptop#1 released on close by claude@laptop#2",
 		);
+	});
+
+	test("claim with a worker shows it; re-claim hands off, assigns and unassigns", () => {
+		const { tickets, workers, session, messages, clock } = setup();
+		const a = session("a");
+		tickets.claim("gs-1", a, { worker: "w2" });
+		const claim = () => tickets.get("gs-1").claim;
+		expect(claim()?.worker).toEqual({
+			name: "w2",
+			agent_type: null,
+			last_seen_at: "2026-01-01T00:00:00.000Z",
+			quiet: false,
+		});
+		tickets.claim("gs-1", a, { worker: "w2" });
+		tickets.claim("gs-1", a);
+		expect(claim()?.worker?.name).toBe("w2");
+		tickets.claim("gs-1", a, { worker: "w3" });
+		expect(claim()?.worker?.name).toBe("w3");
+		tickets.claim("gs-1", a, { noWorker: true });
+		expect(claim()?.worker).toBeNull();
+		tickets.claim("gs-1", a, { noWorker: true });
+		tickets.claim("gs-1", a, { worker: "w3" });
+		expect(messages()).toEqual([
+			"claimed by claude@laptop#1 for worker w2",
+			"handed from w2 to w3 by claude@laptop#1",
+			"worker w3 unassigned",
+			"assigned to w3 by claude@laptop#1",
+		]);
+		expect(workers.list().map((w) => w.name)).toEqual(["w2", "w3"]);
+		clock.advance(11);
+		expect(claim()?.worker?.quiet).toBe(true);
+		expect(
+			errorCode(() =>
+				tickets.claim("gs-1", a, { worker: "w3", noWorker: true }),
+			),
+		).toBe("invalid_argument");
+	});
+
+	test("update to in_progress passes the worker through", () => {
+		const { tickets, session } = setup();
+		const a = session("a");
+		tickets.update("gs-1", {
+			status: "in_progress",
+			sessionId: a,
+			worker: "w1",
+		});
+		expect(tickets.get("gs-1").claim?.worker?.name).toBe("w1");
+		tickets.update("gs-1", {
+			status: "in_progress",
+			sessionId: a,
+			noWorker: true,
+		});
+		expect(tickets.get("gs-1").claim?.worker).toBeNull();
+	});
+
+	test("takeover replaces the worker with the new session's", () => {
+		const { tickets, clock, session } = setup();
+		const a = session("a");
+		const b = session("b");
+		tickets.claim("gs-1", a, { worker: "w1" });
+		clock.advance(31);
+		tickets.claim("gs-1", b);
+		expect(tickets.get("gs-1").claim?.worker).toBeNull();
+	});
+
+	test("release, close, to_verify and reopen drop the worker with the claim", () => {
+		const { tickets, db, session } = setup();
+		const a = session("a");
+		const workerClaims = () =>
+			(
+				db
+					.prepare(
+						"SELECT count(*) AS n FROM ticket_claim WHERE worker_id IS NOT NULL",
+					)
+					.get() as { n: number }
+			).n;
+		tickets.claim("gs-1", a, { worker: "w1" });
+		expect(workerClaims()).toBe(1);
+		tickets.release("gs-1", a);
+		expect(workerClaims()).toBe(0);
+		for (const status of ["closed", "to_verify", "open"] as const) {
+			tickets.update("gs-1", {
+				status: "in_progress",
+				sessionId: a,
+				worker: "w1",
+			});
+			expect(workerClaims()).toBe(1);
+			tickets.update("gs-1", { status, sessionId: a, force: true });
+			expect(workerClaims()).toBe(0);
+			expect(tickets.get("gs-1").claim).toBeNull();
+		}
 	});
 });

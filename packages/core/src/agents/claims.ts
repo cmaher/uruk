@@ -15,10 +15,15 @@ import {
 import type { MessageManager } from "./messages.js";
 import type { Clock } from "./presence.js";
 import type { AgentSession, AgentSessionManager } from "./sessions.js";
+import type { ResolvedWorker, WorkerManager } from "./workers.js";
 
 export interface ClaimOptions {
 	/** Take the ticket even from a live holder. */
 	force?: boolean | undefined;
+	/** One of the session's workers (name or agent id; made if unknown) to work the ticket. */
+	worker?: string | undefined;
+	/** Clear the ticket's worker. */
+	noWorker?: boolean | undefined;
 }
 
 /** A held ticket, as session listings show it. */
@@ -33,6 +38,7 @@ export class ClaimManager {
 		private readonly db: Db,
 		private readonly sessions: AgentSessionManager,
 		private readonly messages: MessageManager,
+		private readonly workers: WorkerManager,
 		private readonly clock: Clock,
 	) {}
 
@@ -42,15 +48,26 @@ export class ClaimManager {
 	}
 
 	/**
-	 * Gives the ticket to `sessionId`. Re-claiming is a no-op; a closed ticket
+	 * Gives the ticket to `sessionId`, optionally for one of its workers.
+	 * Re-claiming is a no-op unless the worker changes (hand-off, assign or
+	 * unassign, each noted); a closed ticket
 	 * or a live holder is a `conflict` (the holder unless `force`); a stale
 	 * holder is taken over, and told so by message.
 	 */
 	claim(ticketId: number, sessionId: number, options: ClaimOptions = {}): void {
 		const session = this.sessions.live(sessionId);
 		const ref = requireOpenTicket(this.db, ticketId);
+		if (options.worker !== undefined && options.noWorker) {
+			throw new UrukError(
+				"invalid_argument",
+				"worker and noWorker are mutually exclusive",
+			);
+		}
 		const holder = this.holder(ticketId);
-		if (holder?.id === session.id) return;
+		if (holder?.id === session.id) {
+			this.reassign(ticketId, session, options);
+			return;
+		}
 		if (holder && !holder.stale && !options.force) {
 			throw new UrukError(
 				"conflict",
@@ -59,16 +76,21 @@ export class ClaimManager {
 		}
 		const at = this.clock().toISOString();
 		this.db.transaction(() => {
+			const worker = options.worker
+				? this.worker(session.id, options.worker)
+				: null;
 			this.db
 				.prepare(
-					`INSERT INTO ticket_claim (ticket_id, session_id, claimed_at) VALUES (?, ?, ?)
+					`INSERT INTO ticket_claim (ticket_id, session_id, claimed_at, worker_id) VALUES (?, ?, ?, ?)
 					 ON CONFLICT (ticket_id) DO UPDATE SET session_id = excluded.session_id,
-					   claimed_at = excluded.claimed_at`,
+					   claimed_at = excluded.claimed_at, worker_id = excluded.worker_id`,
 				)
-				.run(ticketId, session.id, at);
-			const message = holder
-				? `taken over from ${holder.name} by ${session.name}`
-				: `claimed by ${session.name}`;
+				.run(ticketId, session.id, at, worker?.id ?? null);
+			const message =
+				(holder
+					? `taken over from ${holder.name} by ${session.name}`
+					: `claimed by ${session.name}`) +
+				(worker ? ` for worker ${worker.name}` : "");
 			this.note(ticketId, session.name, message);
 			if (holder) {
 				this.messages.send({
@@ -78,6 +100,46 @@ export class ClaimManager {
 				});
 			}
 		})();
+	}
+
+	/** The session re-claims its own ticket: only a worker change does anything. */
+	private reassign(
+		ticketId: number,
+		session: AgentSession,
+		options: ClaimOptions,
+	): void {
+		if (options.worker === undefined && !options.noWorker) return;
+		this.db.transaction(() => {
+			const current = this.db
+				.prepare(
+					`SELECT w.name FROM ticket_claim c LEFT JOIN agent_worker w ON w.id = c.worker_id
+					 WHERE c.ticket_id = ?`,
+				)
+				.get(ticketId) as { name: string | null };
+			const next =
+				options.worker === undefined
+					? null
+					: this.worker(session.id, options.worker);
+			if ((next?.name ?? null) === current.name) return;
+			this.db
+				.prepare("UPDATE ticket_claim SET worker_id = ? WHERE ticket_id = ?")
+				.run(next?.id ?? null, ticketId);
+			const message = next
+				? current.name
+					? `handed from ${current.name} to ${next.name} by ${session.name}`
+					: `assigned to ${next.name} by ${session.name}`
+				: `worker ${current.name} unassigned`;
+			this.note(ticketId, session.name, message);
+		})();
+	}
+
+	/** The session's worker for `ref` (made if unknown); an ended one is a `conflict`. */
+	private worker(sessionId: number, ref: string): ResolvedWorker {
+		const worker = this.workers.resolve(sessionId, ref, { create: true });
+		if (worker.ended_at !== null) {
+			throw new UrukError("conflict", `worker ${worker.name} has ended`);
+		}
+		return worker;
 	}
 
 	/**

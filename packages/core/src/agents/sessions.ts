@@ -17,6 +17,7 @@ import {
 	STALE_AFTER_MS,
 	sessionName,
 } from "./presence.js";
+import { type AgentWorker, SELECT_WORKER, toWorker } from "./workers.js";
 
 /** The longest host name `register` accepts. */
 export const MAX_HOST_LENGTH = 253;
@@ -40,6 +41,8 @@ export interface AgentSession {
 	last_seen_at: string;
 	ended_at: string | null;
 	stale: boolean;
+	/** Its live (not ended) workers, oldest first. */
+	workers: AgentWorker[];
 }
 
 export interface RegisterSession {
@@ -59,7 +62,7 @@ export interface ListSessions {
 	host?: string | undefined;
 }
 
-type SessionRow = Omit<AgentSession, "name" | "stale">;
+type SessionRow = Omit<AgentSession, "name" | "stale" | "workers">;
 
 const SELECT_SESSION = `SELECT s.id, s.harness, s.harness_session_id, s.host, s.pid, s.cwd,
 	(SELECT p.key FROM repo r JOIN project p ON p.id = r.project_id WHERE r.id = s.repo_id) AS project,
@@ -148,6 +151,7 @@ export class AgentSessionManager {
 		const session = this.live(id);
 		this.db.transaction(() => {
 			this.releaseAll(session, "session ended");
+			this.db.prepare("DELETE FROM agent_worker WHERE session_id = ?").run(id);
 			this.db
 				.prepare("UPDATE agent_session SET ended_at = ? WHERE id = ?")
 				.run(this.clock().toISOString(), id);
@@ -236,11 +240,21 @@ export class AgentSessionManager {
 		return found.id;
 	}
 
+	private liveWorkers(sessionId: number): AgentWorker[] {
+		const rows = this.db
+			.prepare(
+				`${SELECT_WORKER} WHERE session_id = ? AND ended_at IS NULL ORDER BY id`,
+			)
+			.all(sessionId) as Parameters<typeof toWorker>[0][];
+		return rows.map((row) => toWorker(row, this.clock()));
+	}
+
 	private toSession(row: SessionRow): AgentSession {
 		return {
 			...row,
 			name: sessionName(row.harness, row.host, row.id),
 			stale: isStale(row.last_seen_at, this.clock()),
+			workers: this.liveWorkers(row.id),
 		};
 	}
 }

@@ -361,7 +361,11 @@ export class TicketManager {
 	): void {
 		const by = input.sessionId ?? null;
 		if (status === IN_PROGRESS && by !== null) {
-			this.claims.claim(id, by, { force: input.force });
+			this.claims.claim(id, by, {
+				force: input.force,
+				worker: input.worker,
+				noWorker: input.noWorker,
+			});
 		} else if (status === CLOSED) {
 			this.claims.releaseOnStatus(id, "close", by);
 		} else if (status === TO_VERIFY) {
