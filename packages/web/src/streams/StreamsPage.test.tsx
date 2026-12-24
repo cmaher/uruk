@@ -92,6 +92,29 @@ describe("StreamsPage", () => {
 		expect(router.state.location.pathname).toBe("/t/uk-2");
 	});
 
+	it("lists the holder and worker of claimed nodes, and tolerates none", async () => {
+		const claim = {
+			session: 3,
+			name: "claude@box#3",
+			harness: "claude",
+			host: "box",
+			last_seen_at: new Date().toISOString(),
+			stale: false,
+			worker: null,
+		};
+		const held = {
+			...STREAM,
+			nodes: [STREAM.nodes[0], { ...STREAM.nodes[1], claim }],
+		};
+		const fake = fakeApi({
+			"GET /api/streams": () => ({ streams: [held], idle: [] }),
+		});
+		renderAt(ROUTES, "/streams", fake.fetchImpl);
+		const list = await screen.findByRole("list", { name: "holders" });
+		expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+		expect(list.textContent).toContain("uk-2 claude@box#3 · last seen 0m ago");
+	});
+
 	it("says so when nothing is in flight, and refetches on a ticket change", async () => {
 		let streams: unknown[] = [];
 		const fake = fakeApi({

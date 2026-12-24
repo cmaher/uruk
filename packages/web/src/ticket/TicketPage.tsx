@@ -10,6 +10,7 @@ import { Body } from "./Body.js";
 import { Children } from "./Children.js";
 import { Edges } from "./Edges.js";
 import { Fields } from "./Fields.js";
+import { HeldBy } from "./HeldBy.js";
 import { MetaTable } from "./MetaTable.js";
 import { useTicketUpdate } from "./useTicketUpdate.js";
 
@@ -99,6 +100,7 @@ function TicketDetailView({
 						</button>
 					)}
 				</div>
+				<HeldBy ticket={ticket} />
 				<Fields ticket={ticket} update={update} onStatus={setStatus} />
 				<MetaTable ticket={ticket} />
 			</aside>

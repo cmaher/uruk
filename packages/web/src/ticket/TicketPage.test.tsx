@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {
 	act,
+	cleanup,
 	fireEvent,
 	screen,
 	waitFor,
@@ -47,6 +48,35 @@ function api(
 }
 
 describe("TicketPage", () => {
+	it("shows Held by only for a claimed ticket", async () => {
+		const claim = {
+			session: 3,
+			name: "claude@box#3",
+			harness: "claude",
+			host: "box",
+			last_seen_at: new Date().toISOString(),
+			stale: false,
+			worker: {
+				name: "w3",
+				agent_type: "Explore",
+				last_seen_at: new Date().toISOString(),
+				quiet: true,
+			},
+		};
+		const held = ticket("ur-1", { claim });
+		renderAt(ROUTES, "/t/ur-1", api(held).fetchImpl);
+		const line = await screen.findByLabelText("held by");
+		expect(line.textContent).toContain("claude@box#3 · last seen 0m ago");
+		expect(line.textContent).toContain(
+			"worker w3 (Explore, quiet, active 0m ago)",
+		);
+		cleanup();
+		const free = ticket("ur-2");
+		renderAt(ROUTES, "/t/ur-2", api(free).fetchImpl);
+		await screen.findByText("title of ur-2");
+		expect(screen.queryByLabelText("held by")).toBeNull();
+	});
+
 	it("redirects an alias URL to the canonical ID and caches under it", async () => {
 		const detail = ticket("ur-1");
 		const fake = api(detail, { "GET /api/tickets/old-7": () => detail });

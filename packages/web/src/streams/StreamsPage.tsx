@@ -1,6 +1,7 @@
 import type { AgentSession, Stream } from "@uruk/contract";
 import { Link } from "react-router";
 import { useApiQuery } from "../api/queries.js";
+import { Holder } from "../components/Holder.js";
 import { Loaded } from "../components/Loaded.js";
 import { Mermaid } from "./Mermaid.js";
 
@@ -55,7 +56,28 @@ function StreamCard({ stream }: { stream: Stream }) {
 					{root && <span className="font-normal">{root.title}</span>}
 				</h2>
 				<Mermaid text={stream.mermaid} label={`graph of ${stream.root}`} />
+				<Holders nodes={stream.nodes} />
 			</div>
 		</article>
+	);
+}
+
+/** Who holds each in-flight node (the graph itself carries no holders). */
+function Holders({ nodes }: { nodes: Stream["nodes"] }) {
+	const held = nodes.filter((n) => n.claim);
+	if (held.length === 0) return null;
+	return (
+		<ul aria-label="holders" className="space-y-0.5 text-sm">
+			{held.map((n) =>
+				n.claim ? (
+					<li key={n.id}>
+						<Link to={`/t/${n.id}`} className="link link-hover font-mono">
+							{n.id}
+						</Link>{" "}
+						<Holder claim={n.claim} />
+					</li>
+				) : null,
+			)}
+		</ul>
 	);
 }
