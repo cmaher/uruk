@@ -333,3 +333,87 @@ describe("next and counts", () => {
 		expect(ids(next.skipped)).toEqual([a]);
 	});
 });
+
+describe("session queues", () => {
+	const session = (m: ReturnType<typeof setup>, id: string) =>
+		m.sessions.register({
+			harness: "claude",
+			harnessSessionId: id,
+			host: "h",
+			pid: 1,
+			cwd: "/w",
+		});
+
+	test("bind, unbind, and the queue shows on the session", () => {
+		const m = setup();
+		const s = session(m, "a");
+		expect(s.queue).toBeNull();
+		expect(m.queues.bind(s.id, "work").queue).toBe("work");
+		expect(m.sessions.get(s.id).queue).toBe("work");
+		expect(m.queues.bind(s.id, null).queue).toBeNull();
+		expect(errorCode(() => m.queues.bind(s.id, "Bad"))).toBe(
+			"invalid_argument",
+		);
+		m.sessions.end(s.id);
+		expect(errorCode(() => m.queues.bind(s.id, "work"))).toBe("not_found");
+	});
+
+	test("a session name resolves to its bound queue", () => {
+		const m = setup();
+		const s = session(m, "a");
+		const t = m.make("t");
+		expect(errorCode(() => m.queues.resolveQueue(s.name))).toBe(
+			"invalid_argument",
+		);
+		expect(() => m.queues.resolveQueue(s.name)).toThrow(
+			`session ${s.name} has no queue`,
+		);
+		m.queues.bind(s.id, "work");
+		expect(m.queues.resolveQueue(s.name)).toBe("work");
+		expect(m.queues.resolveQueue("work")).toBe("work");
+		m.queues.add(s.name, [t]);
+		expect(ids(m.queues.list("work"))).toEqual([t]);
+		expect(ids(m.queues.list(s.name))).toEqual([t]);
+		expect(m.queues.next(s.name).queue).toBe("work");
+		expect(errorCode(() => m.queues.resolveQueue("claude@h#99"))).toBe(
+			"not_found",
+		);
+		m.sessions.end(s.id);
+		expect(errorCode(() => m.queues.resolveQueue(s.name))).toBe("not_found");
+	});
+
+	test("add mails bound sessions except the adder; ended ones are not mailed", () => {
+		const m = setup();
+		const owner = session(m, "owner");
+		const other = session(m, "other");
+		const gone = session(m, "gone");
+		for (const s of [owner, other, gone]) m.queues.bind(s.id, "work");
+		m.sessions.end(gone.id);
+		const [a, b, c] = ["a", "b", "c"].map((t) => m.make(t)) as string[];
+
+		m.queues.add("work", [a as string]);
+		expect(m.messages.pending(owner.id).map((x) => x.body)).toEqual([
+			`${a} added to your queue work by human`,
+		]);
+		expect(m.messages.pending(other.id)).toHaveLength(1);
+
+		m.queues.add("work", [b as string, c as string], undefined, {
+			by: other.id,
+		});
+		const mail = m.messages.pending(owner.id);
+		expect(mail[1]?.body).toBe(
+			`${b}, ${c} added to your queue work by ${other.name}`,
+		);
+		expect(mail[1]?.from).toBe(other.name);
+		expect(m.messages.pending(other.id)).toHaveLength(1);
+		expect(m.messages.pending(gone.id)).toEqual([]);
+	});
+
+	test("a failed add mails nobody", () => {
+		const m = setup();
+		const owner = session(m, "owner");
+		m.queues.bind(owner.id, "work");
+		expect(errorCode(() => m.queues.add("work", ["gs-99"]))).toBe("not_found");
+		expect(m.messages.pending(owner.id)).toEqual([]);
+	});
+});

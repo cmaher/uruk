@@ -81,7 +81,7 @@ export function createManagers(db: Db, clock: Clock = systemClock): Managers {
 		roadmaps,
 		ideas: new IdeaManager(db, projects, features, roadmaps),
 		importer: new ImportManager(db, projects, tickets),
-		queues: new QueueManager(db, tickets, clock),
+		queues: new QueueManager(db, tickets, sessions, messages, clock),
 		views: new ViewManager(db, settings),
 		settings,
 	};

@@ -46,6 +46,7 @@ function session(
 		project: null,
 		repo: null,
 		branch: null,
+		queue: null,
 		started_at: lastSeen,
 		last_seen_at: lastSeen,
 		ended_at: null,

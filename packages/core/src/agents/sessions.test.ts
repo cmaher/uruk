@@ -34,6 +34,7 @@ describe("AgentSessionManager", () => {
 		expect(s).toEqual({
 			id: 1,
 			name: "codex@desk#1",
+			queue: null,
 			harness: "codex",
 			harness_session_id: "abc",
 			host: "desk",

@@ -14,3 +14,7 @@ CREATE TABLE queue_item (
 );
 
 CREATE INDEX queue_item_rank ON queue_item (queue, rank);
+
+-- A session can bind to one queue (its own work list): others add work to it by naming the
+-- queue or the session, and the bound session is mailed when they do. NULL: unbound.
+ALTER TABLE agent_session ADD COLUMN queue TEXT NULL;

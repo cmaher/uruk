@@ -34,6 +34,8 @@ export interface AgentSession {
 	project: string | null;
 	repo: string | null;
 	branch: string | null;
+	/** The queue the session is bound to (`QueueManager.bind`), if any. */
+	queue: string | null;
 	started_at: string;
 	last_seen_at: string;
 	ended_at: string | null;
@@ -62,7 +64,7 @@ type SessionRow = Omit<AgentSession, "name" | "stale">;
 const SELECT_SESSION = `SELECT s.id, s.harness, s.harness_session_id, s.host, s.pid, s.cwd,
 	(SELECT p.key FROM repo r JOIN project p ON p.id = r.project_id WHERE r.id = s.repo_id) AS project,
 	(SELECT r.name FROM repo r WHERE r.id = s.repo_id) AS repo,
-	s.branch, s.started_at, s.last_seen_at, s.ended_at
+	s.branch, s.queue, s.started_at, s.last_seen_at, s.ended_at
 	FROM agent_session s`;
 
 export class AgentSessionManager {

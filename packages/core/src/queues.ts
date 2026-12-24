@@ -3,7 +3,9 @@
  * A queue exists while it has items; closed tickets keep their item but are
  * hidden, and return in place when reopened.
  */
+import type { MessageManager } from "./agents/messages.js";
 import type { Clock } from "./agents/presence.js";
+import type { AgentSession, AgentSessionManager } from "./agents/sessions.js";
 import { type StreamState, stateOf } from "./agents/streams.js";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
@@ -17,6 +19,8 @@ import type { Ticket } from "./tickets/types.js";
 export const DEFAULT_QUEUE = "main";
 
 const RANK_SCOPE: RankScope = { table: "queue_item", parentColumn: "queue" };
+/** `<harness>@<host>#<id>`: a session name used as a queue ref. */
+const SESSION_REF = /^[^@#]+@.+#(\d+)$/;
 const QUEUE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /** Where an added or moved ticket goes; `first` is before the first visible item. */
@@ -89,16 +93,54 @@ export class QueueManager {
 	constructor(
 		private readonly db: Db,
 		private readonly tickets: TicketManager,
+		private readonly sessions: AgentSessionManager,
+		private readonly messages: MessageManager,
 		private readonly clock: Clock,
 	) {}
+
+	/**
+	 * A queue name, or a session name (`claude@host#3`) for the queue that
+	 * session is bound to (invalid_argument when unbound, not_found when the
+	 * session is unknown or ended).
+	 */
+	resolveQueue(ref: string): string {
+		const match = SESSION_REF.exec(ref);
+		if (!match) return requireQueueName(ref);
+		const id = Number(match[1]);
+		const session = this.sessions
+			.list({ includeStale: true })
+			.find((s) => s.id === id && s.name === ref);
+		if (!session) throw new UrukError("not_found", `session ${ref} not found`);
+		if (session.queue === null) {
+			throw new UrukError("invalid_argument", `session ${ref} has no queue`);
+		}
+		return session.queue;
+	}
+
+	/** Binds a live session to a queue, or unbinds it with null. */
+	bind(sessionId: number, queue: string | null): AgentSession {
+		const name = queue === null ? null : requireQueueName(queue);
+		this.sessions.live(sessionId);
+		this.db
+			.prepare("UPDATE agent_session SET queue = ? WHERE id = ?")
+			.run(name, sessionId);
+		return this.sessions.get(sessionId);
+	}
 
 	/**
 	 * Adds tickets in the given order, at the end or at `place` (several refs
 	 * keep their order). Everything or nothing: an unknown, closed or already
 	 * queued ticket aborts the call.
 	 */
-	add(queue: string, refs: string[], place?: QueuePlace): QueueItem[] {
-		requireQueueName(queue);
+	add(
+		queue: string,
+		refs: string[],
+		place?: QueuePlace,
+		options: { by?: number | null } = {},
+	): QueueItem[] {
+		queue = this.resolveQueue(queue);
+		const by = options.by ?? null;
+		const sender = by === null ? null : this.sessions.live(by);
 		const ids = refs.map((ref) => this.tickets.resolve(ref));
 		this.db.transaction(() => {
 			const anchor = place ? this.anchor(queue, place) : null;
@@ -115,6 +157,7 @@ export class QueueManager {
 				previous = itemId;
 			}
 		})();
+		this.notify(queue, refs, sender);
 		return this.list(queue).filter((item) =>
 			ids.includes(this.tickets.resolve(item.id)),
 		);
@@ -122,7 +165,7 @@ export class QueueManager {
 
 	/** Removes tickets from the queue; one not in it is not_found. */
 	remove(queue: string, refs: string[]): void {
-		requireQueueName(queue);
+		queue = this.resolveQueue(queue);
 		this.db.transaction(() => {
 			const items = refs.map((ref) => this.item(queue, ref));
 			for (const id of items) {
@@ -133,7 +176,7 @@ export class QueueManager {
 
 	/** Moves a queued ticket; the anchor must be queued too. */
 	move(queue: string, ref: string, place: QueuePlace): QueueItem[] {
-		requireQueueName(queue);
+		queue = this.resolveQueue(queue);
 		this.db.transaction(() => {
 			const id = this.item(queue, ref);
 			const anchor = this.anchor(queue, place);
@@ -146,7 +189,7 @@ export class QueueManager {
 
 	/** Items in rank order; closed tickets only with `all`. */
 	list(queue: string, options: { all?: boolean } = {}): QueueItem[] {
-		requireQueueName(queue);
+		queue = this.resolveQueue(queue);
 		return this.rows(queue, options.all ?? false).map((row, index) => ({
 			position: index + 1,
 			id: row.ref,
@@ -163,7 +206,7 @@ export class QueueManager {
 	 * counts. Read-only: nothing is claimed.
 	 */
 	next(queue: string): QueueNext {
-		requireQueueName(queue);
+		queue = this.resolveQueue(queue);
 		const skipped: SkippedItem[] = [];
 		for (const row of this.rows(queue, false)) {
 			const leaves = this.leaves(row);
@@ -199,6 +242,26 @@ export class QueueManager {
 				 GROUP BY q.queue ORDER BY q.queue`,
 			)
 			.all(CLOSED) as QueueName[];
+	}
+
+	/** Mails every live session bound to `queue` except the sender. */
+	private notify(
+		queue: string,
+		refs: string[],
+		sender: AgentSession | null,
+	): void {
+		const bound = this.db
+			.prepare(
+				"SELECT id FROM agent_session WHERE queue = ? AND ended_at IS NULL AND id IS NOT ? ORDER BY id",
+			)
+			.all(queue, sender?.id ?? null) as { id: number }[];
+		const added = refs.join(", ");
+		const what =
+			Buffer.byteLength(added) > 1000 ? `${refs.length} tickets` : added;
+		const body = `${what} added to your queue ${queue} by ${sender?.name ?? "human"}`;
+		for (const { id } of bound) {
+			this.messages.send({ from: sender?.id, toSession: id, body });
+		}
 	}
 
 	private rows(queue: string, all: boolean): ItemRow[] {

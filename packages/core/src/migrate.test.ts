@@ -70,7 +70,7 @@ describe("openDatabase", () => {
 describe("migrate", () => {
 	test("fresh DB gets the latest user_version and every table and index", () => {
 		const db = testDb();
-		expect(db.pragma("user_version", { simple: true })).toBe(12);
+		expect(db.pragma("user_version", { simple: true })).toBe(13);
 		expect(names(db, "table")).toEqual([
 			"activity",
 			"agent_message",
@@ -92,6 +92,7 @@ describe("migrate", () => {
 			"meta",
 			"plan_seq",
 			"project",
+			"queue_item",
 			"repo",
 			"roadmap",
 			"roadmap_alias",
@@ -119,6 +120,7 @@ describe("migrate", () => {
 			"idx_ticket_feature",
 			"idx_ticket_parent",
 			"idx_ticket_project_status",
+			"queue_item_rank",
 			"ticket_claim_session",
 		]);
 	});
@@ -126,7 +128,7 @@ describe("migrate", () => {
 	test("re-running is a no-op", () => {
 		const db = testDb();
 		expect(migrate(db)).toBe(0);
-		expect(db.pragma("user_version", { simple: true })).toBe(12);
+		expect(db.pragma("user_version", { simple: true })).toBe(13);
 	});
 
 	test("a failing migration rolls back its changes and version bump", () => {
@@ -293,8 +295,8 @@ describe("schema constraints", () => {
 		migrate(db, dir);
 		expect(db.pragma("user_version", { simple: true })).toBe(5);
 		insertProject(db);
-		expect(migrate(db)).toBe(7);
-		expect(db.pragma("user_version", { simple: true })).toBe(12);
+		expect(migrate(db)).toBe(8);
+		expect(db.pragma("user_version", { simple: true })).toBe(13);
 		expect(names(db, "table")).toContain("ui_setting");
 		expect(db.prepare("SELECT key FROM project").all()).toEqual([
 			{ key: "gs" },
@@ -319,8 +321,8 @@ describe("schema constraints", () => {
 		expect(db.pragma("user_version", { simple: true })).toBe(6);
 		const projectId = insertProject(db);
 		insertTicket(db, projectId, 1);
-		expect(migrate(db)).toBe(6);
-		expect(db.pragma("user_version", { simple: true })).toBe(12);
+		expect(migrate(db)).toBe(7);
+		expect(db.pragma("user_version", { simple: true })).toBe(13);
 		expect(db.prepare("SELECT key, archived_at FROM project").all()).toEqual([
 			{ key: "gs", archived_at: null },
 		]);
@@ -380,7 +382,7 @@ describe("schema constraints", () => {
 		const at011 = (views: [string, string][]) => {
 			const dir = tempDir();
 			for (const file of readdirSync(MIGRATIONS_DIR)) {
-				if (!file.startsWith("012")) {
+				if (!file.startsWith("012") && !file.startsWith("013")) {
 					copyFileSync(join(MIGRATIONS_DIR, file), join(dir, file));
 				}
 			}

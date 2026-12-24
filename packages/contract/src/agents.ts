@@ -31,6 +31,8 @@ export const agentSessionSchema = z.object({
 	project: projectKey.nullable(),
 	repo: z.string().nullable(),
 	branch: z.string().nullable(),
+	/** The queue the session is bound to, if any. */
+	queue: z.string().nullable(),
 	started_at: timestamp,
 	last_seen_at: timestamp,
 	ended_at: timestamp.nullable(),
