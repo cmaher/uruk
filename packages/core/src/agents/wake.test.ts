@@ -77,6 +77,15 @@ describe("waking idle sessions", () => {
 		expect(mail(a)).toEqual([]);
 	});
 
+	test("re-registering after a turn ended (resume or new harness process) is a new turn: not wakeable", () => {
+		const { rex, mail, clock, sessions } = setup();
+		const a = rex("a").id;
+		sessions.turnEnd(a);
+		clock.advance(6);
+		rex("a");
+		expect(mail(a)).toEqual([]);
+	});
+
 	test("a beat after the turn ended means a new turn: not wakeable", () => {
 		const { idle, mail, clock, sessions } = setup();
 		const a = idle("a", 10);

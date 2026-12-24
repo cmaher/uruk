@@ -163,6 +163,15 @@ test("the Stop fixture parses as a turn-end input", async () => {
 	expect(await hook("claude", "turn-end", "claude-stop")).toBe("");
 });
 
+test("a Stop for a session uruk never saw is silent and logs nothing; the Stop fixture logs nothing", async () => {
+	const { hook, home } = t();
+	expect(await hook("claude", "turn-end", "claude-stop")).toBe("");
+	expect(existsSync(hookLogPath(home))).toBe(false);
+	await hook("claude", "start", "claude-session-start");
+	expect(await hook("claude", "turn-end", "claude-stop")).toBe("");
+	expect(existsSync(hookLogPath(home))).toBe(false);
+});
+
 test("UserPromptSubmit and PostToolUse heartbeat silently", async () => {
 	const { hook, client } = t();
 	await hook("claude", "start", "claude-session-start");
