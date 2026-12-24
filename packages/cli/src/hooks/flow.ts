@@ -36,6 +36,10 @@ export async function runEvent(
 ): Promise<string[]> {
 	if (event === "start") return started(adapter, input, deps);
 	const session = await findSession(adapter, input, deps);
+	if (event === "worker-start")
+		return workerStarted(adapter, input, session, deps);
+	if (event === "worker-end") return workerEnded(adapter, input, session, deps);
+	if (input.agentId) return workerBeat(adapter, input, session, deps);
 	if (event === "end") {
 		if (!session)
 			throw new Error(`no live session for ${describe(adapter, input)}`);
@@ -56,6 +60,64 @@ export async function runEvent(
 			]
 		: [];
 	return [...revival, ...mailLines(data)];
+}
+
+/** Starts the subagent's worker (registering its session if unknown); tells it who it is. */
+async function workerStarted(
+	adapter: HarnessAdapter,
+	input: HookInput,
+	found: AgentSession | null,
+	deps: FlowDeps,
+): Promise<string[]> {
+	const agentId = requireAgent(input);
+	const session = found ?? (await register(adapter, input, deps));
+	const { data: worker } = await deps.client.call(routes.startWorker, {
+		params: { id: String(session.id) },
+		body: { harness_agent_id: agentId, agent_type: input.agentType },
+	});
+	return [
+		`You are uruk worker ${worker.name} of agent session ${session.name}.`,
+		"Use uruk ticket and uruk queue as usual; setting a ticket in_progress claims it for you.",
+	];
+}
+
+/** Ends the subagent's worker; a session or worker uruk never saw is a logged failure. */
+async function workerEnded(
+	adapter: HarnessAdapter,
+	input: HookInput,
+	session: AgentSession | null,
+	deps: FlowDeps,
+): Promise<string[]> {
+	const agentId = requireAgent(input);
+	if (!session)
+		throw new Error(`no live session for ${describe(adapter, input)}`);
+	await deps.client.call(routes.endWorker, {
+		params: { id: String(session.id), worker: agentId },
+	});
+	return [];
+}
+
+/**
+ * A subagent's tool call: marks its worker (the server makes an unknown one
+ * and ignores an ended one) and says nothing. It never heartbeats the
+ * session, so the session's mail stays for the main agent.
+ */
+async function workerBeat(
+	adapter: HarnessAdapter,
+	input: HookInput,
+	found: AgentSession | null,
+	deps: FlowDeps,
+): Promise<string[]> {
+	const session = found ?? (await register(adapter, input, deps));
+	await deps.client.call(routes.beatWorker, {
+		params: { id: String(session.id), worker: requireAgent(input) },
+	});
+	return [];
+}
+
+function requireAgent(input: HookInput): string {
+	if (!input.agentId) throw new Error("hook input has no agent_id");
+	return input.agentId;
 }
 
 /**

@@ -1,7 +1,13 @@
 import type { AgentSession } from "@uruk/contract";
 
-/** What a hook does: register the session, heartbeat it, or end it. */
-export const HOOK_EVENTS = ["start", "beat", "end"] as const;
+/** What a hook does: register the session, heartbeat it, or end it; start or end a subagent worker. */
+export const HOOK_EVENTS = [
+	"start",
+	"beat",
+	"end",
+	"worker-start",
+	"worker-end",
+] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 
 export type Harness = AgentSession["harness"];
@@ -13,6 +19,9 @@ export interface HookInput {
 	cwd: string;
 	/** The harness's own event name (e.g. `PostToolUse`), for output that must echo it. */
 	harnessEvent: string;
+	/** Set when the event comes from a subagent (Claude only): its harness agent id. */
+	agentId?: string;
+	agentType?: string;
 }
 
 /** One harness: how to read its hook stdin and write its hook stdout. */
@@ -36,4 +45,13 @@ export function field(stdin: unknown, key: string): string {
 		throw new Error(`hook input has no string \`${key}\``);
 	}
 	return value;
+}
+
+/** A string field of a hook payload, or undefined when missing or empty. */
+export function optionalField(stdin: unknown, key: string): string | undefined {
+	try {
+		return field(stdin, key);
+	} catch {
+		return undefined;
+	}
 }
