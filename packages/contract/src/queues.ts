@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { wakeTargetSchema } from "./agents.js";
 import { ticketListItemSchema, ticketStatusSchema } from "./tickets.js";
 
 /** Matches core's queue name rule; a route's `:name` may also be a session name. */
@@ -35,6 +36,12 @@ export const queueItemSchema = queueEntryRefSchema.extend({
 	counts: leafCountsSchema,
 });
 export const queueItemListResponse = z.array(queueItemSchema);
+
+/** The added items and the bound sessions the sender should wake. */
+export const addQueueItemsResponse = z.object({
+	items: z.array(queueItemSchema),
+	wake: z.array(wakeTargetSchema),
+});
 export type QueueItem = z.infer<typeof queueItemSchema>;
 
 export const listQueueItemsQuery = z.strictObject({

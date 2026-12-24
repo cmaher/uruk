@@ -34,7 +34,7 @@ test("queues: add, place, list, rank, next and remove, each mutation an event", 
 		{ name: "main" },
 		{ body: { tickets: [a, b] } },
 	);
-	expect(ids(added)).toEqual([a, b]);
+	expect(ids(added.items)).toEqual([a, b]);
 	await t.ok(
 		routes.addQueueItems,
 		{ name: "main" },
@@ -161,7 +161,8 @@ test("session queues: bind, unbind, session-name targets and mail to the owner",
 		{ name: owner.name },
 		{ body: { tickets: [a], session: sender.id } },
 	);
-	expect(ids(added)).toEqual([a]);
+	expect(ids(added.items)).toEqual([a]);
+	expect(added.wake).toEqual([]);
 	expect(ids(await t.ok(routes.listQueueItems, { name: "work" }))).toEqual([a]);
 	expect(events.at(-1)).toEqual({ kind: "queue", ids: ["work"] });
 	const inbox = await t.ok(routes.sessionInbox, { id: String(owner.id) });

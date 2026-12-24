@@ -8,7 +8,7 @@ import type { Db } from "../db.js";
 import { UrukError } from "../errors.js";
 import { externalIdSql, requireOpenTicket } from "../tickets/rollups.js";
 import { before, type Clock, sessionNameSql } from "./presence.js";
-import type { AgentSessionManager } from "./sessions.js";
+import type { AgentSessionManager, WakeTarget } from "./sessions.js";
 
 /** Read messages are deleted once read this long ago (on the next send). */
 export const MESSAGE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -118,6 +118,30 @@ export class MessageManager {
 			);
 		})();
 		return this.get(id);
+	}
+
+	/**
+	 * `send`, plus the recipient (for ticket mail, its current holder) when it
+	 * is wakeable now, marked woken in the same transaction.
+	 */
+	sendWaking(input: SendMessage): {
+		message: AgentMessage;
+		wake: WakeTarget[];
+	} {
+		return this.db.transaction(() => {
+			const message = this.send(input);
+			const recipients =
+				input.toSession !== undefined
+					? [input.toSession]
+					: (
+							this.db
+								.prepare(
+									"SELECT session_id FROM ticket_claim WHERE ticket_id = ?",
+								)
+								.all(input.toTicket) as { session_id: number }[]
+						).map((row) => row.session_id);
+			return { message, wake: this.sessions.takeWakeable(recipients) };
+		})();
 	}
 
 	/** Unread mail for the session, oldest first, without marking it read. */

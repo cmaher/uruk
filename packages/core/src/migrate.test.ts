@@ -70,7 +70,7 @@ describe("openDatabase", () => {
 describe("migrate", () => {
 	test("fresh DB gets the latest user_version and every table and index", () => {
 		const db = testDb();
-		expect(db.pragma("user_version", { simple: true })).toBe(14);
+		expect(db.pragma("user_version", { simple: true })).toBe(15);
 		expect(names(db, "table")).toEqual([
 			"activity",
 			"agent_message",
@@ -130,7 +130,7 @@ describe("migrate", () => {
 	test("re-running is a no-op", () => {
 		const db = testDb();
 		expect(migrate(db)).toBe(0);
-		expect(db.pragma("user_version", { simple: true })).toBe(14);
+		expect(db.pragma("user_version", { simple: true })).toBe(15);
 	});
 
 	test("a failing migration rolls back its changes and version bump", () => {
@@ -297,8 +297,8 @@ describe("schema constraints", () => {
 		migrate(db, dir);
 		expect(db.pragma("user_version", { simple: true })).toBe(5);
 		insertProject(db);
-		expect(migrate(db)).toBe(9);
-		expect(db.pragma("user_version", { simple: true })).toBe(14);
+		expect(migrate(db)).toBe(10);
+		expect(db.pragma("user_version", { simple: true })).toBe(15);
 		expect(names(db, "table")).toContain("ui_setting");
 		expect(db.prepare("SELECT key FROM project").all()).toEqual([
 			{ key: "gs" },
@@ -323,8 +323,8 @@ describe("schema constraints", () => {
 		expect(db.pragma("user_version", { simple: true })).toBe(6);
 		const projectId = insertProject(db);
 		insertTicket(db, projectId, 1);
-		expect(migrate(db)).toBe(8);
-		expect(db.pragma("user_version", { simple: true })).toBe(14);
+		expect(migrate(db)).toBe(9);
+		expect(db.pragma("user_version", { simple: true })).toBe(15);
 		expect(db.prepare("SELECT key, archived_at FROM project").all()).toEqual([
 			{ key: "gs", archived_at: null },
 		]);
@@ -384,7 +384,7 @@ describe("schema constraints", () => {
 		const at011 = (views: [string, string][]) => {
 			const dir = tempDir();
 			for (const file of readdirSync(MIGRATIONS_DIR)) {
-				if (!["012", "013", "014"].some((n) => file.startsWith(n))) {
+				if (!["012", "013", "014", "015"].some((n) => file.startsWith(n))) {
 					copyFileSync(join(MIGRATIONS_DIR, file), join(dir, file));
 				}
 			}

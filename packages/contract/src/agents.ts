@@ -46,6 +46,9 @@ export const agentSessionSchema = z.object({
 	branch: z.string().nullable(),
 	/** The queue the session is bound to, if any. */
 	queue: z.string().nullable(),
+	/** The Rex pane the session runs in, if any. */
+	rex_block: z.string().nullable(),
+	rex_server: z.string().nullable(),
 	started_at: timestamp,
 	last_seen_at: timestamp,
 	ended_at: timestamp.nullable(),
@@ -69,6 +72,9 @@ export const registerSessionRequest = z.strictObject({
 		.strictObject({ project: projectKey, name: z.string().min(1) })
 		.optional(),
 	branch: z.string().min(1).nullable().optional(),
+	/** `REX_BLOCK` / `REX_SERVER` of the harness process, for waking it when idle. */
+	rex_block: z.string().min(1).nullable().optional(),
+	rex_server: z.string().min(1).nullable().optional(),
 });
 
 /** Query objects are strict: an unknown parameter is an error. */
@@ -213,6 +219,21 @@ export const agentMessageSchema = z.object({
 	read_by: z.string().nullable(),
 });
 export type AgentMessage = z.infer<typeof agentMessageSchema>;
+
+/** An idle session to wake with Rex: its host and pane. */
+export const wakeTargetSchema = z.object({
+	session: z.number().int(),
+	name: z.string(),
+	host: z.string(),
+	rex_block: z.string(),
+	rex_server: z.string().nullable(),
+});
+export type WakeTarget = z.infer<typeof wakeTargetSchema>;
+
+/** The sent message and the recipients the sender should wake. */
+export const sendMessageResponse = agentMessageSchema.extend({
+	wake: z.array(wakeTargetSchema),
+});
 
 /**
  * `to` is a session name (`<harness>@<host>#<id>`; ended sessions get no mail)

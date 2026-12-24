@@ -16,6 +16,8 @@ import {
 	PRUNE_AFTER_MS,
 	STALE_AFTER_MS,
 	sessionName,
+	WAKE_EVERY_MS,
+	WAKE_IDLE_MS,
 } from "./presence.js";
 import { type AgentWorker, SELECT_WORKER, toWorker } from "./workers.js";
 
@@ -37,12 +39,24 @@ export interface AgentSession {
 	branch: string | null;
 	/** The queue the session is bound to (`QueueManager.bind`), if any. */
 	queue: string | null;
+	/** The Rex pane the session runs in (`REX_BLOCK`, `REX_SERVER`), if any. */
+	rex_block: string | null;
+	rex_server: string | null;
 	started_at: string;
 	last_seen_at: string;
 	ended_at: string | null;
 	stale: boolean;
 	/** Its live (not ended) workers, oldest first. */
 	workers: AgentWorker[];
+}
+
+/** A session to wake: where its Rex pane is. */
+export interface WakeTarget {
+	session: number;
+	name: string;
+	host: string;
+	rex_block: string;
+	rex_server: string | null;
 }
 
 export interface RegisterSession {
@@ -53,6 +67,8 @@ export interface RegisterSession {
 	cwd: string;
 	repo?: { project: string; name: string } | undefined;
 	branch?: string | null | undefined;
+	rexBlock?: string | null | undefined;
+	rexServer?: string | null | undefined;
 }
 
 export interface ListSessions {
@@ -62,12 +78,14 @@ export interface ListSessions {
 	host?: string | undefined;
 }
 
-type SessionRow = Omit<AgentSession, "name" | "stale" | "workers">;
+type SessionRow = Omit<AgentSession, "name" | "stale" | "workers"> & {
+	woken_at: string | null;
+};
 
 const SELECT_SESSION = `SELECT s.id, s.harness, s.harness_session_id, s.host, s.pid, s.cwd,
 	(SELECT p.key FROM repo r JOIN project p ON p.id = r.project_id WHERE r.id = s.repo_id) AS project,
 	(SELECT r.name FROM repo r WHERE r.id = s.repo_id) AS repo,
-	s.branch, s.queue, s.started_at, s.last_seen_at, s.ended_at
+	s.branch, s.queue, s.rex_block, s.rex_server, s.woken_at, s.started_at, s.last_seen_at, s.ended_at
 	FROM agent_session s`;
 
 export class AgentSessionManager {
@@ -114,11 +132,12 @@ export class AgentSessionManager {
 			const row = this.db
 				.prepare(
 					`INSERT INTO agent_session (harness, harness_session_id, host, pid, cwd, repo_id, branch,
-					   started_at, last_seen_at)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+					   rex_block, rex_server, started_at, last_seen_at)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					 ON CONFLICT (harness, harness_session_id, host) DO UPDATE SET
 					   pid = excluded.pid, cwd = excluded.cwd, repo_id = excluded.repo_id,
-					   branch = excluded.branch, last_seen_at = excluded.last_seen_at, ended_at = NULL
+					   branch = excluded.branch, rex_block = excluded.rex_block,
+					   rex_server = excluded.rex_server, last_seen_at = excluded.last_seen_at, ended_at = NULL
 					 RETURNING id`,
 				)
 				.get(
@@ -129,6 +148,8 @@ export class AgentSessionManager {
 					input.cwd,
 					repoId,
 					input.branch ?? null,
+					input.rexBlock ?? null,
+					input.rexServer ?? null,
 					at,
 					at,
 				) as { id: number };
@@ -197,6 +218,45 @@ export class AgentSessionManager {
 		return session;
 	}
 
+	/**
+	 * The wakeable ones among `ids`, marked woken now: live, in a Rex pane, idle
+	 * for `WAKE_IDLE_MS`, and not woken within `WAKE_EVERY_MS` nor since their
+	 * last beat. Marking is what keeps two senders from both waking one.
+	 */
+	takeWakeable(ids: number[]): WakeTarget[] {
+		const now = this.clock();
+		const idleBefore = before(now, WAKE_IDLE_MS);
+		const wokenBefore = before(now, WAKE_EVERY_MS);
+		const mark = this.db.prepare(
+			"UPDATE agent_session SET woken_at = ? WHERE id = ?",
+		);
+		return this.db.transaction(() => {
+			const targets: WakeTarget[] = [];
+			for (const id of new Set(ids)) {
+				const row = this.db
+					.prepare(`${SELECT_SESSION} WHERE s.id = ?`)
+					.get(id) as SessionRow | undefined;
+				if (!row || row.ended_at !== null || row.rex_block === null) continue;
+				if (row.last_seen_at > idleBefore) continue;
+				const woken = row.woken_at;
+				if (
+					woken !== null &&
+					(woken > wokenBefore || woken >= row.last_seen_at)
+				)
+					continue;
+				mark.run(now.toISOString(), id);
+				targets.push({
+					session: id,
+					name: sessionName(row.harness, row.host, id),
+					host: row.host,
+					rex_block: row.rex_block,
+					rex_server: row.rex_server,
+				});
+			}
+			return targets;
+		})();
+	}
+
 	/** Deletes sessions ended, or unseen, for `PRUNE_AFTER_MS`, releasing their claims. */
 	private prune(): void {
 		const cutoff = before(this.clock(), PRUNE_AFTER_MS);
@@ -255,8 +315,9 @@ export class AgentSessionManager {
 	}
 
 	private toSession(row: SessionRow): AgentSession {
+		const { woken_at: _woken, ...rest } = row;
 		return {
-			...row,
+			...rest,
 			name: sessionName(row.harness, row.host, row.id),
 			stale: isStale(row.last_seen_at, this.clock()),
 			workers: this.liveWorkers(row.id),

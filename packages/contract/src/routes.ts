@@ -15,6 +15,7 @@ import {
 	releaseTicketRequest,
 	releaseTicketResponse,
 	sendMessageRequest,
+	sendMessageResponse,
 	startWorkerRequest,
 	streamsResponse,
 	workerListResponse,
@@ -76,6 +77,7 @@ import {
 } from "./projects.js";
 import {
 	addQueueItemsRequest,
+	addQueueItemsResponse,
 	bindSessionQueueRequest,
 	listQueueItemsQuery,
 	queueItemListResponse,
@@ -205,12 +207,12 @@ export const routes = {
 		query: listQueueItemsQuery,
 		response: queueItemListResponse,
 	},
-	/** Returns the added items. */
+	/** Returns the added items and the sessions to wake. */
 	addQueueItems: {
 		method: "POST",
 		path: "/api/queues/:name/items",
 		body: addQueueItemsRequest,
-		response: queueItemListResponse,
+		response: addQueueItemsResponse,
 	},
 	/** Returns the queue's remaining items. */
 	removeQueueItem: {
@@ -645,7 +647,7 @@ export const routes = {
 		method: "POST",
 		path: "/api/agents/messages",
 		body: sendMessageRequest,
-		response: agentMessageSchema,
+		response: sendMessageResponse,
 	},
 	/** Work streams in flight and the idle sessions. */
 	listStreams: {

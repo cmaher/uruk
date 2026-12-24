@@ -35,6 +35,8 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 					cwd: body.cwd,
 					repo: body.repo,
 					branch: body.branch,
+					rexBlock: body.rex_block,
+					rexServer: body.rex_server,
 				}),
 			),
 		// Re-registering revives the session's claims; pruning releases others'.
@@ -145,13 +147,14 @@ export function agentRoutes(mount: Mount, m: Managers): void {
 					`bad session name ${body.to}: expected <harness>@<host>#<id>`,
 				);
 			}
-			return m.messages.send({
+			const { message, wake } = m.messages.sendWaking({
 				from: body.from_session_id,
 				...(to
 					? { toSession: namedSession(m, body.to, Number(to[1])) }
 					: { toTicket: m.tickets.resolve(body.to) }),
 				body: body.body,
 			});
+			return { ...message, wake };
 		},
 		// No client shows mail.
 		NO_CHANGES,

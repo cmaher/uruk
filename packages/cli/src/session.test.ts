@@ -47,6 +47,8 @@ function session(
 		repo: null,
 		branch: null,
 		queue: null,
+		rex_block: null,
+		rex_server: null,
 		started_at: lastSeen,
 		last_seen_at: lastSeen,
 		ended_at: null,

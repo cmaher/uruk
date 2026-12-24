@@ -5,7 +5,11 @@
  */
 import type { MessageManager } from "./agents/messages.js";
 import type { Clock } from "./agents/presence.js";
-import type { AgentSession, AgentSessionManager } from "./agents/sessions.js";
+import type {
+	AgentSession,
+	AgentSessionManager,
+	WakeTarget,
+} from "./agents/sessions.js";
 import { type StreamState, stateOf } from "./agents/streams.js";
 import type { Db } from "./db.js";
 import { UrukError } from "./errors.js";
@@ -137,7 +141,7 @@ export class QueueManager {
 		refs: string[],
 		place?: QueuePlace,
 		options: { by?: number | null } = {},
-	): QueueItem[] {
+	): { items: QueueItem[]; wake: WakeTarget[] } {
 		queue = this.resolveQueue(queue);
 		const by = options.by ?? null;
 		if (refs.length === 0) {
@@ -160,10 +164,11 @@ export class QueueManager {
 				previous = itemId;
 			}
 		})();
-		this.notify(queue, ids, sender);
-		return this.list(queue).filter((item) =>
+		const wake = this.notify(queue, ids, sender);
+		const items = this.list(queue).filter((item) =>
 			ids.includes(this.tickets.resolve(item.id)),
 		);
+		return { items, wake };
 	}
 
 	/** Removes tickets from the queue; one not in it is not_found. */
@@ -255,12 +260,12 @@ export class QueueManager {
 			.all(CLOSED) as QueueName[];
 	}
 
-	/** Mails every live session bound to `queue` except the sender. */
+	/** Mails every live session bound to `queue` except the sender; returns those to wake. */
 	private notify(
 		queue: string,
 		ticketIds: number[],
 		sender: AgentSession | null,
-	): void {
+	): WakeTarget[] {
 		const bound = this.db
 			.prepare(
 				"SELECT id FROM agent_session WHERE queue = ? AND ended_at IS NULL AND id IS NOT ? ORDER BY id",
@@ -280,9 +285,11 @@ export class QueueManager {
 		const what =
 			Buffer.byteLength(added) > 1000 ? `${refs.length} tickets` : added;
 		const body = `${what} added to your queue ${queue} by ${sender?.name ?? "human"}`;
-		for (const { id } of bound) {
-			this.messages.send({ from: sender?.id, toSession: id, body });
-		}
+		return bound.flatMap(
+			({ id }) =>
+				this.messages.sendWaking({ from: sender?.id, toSession: id, body })
+					.wake,
+		);
 	}
 
 	private rows(queue: string, all: boolean): ItemRow[] {

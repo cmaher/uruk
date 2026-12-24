@@ -12,6 +12,12 @@ export const STALE_AFTER_MS = 30 * 60 * 1000;
 /** A worker is quiet once this long passes without a beat. */
 export const QUIET_AFTER_MS = 10 * 60 * 1000;
 
+/** A session is wakeable once this long passes without a prompt or tool call. */
+export const WAKE_IDLE_MS = 5 * 60 * 1000;
+
+/** A session is woken at most this often. */
+export const WAKE_EVERY_MS = 10 * 60 * 1000;
+
 /** Sessions ended, or unseen, for this long are deleted on the next register. */
 export const PRUNE_AFTER_MS = 24 * 60 * 60 * 1000;
 

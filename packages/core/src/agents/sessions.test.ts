@@ -35,6 +35,8 @@ describe("AgentSessionManager", () => {
 			id: 1,
 			name: "codex@desk#1",
 			queue: null,
+			rex_block: null,
+			rex_server: null,
 			harness: "codex",
 			harness_session_id: "abc",
 			host: "desk",
