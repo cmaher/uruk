@@ -118,7 +118,7 @@ Agent sessions are registered by harness hooks, not by hand: Claude Code, Codex 
 
 ## Queue
 
-A queue is a named, ordered list of tickets (any project, usually epics) an agent works through. A queue exists while it has items; the default is `main`. `--queue <name|session>` on `add`, `remove`, `move`, `list` and `next` picks another (not on `queues` or `use`).
+Queues are for automated work, not planning: a queue is a named, ordered list of tickets (any project, usually epics) an agent works through on its own. Add to one only when the user says "queue" or asks for agents to work through tickets. "Next on our list", "next up" or "do X before Y" is planning: order the roadmap instead ([Planning](#planning-features-and-roadmaps)), and don't suggest a queue for it. A queue exists while it has items; the default is `main`. `--queue <name|session>` on `add`, `remove`, `move`, `list` and `next` picks another (not on `queues` or `use`).
 
 ```
 uruk queue add <ids...> [--first | --before <id> | --after <id>]   # default: the end; one already queued is a conflict
@@ -137,6 +137,8 @@ Closed tickets are hidden from `list` and skipped by `next`, and return in place
 **Orchestrator loop:** when the user says "add X to the queue", run `uruk queue add X`. After finishing a unit, run `uruk queue next`: it names the first item with ready work and lists all its ready tickets (work them, in parallel when independent), then "Skipped:" items with why (`to_verify`, blocked, in progress, or "all done, close it?"). Tell the user about skipped `to_verify` items, since a human has to check them. `next` never claims; claim tickets as usual.
 
 ## Planning: Features and Roadmaps
+
+The roadmap is the plan, and its order says what comes next. To make something next, give it a feature in the roadmap if it has none, then `uruk feature rank` it before the first one that still has work to do (go by its tickets: a finished feature may still say `planned`), and say what it now comes before. This starts no work and touches no queue.
 
 Features group tickets; roadmaps group features and nest. Each belongs to a project (`ur-F3`, `ur-R1`; numbered per project) or to none ("general": `F-93`, `R-14`), and can hold items from any project. Old IDs (`F-12` from before per-project numbering, or from a move) keep resolving everywhere, `feature:` queries and saved views included. JSON has `project` (null = general). Statuses: backlog, planned, in_progress, completed, canceled.
 
