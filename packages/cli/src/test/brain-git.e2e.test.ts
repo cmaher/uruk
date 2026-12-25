@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Brain, BrainHit } from "@uruk/contract";
 import { expect, test } from "vitest";
@@ -255,6 +255,66 @@ test("a sync conflict stops with exit 1, lists the files and leaves the rebase",
 	expect(git(dir, "--git-dir", remote, "log", "--format=%s", "main")).toBe(
 		"edit\nseed\n",
 	);
+});
+
+test("sync commits every change first, and refuses in the middle of a rebase", async () => {
+	const { dir, remote, run, json, git } = setup();
+	const one = join(dir, "one");
+	await json(["brain", "clone", "one", "--remote", remote, "--path", one]);
+	write(join(one, "shared/a b.md"), "# New\n");
+	write(join(one, "projects/gs/x.md"), "# X\nchanged\n");
+	git(one, "rm", "-q", "projects/hy/y.md");
+	expect((await run(["brain", "sync", "one"])).stdout).toBe("one: synced\n");
+	expect(git(one, "status", "--porcelain")).toBe("");
+	expect(
+		git(dir, "--git-dir", remote, "log", "-1", "--format=%B", "main"),
+	).toBe(
+		"brain: sync 3 files\n\nprojects/gs/x.md\nprojects/hy/y.md\nshared/a b.md\n\n",
+	);
+	// Nothing changed: no empty commit.
+	await json(["brain", "sync", "one"]);
+	expect(git(one, "rev-list", "--count", "HEAD")).toBe("2\n");
+
+	write(join(one, ".git/rebase-merge/x"), "");
+	write(join(one, "shared/late.md"), "late\n");
+	const res = await run(["brain", "sync", "one"]);
+	expect(res.code).toBe(1);
+	expect(res.stderr).toMatch(/middle of a rebase or merge/);
+	expect(git(one, "rev-list", "--count", "HEAD")).toBe("2\n");
+});
+
+test("sync --auto waits for quiet notes and open dream runs, and undoes a conflict", async () => {
+	const { dir, remote, run, json, git } = setup();
+	const one = join(dir, "one");
+	const two = join(dir, "two");
+	await json(["brain", "clone", "one", "--remote", remote, "--path", one]);
+	await json(["brain", "clone", "two", "--remote", remote, "--path", two]);
+	const auto = (name: string) => run(["brain", "sync", name, "--auto"]);
+	const old = new Date(Date.now() - 10 * 60_000);
+	const writeOld = (path: string, text: string) => {
+		write(path, text);
+		utimesSync(path, old, old);
+	};
+
+	write(join(one, "shared/a.md"), "from one\n");
+	expect((await auto("one")).stdout).toMatch(
+		/^\S+Z one: skipped \(notes were just edited\)\n$/,
+	);
+	utimesSync(join(one, "shared/a.md"), old, old);
+	writeOld(join(one, ".dream/state.json"), "{}\n");
+	expect((await auto("one")).stdout).toMatch(/a dream run is not committed/);
+	expect(git(one, "rev-list", "--count", "HEAD")).toBe("1\n");
+	git(one, "clean", "-fdq", ".dream");
+	expect((await auto("one")).stdout).toMatch(/one: synced/);
+
+	writeOld(join(two, "shared/a.md"), "from two\n");
+	const res = await auto("two");
+	expect(res.code).toBe(1);
+	expect(res.stderr).toMatch(/conflicts with its remote/);
+	expect(res.stderr).toMatch(/^ {2}shared\/a\.md$/m);
+	expect(existsSync(join(two, ".git/rebase-merge"))).toBe(false);
+	expect(git(two, "status", "--porcelain")).toBe("");
+	expect(readFileSync(join(two, "shared/a.md"), "utf8")).toBe("from two\n");
 });
 
 test("clone without --path clones into $URUK_HOME/brain", async () => {

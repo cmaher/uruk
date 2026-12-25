@@ -1,5 +1,11 @@
-import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+	appendFileSync,
+	existsSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
 import { gitEnv } from "@uruk/dream";
 import { exec } from "./bin.js";
 import { FailedError, UsageError } from "./errors.js";
@@ -141,20 +147,88 @@ export async function withoutSection(
 /** Every top-level directory at HEAD: the cone set equal to a full checkout. */
 export const allSections = (dir: string) => subdirs(dir, "");
 
+/** Paths that differ from HEAD (staged, unstaged or untracked), relative to the repo's top. */
+export async function changedPaths(dir: string): Promise<string[]> {
+	const status = await git(
+		dir,
+		"status",
+		"--porcelain",
+		"-z",
+		"--no-renames",
+		"--untracked-files=all",
+	);
+	return status
+		.split("\0")
+		.filter((entry) => entry !== "")
+		.map((entry) => entry.slice(3));
+}
+
+/** When the newest of `paths` was written (ms); 0 when all of them are deletions. */
+export function lastWritten(dir: string, paths: readonly string[]): number {
+	return Math.max(
+		0,
+		...paths.map(
+			(p) => statSync(join(dir, p), { throwIfNoEntry: false })?.mtimeMs ?? 0,
+		),
+	);
+}
+
+/** Throws while a rebase, merge or unresolved conflict is open: committing then would record it. */
+export async function assertSettled(dir: string): Promise<void> {
+	for (const name of ["rebase-merge", "rebase-apply", "MERGE_HEAD"]) {
+		const path = await git(dir, "rev-parse", "--git-path", name);
+		if (existsSync(resolve(dir, path.trim()))) {
+			throw new FailedError(
+				`${dir} is in the middle of a rebase or merge; finish or abort it, then sync again`,
+			);
+		}
+	}
+	const unmerged = await conflictedFiles(dir);
+	if (unmerged.length > 0) {
+		throw new FailedError(
+			`${dir} has unresolved conflicts:\n${indented(unmerged)}`,
+		);
+	}
+}
+
+/** Commits every change in the repo, naming the files in the message. */
+export async function commitAll(
+	dir: string,
+	paths: readonly string[],
+): Promise<void> {
+	await git(dir, "add", "--all");
+	const what = paths.length === 1 ? "1 file" : `${paths.length} files`;
+	await git(dir, "commit", "-m", `brain: sync ${what}`, "-m", paths.join("\n"));
+}
+
+const conflictedFiles = async (dir: string) =>
+	lines(await git(dir, "diff", "--name-only", "--diff-filter=U"));
+
+const indented = (files: readonly string[]) =>
+	files.map((f) => `  ${f}`).join("\n");
+
 /**
  * `pull --rebase --autostash` then `push`. A rebase conflict stops with the
- * conflicted files listed and the repo left mid-rebase for the user.
+ * conflicted files listed and the repo left mid-rebase for the user, or, with
+ * `abortOnConflict` (nobody is watching), put back as it was before the pull.
  */
-export async function sync(dir: string): Promise<void> {
+export async function sync(
+	dir: string,
+	opts: { abortOnConflict?: boolean } = {},
+): Promise<void> {
 	try {
 		await git(dir, "pull", "--rebase", "--autostash");
 	} catch (err) {
-		const conflicted = lines(
-			(await gitMaybe(dir, "diff", "--name-only", "--diff-filter=U")) ?? "",
-		);
+		const conflicted = await conflictedFiles(dir);
 		if (conflicted.length === 0) throw err;
+		if (opts.abortOnConflict) {
+			await git(dir, "rebase", "--abort");
+			throw new FailedError(
+				`${dir} conflicts with its remote; nothing was pulled or pushed. Run \`uruk brain sync\` to resolve it. Conflicted files:\n${indented(conflicted)}`,
+			);
+		}
 		throw new FailedError(
-			`rebase conflict in ${dir}; resolve it and run \`git rebase --continue\` (or \`git rebase --abort\`). Conflicted files:\n${conflicted.map((f) => `  ${f}`).join("\n")}`,
+			`rebase conflict in ${dir}; resolve it and run \`git rebase --continue\` (or \`git rebase --abort\`). Conflicted files:\n${indented(conflicted)}`,
 		);
 	}
 	await git(dir, "push");

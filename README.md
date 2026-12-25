@@ -29,7 +29,7 @@ Other machines can use the CLI against it with `URUK_URL=https://<machine>.<tail
 
 ## Brain
 
-Project knowledge lives in a git brain repo, by default `~/.uruk/brain` (`$URUK_HOME/brain`): `uruk brain clone main --remote <url>` or `uruk brain add main` registers it there; each project is a section `projects/<key>/`.
+Project knowledge lives in a git brain repo, by default `~/.uruk/brain` (`$URUK_HOME/brain`): `uruk brain clone main --remote <url>` or `uruk brain add main` registers it there; each project is a section `projects/<key>/`. `uruk brain sync --all` commits, pulls and pushes them; `make brain-sync` runs that in the background every 15 minutes (`make brain-sync-off` stops it).
 
 ## Development
 

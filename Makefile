@@ -15,7 +15,11 @@ URUK_HOME ?= $(HOME)/.uruk
 LOG := $(URUK_HOME)/server.log
 DOMAIN := gui/$(shell id -u)
 
-.PHONY: build check install uninstall service service-uninstall service-restart service-status tailnet tailnet-off
+SYNC_LABEL := dev.uruk.brain-sync
+SYNC_PLIST := $(HOME)/Library/LaunchAgents/$(SYNC_LABEL).plist
+SYNC_LOG := $(URUK_HOME)/brain-sync.log
+
+.PHONY: build check install uninstall service service-uninstall service-restart service-status brain-sync brain-sync-off tailnet tailnet-off
 
 build:
 	pnpm install --frozen-lockfile
@@ -75,6 +79,22 @@ service-restart:
 
 service-status:
 	launchctl print $(DOMAIN)/$(LABEL) | grep -E 'state|pid|last exit' || true
+
+# Commit, pull and push every brain in the background, every 15 minutes (runs the installed copy).
+# The PATH is this shell's: git needs its credential helper there.
+brain-sync:
+	test -x $(NODE)
+	mkdir -p $(dir $(SYNC_PLIST)) $(URUK_HOME)
+	sed -e 's|@NODE@|$(NODE)|' -e 's|@CLI@|$(CLI)|' -e 's|@LOG@|$(SYNC_LOG)|' -e "s|@PATH@|$$PATH|" \
+		launchd/$(SYNC_LABEL).plist.in > $(SYNC_PLIST)
+	plutil -lint $(SYNC_PLIST)
+	-launchctl bootout $(DOMAIN)/$(SYNC_LABEL) 2>/dev/null
+	launchctl bootstrap $(DOMAIN) $(SYNC_PLIST)
+	@echo "started $(SYNC_LABEL); log: $(SYNC_LOG)"
+
+brain-sync-off:
+	-launchctl bootout $(DOMAIN)/$(SYNC_LABEL) 2>/dev/null
+	rm -f $(SYNC_PLIST)
 
 # Serve uruk on the tailnet over HTTPS on http_port; refuses if anything else uses that port.
 tailnet:

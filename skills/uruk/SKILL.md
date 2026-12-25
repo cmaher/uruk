@@ -184,7 +184,7 @@ Brains are git repos of markdown (one, `main`, holds every project): top `CLAUDE
 | `uruk brain add <name> [--path <dir>] [--remote <url>] [--default-for <dir>]` | Register an existing checkout (creates nothing; `--path` defaults to `~/.uruk/brain`, where the main brain lives); `update` / `remove` (never deletes files) |
 | `uruk brain clone <name> --remote <url> [--path <dir>] [--sections shared,projects/<key>]` | Clone (sparse with `--sections`) and register; `--path` defaults to `~/.uruk/brain` (refused if another brain is there) |
 | `uruk brain sections <name> [add\|remove <section>...]` | Show or change the sparse-checkout sections |
-| `uruk brain sync [<name> \| --all]` | Pull --rebase, push, reindex; stops on a conflict (resolve by hand) |
+| `uruk brain sync [<name> \| --all]` | Commit every change, pull --rebase, push, reindex; stops on a conflict (resolve by hand). A background job does this every 15 minutes (`make -C ~/projects/uruk brain-sync`, log `~/.uruk/brain-sync.log`); it waits while notes are being edited or a dream run is open, and leaves a conflict for a manual sync |
 | `uruk brain reindex [name]` | Rescan markdown into the search index |
 | `uruk brain import-ur [--dry-run] [--map <key>=<brain>...]` | Import old ur brains into `projects/<key>` sections (sources only read) |
 | `uruk dream path --brain <name>` / `--project <key>` | Brain root / a project's `brain_dir` |
